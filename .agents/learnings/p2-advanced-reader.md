@@ -1,7 +1,7 @@
 # P2 Advanced Reader (CBZ/Manga, Trình duyệt web novel, Convert Hán-Việt, OCR dịch truyện tranh)
 
 > Tổng hợp kiến thức về nhóm tính năng P2: đọc truyện tranh CBZ, trình duyệt bóc tách truyện web và lưu EPUB, Convert Hán-Việt offline cho EPUB tiếng Trung, OCR + dịch bóng thoại truyện tranh.
-> Cập nhật lần cuối: 2026-11-03
+> Cập nhật lần cuối: 2026-12-01
 
 ---
 
@@ -31,6 +31,43 @@
 - **Ngày**: 2026-11-03
 - **Chi tiết**: `WebNovelDownloadWorker` dùng `WebNovelCrawler` + `EpubWriter` tạo EPUB chuẩn. Dùng `OkHttpClient` riêng (không gắn auth interceptor của server EpubPro), lọc địa chỉ qua `PublicAddressPolicy` ở cả `Dns` và network interceptor (kiểm tra socket IP thực tế sau redirect) để chặn SSRF vào localhost/LAN/CGNAT/ULA. `WebNovelSourceStore` lưu `startUrl`, `lastChapterUrl`, `userAgent` (khớp WebView để giữ cookie Cloudflare) phục vụ tải thêm chương mới và cập nhật qua `LocalBookReplacement(..., keepAiCache = true)`. EPUB cũ sau khi nối **không xóa ngay** (Reader/TTS có thể đang đọc theo đường dẫn): `retireFile` ghi vào danh sách chờ, `purgeRetiredFiles` dọn ở lần nối sau hoặc khi xóa sách, bỏ qua đường dẫn hiện tại và giữ lại file xóa thất bại.
 - **Files liên quan**: `core/storage/.../worker/WebNovelDownloadWorker.kt`, `core/webnovel/.../PublicAddressPolicy.kt`, `core/storage/.../WebNovelSourceStore.kt`, `core/storage/.../worker/LocalBookReplacement.kt`
+
+### Truyện web: lưu từng chương vào Room, gộp EPUB theo đợt
+- **Ngày**: 2026-12-01
+- **Chi tiết**: `WebNovelLibrary.stage` ghi mỗi chương vào bảng `web_novel_chapters` (DB v9, khóa ngoại cascade theo `books`) ngay khi tải xong; `publish` gộp vào EPUB theo đợt (`publishBatchSize`) vì ghi lại cả EPUB sau mỗi chương tốn O(n²). Sách được tạo ngay từ chương đầu. `WebNovelJob` (theo work ID) cho phép WorkManager chạy lại mà tiếp tục đúng sách; `publishLeftovers` lúc mở app gộp phần còn sót. `WebNovelMutationLock` chỉ giữ khi ghi, còn `downloadLock(bookId)` bảo đảm mỗi sách một tác vụ tải. Không xóa EPUB trong `catch` khi DB đã trỏ tới nó (`discardUnusedFileOnFailure`).
+- **Files liên quan**: `core/storage/.../WebNovelLibrary.kt`, `WebNovelDownloadWorker.kt`, `core/database/.../WebNovelChapterDao.kt`
+
+### Tìm truyện trên trang web bằng form tìm kiếm có sẵn
+- **Ngày**: 2026-12-01
+- **Chi tiết**: `WebSearchForm` dò form GET trên trang chủ thành mẫu URL `{q}`; `WebNovelSearchParser` ưu tiên `schema.org/Book`, nếu không có thì chỉ nhận link khớp đủ từ khóa (không dấu). `truyendich.space` là Next.js nên dùng API `/api/novels/search`. Mở truyện: sách đã lưu có `startUrl` nằm trong thư mục trang giới thiệu → mở lại; chưa có → tìm chương 1, tải, mở Reader khi đã gộp ≥ 4 chương (`readableBookId`); không được thì mở trình duyệt. Regex tiếng Việt cần `(?iu)`, vì `(?i)` trên JVM không gộp hoa/thường của `Đ`, `Ư`.
+- **Files liên quan**: `core/webnovel/.../WebNovelSearch.kt`, `core/storage/.../WebNovelSearchRepository.kt`, `feature/library/.../online/WebNovelSearchContent.kt`
+
+### Tìm rộng bằng Google: mở thật trong trình duyệt, không gọi ngầm
+- **Ngày**: 2026-12-01
+- **Chi tiết**: Google chỉ trả trang đòi JavaScript cho request ngầm (Brave 429, DuckDuckGo 202), nên tab Trang web mở Google trong `BrowserScreen`. Sau mỗi lần nạp trang, `WebNovelPageDetector` nhận diện trang giới thiệu/chương (loại trang tìm kiếm, mạng xã hội, truyện tranh) và hiện `ReadSuggestionBar`; kiểm tra tối đa 3 lần cách 1,5 giây vì site hay vẽ danh sách chương muộn. Form tìm kiếm dò từ chính HTML đang mở nên thêm trang vào danh sách tìm không cần tải lại.
+- **Files liên quan**: `core/webnovel/.../WebNovelPageDetector.kt`, `feature/browser/.../BrowserScreen.kt`
+
+### Next ở chương cuối truyện web và trang chặn gọi ngầm
+- **Ngày**: 2026-12-01
+- **Chi tiết**: `WebNovelNextChapterLoader` lấy đúng một chương: gộp chương chờ trong database → chờ tác vụ đang giữ `downloadLock` → gọi trực tiếp → `WebViewPageLoader` (WebView không hiển thị, chạy JavaScript, cookie của trình duyệt) → trả `NeedsBrowser` để người dùng tự xác minh. Trình duyệt mở kèm `returnBookId` sẽ tự lưu chương hiện ra rồi quay lại; `advanceWhenAvailable` trong `ReaderViewModel` tự sang chương. App không giải captcha. `hasNextChapter` truyền cho WebView luôn true với truyện web, nhưng `canOpenNextChapter=false` thì chỉ gọi `onNextChapter`, không chụp màn che (màn che chỉ gỡ khi có lần nạp). Gặp 429/503 worker `Result.retry()` (nghỉ 3 phút, tăng dần) và nhả khóa; `WebNovelSitePaceStore` nhớ nhịp theo site. `WebNovelBlockDetector` loại trang chặn/VIP/trang lạ dài hơn 200 ký tự. TTS gọi `extendWebNovel()` trước khi kết thúc.
+- **Files liên quan**: `core/storage/.../WebNovelNextChapterLoader.kt`, `worker/WebViewPageLoader.kt`, `core/webnovel/.../WebNovelBlockDetector.kt`, `feature/reader/.../ReaderViewModel.kt`
+
+### Không `return@Column` giữa composable
+- **Ngày**: 2026-12-01
+- **Vấn đề**: App crash `IndexOutOfBoundsException` ở `ComposerImpl.exitGroup` khi chuyển tab.
+- **Root cause**: Thoát sớm khỏi lambda `Column` làm lệch nhóm slot của Compose compiler đang dùng.
+- **Fix**: Dùng `if/else` thay cho thoát sớm.
+- **Files liên quan**: `feature/library/.../online/OnlineLibraryScreen.kt`
+
+### Cookie WebView trong OkHttp phải qua CookieJar
+- **Ngày**: 2026-12-01
+- **Chi tiết**: Header `Cookie` gắn tay bị OkHttp gửi tiếp khi redirect sang host khác (chỉ `Authorization` bị bỏ). `WebViewCookieJar` hỏi `CookieManager` theo từng URL.
+- **Files liên quan**: `core/storage/.../worker/WebViewCookieJar.kt`
+
+### Trình duyệt: giữ trạng thái WebView và điều hướng bằng JavaScript
+- **Ngày**: 2026-12-01
+- **Chi tiết**: Rời màn hình là WebView bị hủy, nên lưu `saveState` vào ViewModel và URL vào `SavedStateHandle`; yêu cầu nạp chỉ dùng một lần (`takeLoadRequest`). `pushState` không gọi `onPageStarted`, phải bắt ở `doUpdateVisitedHistory`. `onRenderProcessGone` phải trả `true`, nếu không cả app bị dừng.
+- **Files liên quan**: `feature/browser/.../BrowserScreen.kt`, `BrowserViewModel.kt`
 
 ### Convert Hán-Việt: từ điển nhị phân mmap, đồng bộ Sanitize & TTS nền
 - **Ngày**: 2026-10-30
