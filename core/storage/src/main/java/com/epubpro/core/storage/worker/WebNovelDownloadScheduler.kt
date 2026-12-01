@@ -3,6 +3,7 @@ package com.epubpro.core.storage.worker
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -10,8 +11,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.webnovel.CrawlStopReason
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -25,8 +29,16 @@ sealed interface WebNovelDownloadState {
      * @property downloaded Số chương đã tải.
      * @property max Số chương tối đa.
      * @property waitingForNetwork Tác vụ đang chờ kết nối Internet.
+     * @property coolingDown Trang nguồn đang hạn chế, tác vụ tạm nghỉ và sẽ tự tải tiếp.
+     * @property readableBookId ID sách khi đã có đủ vài chương đầu để mở đọc ngay, null nếu chưa.
      */
-    data class Running(val downloaded: Int, val max: Int, val waitingForNetwork: Boolean = false) : WebNovelDownloadState
+    data class Running(
+        val downloaded: Int,
+        val max: Int,
+        val waitingForNetwork: Boolean = false,
+        val readableBookId: String? = null,
+        val coolingDown: Boolean = false
+    ) : WebNovelDownloadState
 
     /**
      * Hoàn tất.
@@ -50,7 +62,8 @@ sealed interface WebNovelDownloadState {
  */
 @Singleton
 class WebNovelDownloadScheduler @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val sourceStore: WebNovelSourceStore
 ) {
     /**
      * Đưa tác vụ tải truyện mới vào hàng đợi; cùng một URL bắt đầu chỉ chạy một tác vụ tại một thời điểm.
@@ -65,7 +78,7 @@ class WebNovelDownloadScheduler @Inject constructor(
     fun enqueue(startUrl: String, maxChapters: Int, title: String?, userAgent: String? = null): UUID {
         require(startUrl.startsWith("http://") || startUrl.startsWith("https://")) { "URL không hợp lệ" }
         return enqueueRequest(
-            uniqueName = "${WebNovelDownloadWorker.TAG}_${startUrl.hashCode()}",
+            uniqueName = "${WebNovelDownloadWorker.TAG}_$startUrl",
             input = workDataOf(
                 WebNovelDownloadWorker.KEY_START_URL to startUrl,
                 WebNovelDownloadWorker.KEY_MAX_CHAPTERS to maxChapters,
@@ -80,14 +93,16 @@ class WebNovelDownloadScheduler @Inject constructor(
      *
      * @param bookId ID sách đã lưu từ web.
      * @param maxChapters Số chương mới tối đa.
+     * @param skipCooldown true khi người dùng chủ động yêu cầu: bỏ thời gian nghỉ của tác vụ đang chờ.
      * @return ID tác vụ WorkManager (tác vụ đang chạy nếu đã có).
      */
-    fun enqueueAppend(bookId: String, maxChapters: Int): UUID = enqueueRequest(
+    fun enqueueAppend(bookId: String, maxChapters: Int, skipCooldown: Boolean = false): UUID = enqueueRequest(
         uniqueName = "${WebNovelDownloadWorker.TAG}_append_$bookId",
         input = workDataOf(
             WebNovelDownloadWorker.KEY_APPEND_BOOK_ID to bookId,
             WebNovelDownloadWorker.KEY_MAX_CHAPTERS to maxChapters
-        )
+        ),
+        skipCooldown = skipCooldown
     )
 
     /**
@@ -102,7 +117,7 @@ class WebNovelDownloadScheduler @Inject constructor(
                 WorkInfo.State.SUCCEEDED -> info.outputData.getString(WebNovelDownloadWorker.KEY_BOOK_ID)
                     ?.let {
                         val reason = info.outputData.getString(WebNovelDownloadWorker.KEY_STOP_REASON)
-                        WebNovelDownloadState.Succeeded(it, info.outputData.getInt(WebNovelDownloadWorker.KEY_CHAPTER_COUNT, 0), reason == "FETCH_FAILED" || reason == "EXTRACTION_FAILED" || reason == "LOOP_DETECTED", info.outputData.getString(WebNovelDownloadWorker.KEY_FAILED_URL))
+                        WebNovelDownloadState.Succeeded(it, info.outputData.getInt(WebNovelDownloadWorker.KEY_CHAPTER_COUNT, 0), CrawlStopReason.entries.any { entry -> entry.name == reason && entry.isInterruption }, info.outputData.getString(WebNovelDownloadWorker.KEY_FAILED_URL))
                     }
                     ?: WebNovelDownloadState.Failed
                 WorkInfo.State.FAILED -> info.outputData.getString(WebNovelDownloadWorker.KEY_FAILED_URL)?.let { WebNovelDownloadState.FailedAt(it) } ?: WebNovelDownloadState.Failed
@@ -110,10 +125,23 @@ class WebNovelDownloadScheduler @Inject constructor(
                 else -> WebNovelDownloadState.Running(
                     downloaded = info.progress.getInt(WebNovelDownloadWorker.KEY_CHAPTER_COUNT, 0),
                     max = info.progress.getInt(WebNovelDownloadWorker.KEY_MAX_CHAPTERS, 0),
-                    waitingForNetwork = info.state == WorkInfo.State.ENQUEUED && !hasInternet()
+                    waitingForNetwork = info.state == WorkInfo.State.ENQUEUED && !hasInternet(),
+                    readableBookId = info.progress.getString(WebNovelDownloadWorker.KEY_BOOK_ID)?.takeIf {
+                        info.progress.getInt(WebNovelDownloadWorker.KEY_PUBLISHED_COUNT, 0) >= MIN_READABLE_CHAPTERS
+                    } ?: sourceStore.getJob(workId.toString())?.takeIf { isCoolingDown(info) && it.created }?.bookId,
+                    coolingDown = isCoolingDown(info)
                 )
             }
         }
+
+    /**
+     * Kiểm tra tác vụ đang tạm nghỉ chờ chạy lại.
+     *
+     * @param info Thông tin tác vụ.
+     * @return true nếu đã chạy ít nhất một lần, đang chờ và không phải do mất mạng.
+     */
+    private fun isCoolingDown(info: WorkInfo): Boolean =
+        info.state == WorkInfo.State.ENQUEUED && info.runAttemptCount > 0 && hasInternet()
 
     /**
      * Kiểm tra mạng đang có khả năng truy cập Internet để thông báo khi tác vụ phải chờ.
@@ -141,19 +169,29 @@ class WebNovelDownloadScheduler @Inject constructor(
      *
      * @param uniqueName Tên duy nhất.
      * @param input Dữ liệu đầu vào worker.
+     * @param skipCooldown true để thay tác vụ đang tạm nghỉ bằng tác vụ chạy ngay.
      * @return ID tác vụ.
      */
-    private fun enqueueRequest(uniqueName: String, input: androidx.work.Data): UUID {
+    private fun enqueueRequest(uniqueName: String, input: androidx.work.Data, skipCooldown: Boolean = false): UUID {
         val workManager = WorkManager.getInstance(context)
         workManager.getWorkInfosForUniqueWork(uniqueName).get()
-            .firstOrNull { !it.state.isFinished }
+            .firstOrNull { !it.state.isFinished && !(skipCooldown && isCoolingDown(it)) }
             ?.let { return it.id }
         val request = OneTimeWorkRequestBuilder<WebNovelDownloadWorker>()
             .setInputData(input)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, COOLDOWN_MINUTES, TimeUnit.MINUTES)
             .addTag(WebNovelDownloadWorker.TAG)
             .build()
-        workManager.enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
+        workManager.enqueueUniqueWork(uniqueName, if (skipCooldown) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         return request.id
+    }
+
+    private companion object {
+        /** Đủ chương để Reader mở ở chương 1 mà chưa kích hoạt tự tải tiếp (còn 2 chương chưa đọc). */
+        const val MIN_READABLE_CHAPTERS = 4
+
+        /** Thời gian nghỉ đầu tiên khi trang hạn chế; các lần sau tăng gấp đôi. */
+        const val COOLDOWN_MINUTES = 3L
     }
 }

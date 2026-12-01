@@ -100,6 +100,46 @@ object EpubWriter {
     }.getOrNull()
 
     /**
+     * Tìm vị trí chương theo URL nguồn đã ghi trong EPUB truyện web, không nạp nội dung các chương vào bộ nhớ.
+     *
+     * @param source File EPUB do [write] tạo.
+     * @param url URL chương cần tìm.
+     * @return Chỉ số chương 0-based, hoặc -1 nếu không có hoặc file không đọc được.
+     */
+    fun findChapterIndex(source: File, url: String): Int = runCatching {
+        val marker = "name=\"epubpro-source-url\" content=\"${escape(WebNovelUrls.withoutFragment(url))}"
+        ZipFile(source).use { zip ->
+            chapterEntries(zip).indexOfFirst { entry ->
+                // URL nguồn nằm trong <head>, ở đầu file chương.
+                val head = zip.getInputStream(entry).use { input ->
+                    val buffer = ByteArray(HEAD_BYTES)
+                    var size = 0
+                    while (size < buffer.size) {
+                        val read = input.read(buffer, size, buffer.size - size)
+                        if (read < 0) break
+                        size += read
+                    }
+                    String(buffer, 0, size, Charsets.UTF_8)
+                }
+                val start = head.indexOf(marker)
+                val following = if (start >= 0) head.getOrNull(start + marker.length) else null
+                following == '"' || following == '#'
+            }
+        }
+    }.getOrDefault(-1)
+
+    /**
+     * Liệt kê các file chương theo đúng thứ tự đọc.
+     *
+     * @param zip EPUB đang mở.
+     * @return Các entry chương.
+     */
+    private fun chapterEntries(zip: ZipFile): List<ZipEntry> = zip.entries().asSequence()
+        .filter { it.name.startsWith(CHAPTER_DIRECTORY) && it.name.endsWith(".xhtml") }
+        .sortedWith(compareBy({ it.name.length }, { it.name }))
+        .toList()
+
+    /**
      * Đọc lại các chương từ EPUB do chính [write] tạo ra, để nối thêm chương mới rồi ghi lại.
      *
      * Chỉ dùng cho EPUB truyện web của ứng dụng (cấu trúc `OEBPS/text/chapter_XXXX.xhtml` với `<h2>` + `<p>`).
@@ -109,10 +149,7 @@ object EpubWriter {
      * @throws IllegalStateException Nếu file không có chương đúng cấu trúc hoặc vượt giới hạn kích thước an toàn.
      */
     fun readChapters(source: File): List<WebNovelChapter> = ZipFile(source).use { zip ->
-        val entries = zip.entries().asSequence()
-            .filter { it.name.startsWith(CHAPTER_DIRECTORY) && it.name.endsWith(".xhtml") }
-            .sortedWith(compareBy({ it.name.length }, { it.name }))
-            .toList()
+        val entries = chapterEntries(zip)
         check(entries.isNotEmpty()) { "EPUB không có chương truyện web" }
         var totalBytesRead = 0L
         entries.map { entry ->
@@ -217,6 +254,7 @@ object EpubWriter {
     private fun chapterPath(index: Int): String = "text/chapter_%04d.xhtml".format(Locale.US, index + 1)
 
     private const val CHAPTER_DIRECTORY = "OEBPS/text/chapter_"
+    private const val HEAD_BYTES = 16 * 1024
     private const val MAX_CHAPTER_BYTES = 10L * 1024L * 1024L
     private const val MAX_TOTAL_CHAPTERS_BYTES = 100L * 1024L * 1024L
 

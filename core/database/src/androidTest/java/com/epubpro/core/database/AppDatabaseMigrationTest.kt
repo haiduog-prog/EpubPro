@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.epubpro.core.database.entity.BookEntity
 import com.epubpro.core.database.entity.BookSearchEntity
+import com.epubpro.core.database.entity.WebNovelChapterEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,7 +20,7 @@ import org.junit.runner.RunWith
 
 /**
  * Kiểm tra migration thật trên SQLite của thiết bị: Room đối chiếu schema sau migration với file schema đã
- * export (`schemas/.../8.json`), nên bắt được mọi chỗ lệch cột, NOT NULL, giá trị mặc định hay index mà test
+ * export (`schemas/.../<version>.json`), nên bắt được mọi chỗ lệch cột, NOT NULL, giá trị mặc định hay index mà test
  * mock chỉ so chuỗi SQL không phát hiện được.
  */
 @RunWith(AndroidJUnit4::class)
@@ -65,7 +66,8 @@ class AppDatabaseMigrationTest {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
-            MIGRATION_7_8
+            MIGRATION_7_8,
+            MIGRATION_8_9
         )
 
         db.query("SELECT sourceFormat, totalChapters, onlineNovelId FROM books WHERE id = 'b1'").use { cursor ->
@@ -124,6 +126,28 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    /** Chương truyện web đang chờ: trùng URL bị bỏ qua, giữ thứ tự tải và bị xóa theo sách. */
+    @Test
+    fun webNovelChaptersAreUniqueOrderedAndCascade() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            database.bookDao().insertBook(
+                BookEntity(id = "b1", title = "T", author = "", coverPath = null, filePath = "/b1.epub", addedAt = 0L, lastReadAt = 0L)
+            )
+            val dao = database.webNovelChapterDao()
+            listOf("https://a.com/2", "https://a.com/1", "https://a.com/2").forEach { url ->
+                dao.insert(WebNovelChapterEntity(bookId = "b1", title = url, content = "x", sourceUrl = url))
+            }
+            assertEquals(listOf("https://a.com/2", "https://a.com/1"), dao.getPending("b1").map { it.sourceUrl })
+
+            database.bookDao().deleteBook("b1")
+
+            assertEquals(0, dao.countPending("b1"))
+        } finally {
+            database.close()
+        }
+    }
+
     /**
      * Tạo file database ở schema version 2 bằng đúng câu lệnh Room sinh ra cho các entity thời đó
      * (schema version 2 chưa được export nên phải dựng tay).
@@ -149,7 +173,7 @@ class AppDatabaseMigrationTest {
 
     private companion object {
         const val TEST_DB = "migration-test.db"
-        const val LATEST_VERSION = 8
+        const val LATEST_VERSION = 9
 
         val VERSION_2_SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `books` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, " +

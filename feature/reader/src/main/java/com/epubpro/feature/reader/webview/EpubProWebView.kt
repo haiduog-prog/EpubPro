@@ -243,6 +243,8 @@ private fun WebView.captureTransitionFrame(
  * @param activeTtsParagraphIndex Chỉ số đoạn văn đang được TTS đọc và tô màu highlight.
  * @param onPageTapped Callback gọi khi người dùng nhấp chạm vào vùng giữa màn hình để ẩn/hiện thanh công cụ.
  * @param onPageChanged Callback báo chỉ số trang hiện tại, tổng số trang và index đoạn văn hiển thị đầu tiên.
+ * @param canOpenNextChapter Chương kế đã có sẵn để mở ngay; false thì chỉ gọi [onNextChapter] mà không tạo màn che,
+ *        vì chưa có lần nạp nào để gỡ màn che.
  * @param onNextChapter Callback yêu cầu chuyển sang chương kế tiếp.
  * @param onPreviousChapter Callback yêu cầu chuyển về chương trước đó.
  * @param onNextChapterPrefetch Callback preload chương kế tiếp ngay khi gesture commit.
@@ -274,6 +276,7 @@ fun EpubProWebView(
     activeTtsParagraphIndex: Int? = null,
     onPageTapped: () -> Unit,
     onPageChanged: (currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int) -> Unit,
+    canOpenNextChapter: () -> Boolean = { true },
     onNextChapter: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapterPrefetch: () -> Unit = {},
@@ -289,6 +292,7 @@ fun EpubProWebView(
     val currentOnPageTapped by rememberUpdatedState(onPageTapped)
     val currentOnPageChanged by rememberUpdatedState(onPageChanged)
     val currentOnNextChapter by rememberUpdatedState(onNextChapter)
+    val currentCanOpenNextChapter by rememberUpdatedState(canOpenNextChapter)
     val currentOnPreviousChapter by rememberUpdatedState(onPreviousChapter)
     val currentOnNextChapterPrefetch by rememberUpdatedState(onNextChapterPrefetch)
     val currentOnPreviousChapterPrefetch by rememberUpdatedState(onPreviousChapterPrefetch)
@@ -415,7 +419,8 @@ fun EpubProWebView(
             },
             onNextChapterListener = {
                 mainHandler.post {
-                    requestChapterTransition(ChapterTransitionDirection.NEXT, false)
+                    if (currentCanOpenNextChapter()) requestChapterTransition(ChapterTransitionDirection.NEXT, false)
+                    else currentOnNextChapter()
                 }
             },
             onPreviousChapterListener = {

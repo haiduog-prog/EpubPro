@@ -2,7 +2,6 @@ package com.epubpro.core.storage.worker
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.webkit.CookieManager
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.webnovel.HtmlCharsetDecoder
 import com.epubpro.core.webnovel.WebNovelCoverFinder
@@ -190,19 +189,14 @@ class WebNovelCoverFetcher @Inject constructor(
     }
 
     /**
-     * Tạo request với User-Agent và cookie WebView của site (để qua lớp chống bot đã vượt trong trình duyệt).
+     * Tạo request với User-Agent; cookie WebView của site do [WebViewCookieJar] gắn theo từng URL.
      *
      * @param url URL cần tải.
      * @param userAgent User-Agent dùng cho request.
      * @return Builder đã gắn header chung.
      */
-    private fun requestBuilder(url: String, userAgent: String): Request.Builder {
-        val builder = Request.Builder().url(url).header("User-Agent", userAgent)
-        runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { builder.header("Cookie", it) }
-        return builder
-    }
+    private fun requestBuilder(url: String, userAgent: String): Request.Builder =
+        Request.Builder().url(url).header("User-Agent", userAgent)
 
     /**
      * Thực thi request và đọc body có giới hạn dung lượng.

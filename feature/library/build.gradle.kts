@@ -15,6 +15,7 @@ dependencies {
     implementation(project(":core:storage"))
     implementation(project(":core:book-converter"))
     implementation(project(":core:epub"))
+    implementation(project(":core:webnovel"))
     implementation(project(":core:playback"))
 
     implementation(platform(libs.androidx.compose.bom))

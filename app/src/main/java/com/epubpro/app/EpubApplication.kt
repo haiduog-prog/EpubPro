@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.epubpro.app.shortcut.BookShortcutManager
 import com.epubpro.core.security.AppLockManager
+import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.worker.WebNovelCoverBackfillScheduler
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,9 @@ class EpubApplication : Application(), Configuration.Provider {
     lateinit var webNovelCoverBackfillScheduler: WebNovelCoverBackfillScheduler
 
     @Inject
+    lateinit var webNovelLibrary: WebNovelLibrary
+
+    @Inject
     lateinit var appLockManager: AppLockManager
 
     private val applicationScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -41,6 +45,8 @@ class EpubApplication : Application(), Configuration.Provider {
         cleanupLegacyDriveSyncArtifacts()
         bookShortcutManager.startSync(applicationScope)
         runCatching { webNovelCoverBackfillScheduler.enqueue() }
+        // Gộp các chương truyện web đã tải nhưng tiến trình bị dừng trước khi ghi vào EPUB.
+        applicationScope.launch { runCatching { webNovelLibrary.publishLeftovers() } }
     }
 
     /**

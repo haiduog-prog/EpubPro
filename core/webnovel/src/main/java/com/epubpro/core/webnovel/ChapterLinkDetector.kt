@@ -7,10 +7,12 @@ import org.jsoup.nodes.Element
 /**
  * Phát hiện liên kết chương trước/sau/mục lục bằng heuristic: `rel`, chữ trên nút, id/class và số thứ tự trong URL.
  *
- * Chỉ nhận liên kết http(s) cùng host với trang hiện tại để tránh nhảy sang quảng cáo hoặc site khác.
+ * Chỉ nhận liên kết http(s) cùng site (bỏ qua `www.`) với trang hiện tại để tránh nhảy sang quảng cáo hoặc site khác.
  */
 object ChapterLinkDetector {
     private const val MIN_SCORE = 40
+    private const val SEQUENTIAL_SCORE = 40
+    private const val CHAPTER_PART_BONUS = 20
     private const val MAX_LINK_TEXT_LENGTH = 30
 
     private val nextTexts = listOf(
@@ -56,7 +58,8 @@ object ChapterLinkDetector {
             candidates += scoreAnchor(anchor, url, pageUri)
         }
 
-        val next = candidates.filter { it.nextScore >= MIN_SCORE }.maxByOrNull { it.nextScore }?.url
+        // Chương cuối thường trỏ "chương sau" về trang giới thiệu truyện; không coi đó là chương kế tiếp.
+        val next = candidates.filter { it.nextScore >= MIN_SCORE && !WebNovelUrls.isAncestor(it.url, pageUrl) }.maxByOrNull { it.nextScore }?.url
         val previous = candidates.filter { it.previousScore >= MIN_SCORE && it.url != next }
             .maxByOrNull { it.previousScore }?.url
         val toc = candidates.filter { it.tocScore >= MIN_SCORE && it.url != next && it.url != previous }
@@ -93,8 +96,12 @@ object ChapterLinkDetector {
         if (Regex("toc|catalog|chapter[-_]?list|index").containsMatchIn(idClass)) toc += 20
 
         when (compareSequentialUrls(pageUri.toString(), url)) {
-            1 -> next += 40
-            -1 -> previous += 40
+            1 -> next += SEQUENTIAL_SCORE
+            -1 -> previous += SEQUENTIAL_SCORE
+        }
+        // Chương bị chia nhiều trang: ưu tiên trang kế tiếp của chính chương đó trước nút sang chương mới.
+        if (next > 0 && WebNovelUrls.isChapterPart(pageUri.toString(), url, 2)) {
+            next += if (url.contains("page=")) 0 else SEQUENTIAL_SCORE + CHAPTER_PART_BONUS
         }
         return LinkCandidate(url, next, previous, toc)
     }
@@ -142,7 +149,7 @@ object ChapterLinkDetector {
     }
 
     /**
-     * Chuẩn hóa URL ứng viên: bỏ fragment, chỉ nhận http(s) cùng host và khác trang hiện tại.
+     * Chuẩn hóa URL ứng viên: bỏ fragment, chỉ nhận http(s) cùng site và khác trang hiện tại.
      *
      * @param raw URL tuyệt đối do jsoup tính.
      * @param pageUri URI trang hiện tại.
@@ -155,7 +162,7 @@ object ChapterLinkDetector {
         if (scheme != "http" && scheme != "https") return null
         val targetHost = uri.host ?: return null
         val pageHost = pageUri.host ?: return null
-        if (!targetHost.equals(pageHost, ignoreCase = true)) return null
+        if (!WebNovelUrls.isSameSite(targetHost, pageHost)) return null
         // Cắt fragment bằng chuỗi thay vì dựng lại URI để không đổi cách mã hóa của query.
         val withoutFragment = raw.substringBefore('#')
         val pageWithoutFragment = pageUri.toString().substringBefore('#')

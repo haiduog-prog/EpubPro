@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.storage.SavedWebChapter
 import com.epubpro.domain.model.OnlineNovelSummary
 import com.epubpro.feature.library.components.GeneratedBookCover
 
@@ -88,6 +90,8 @@ private fun queryUploadMimeType(context: Context, uri: Uri): String? =
  *
  * @param onNovelClick Callback khi người dùng nhấn vào một bộ truyện để xem thông tin chi tiết.
  * @param onNavigateToServerSettings Callback điều hướng đến màn hình cấu hình máy chủ backend.
+ * @param onOpenWebNovel Callback mở truyện tìm được trên trang web bằng Reader.
+ * @param onOpenBrowser Callback mở trang web trong trình duyệt tích hợp.
  * @param viewModel ViewModel quản lý trạng thái tải truyện, tìm kiếm, lọc và tiến trình tải sách.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -95,12 +99,15 @@ private fun queryUploadMimeType(context: Context, uri: Uri): String? =
 fun OnlineLibraryScreen(
     onNovelClick: (novelId: String) -> Unit,
     onNavigateToServerSettings: () -> Unit,
+    onOpenWebNovel: (SavedWebChapter) -> Unit = {},
+    onOpenBrowser: (String) -> Unit = {},
     viewModel: OnlineLibraryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showWebSearch by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(viewModel, lifecycleOwner, snackbarHostState) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -243,6 +250,25 @@ fun OnlineLibraryScreen(
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp)
         ) {
+            TabRow(selectedTabIndex = if (showWebSearch) 1 else 0, containerColor = MaterialTheme.colorScheme.background) {
+                Tab(
+                    selected = !showWebSearch,
+                    onClick = { showWebSearch = false },
+                    text = { Text(stringResource(R.string.online_tab_server)) }
+                )
+                Tab(
+                    selected = showWebSearch,
+                    onClick = { showWebSearch = true },
+                    text = { Text(stringResource(R.string.online_tab_web)) }
+                )
+            }
+            if (showWebSearch) {
+                WebNovelSearchContent(
+                    snackbarHostState = snackbarHostState,
+                    onOpenBook = onOpenWebNovel,
+                    onOpenBrowser = onOpenBrowser
+                )
+            } else {
             // High Contrast, Crisp Search Bar
             OutlinedTextField(
                 value = uiState.searchQuery,
@@ -490,6 +516,7 @@ fun OnlineLibraryScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

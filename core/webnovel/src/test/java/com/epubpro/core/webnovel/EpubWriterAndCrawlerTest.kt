@@ -92,7 +92,7 @@ class EpubWriterAndCrawlerTest {
             if (url.endsWith("/1")) page("https://a.com/2") else throw WebFetchException(403, "forbidden")
         }, politeDelayMs = 1L, maxRetries = 0)
         val result = crawler.crawl("https://a.com/1", 10)
-        assertEquals(1, result.chapters.size)
+        assertEquals(1, result.chapterCount)
         assertEquals("https://a.com/1", result.lastChapterUrl)
         assertEquals(CrawlStopReason.FETCH_FAILED, result.stoppedReason)
         assertEquals("https://a.com/2", result.failedUrl)
@@ -120,7 +120,7 @@ class EpubWriterAndCrawlerTest {
 
         val result = crawler.crawl("https://a.com/1", maxChapters = 10)
 
-        assertEquals(3, result.chapters.size)
+        assertEquals(3, result.chapterCount)
         assertEquals(CrawlStopReason.LOOP_DETECTED, result.stoppedReason)
     }
 
@@ -131,8 +131,170 @@ class EpubWriterAndCrawlerTest {
 
         val result = crawler.crawl("https://a.com/start", maxChapters = 2)
 
-        assertEquals(2, result.chapters.size)
+        assertEquals(2, result.chapterCount)
         assertEquals(CrawlStopReason.LIMIT_REACHED, result.stoppedReason)
+    }
+
+    /** Mỗi chương được giao ngay cho callback trước khi tải trang kế tiếp. */
+    @Test
+    fun crawlerDeliversChapterBeforeFetchingNext() = runTest {
+        val events = mutableListOf<String>()
+        val crawler = WebNovelCrawler(fetch = { url ->
+            events += "fetch $url"
+            page(if (url.endsWith("/1")) "https://a.com/2" else "https://a.com/3")
+        }, politeDelayMs = 1L)
+
+        crawler.crawl("https://a.com/1", maxChapters = 2) { events += "save ${it.url}" }
+
+        assertEquals(
+            listOf("fetch https://a.com/1", "save https://a.com/1", "fetch https://a.com/2", "save https://a.com/2"),
+            events
+        )
+    }
+
+    /** Nút "chương sau" ở chương cuối trỏ về trang giới thiệu không tạo thêm chương. */
+    @Test
+    fun crawlerStopsWhenNextLinkIsNovelLanding() = runTest {
+        val links = (1..6).joinToString("") { "<a href='/doc/$it.html'>Chương $it</a>" }
+        val pages = mapOf(
+            "https://a.com/doc/6.html" to page("https://a.com/gioi-thieu"),
+            "https://a.com/gioi-thieu" to
+                "<html><head><title>Truyện hay</title></head><body><div class='content'>$paragraph<br>$paragraph<br>$paragraph</div>$links</body></html>",
+            "https://a.com/truyen/chuong-9" to page("https://a.com/truyen/")
+        )
+        val crawler = WebNovelCrawler(fetch = { pages.getValue(it) }, politeDelayMs = 1L)
+
+        val byContent = crawler.crawl("https://a.com/doc/6.html", 10)
+        val byPath = crawler.crawl("https://a.com/truyen/chuong-9", 10)
+
+        assertEquals(1, byContent.chapterCount)
+        assertEquals(CrawlStopReason.NO_NEXT_LINK, byContent.stoppedReason)
+        assertEquals(1, byPath.chapterCount)
+        assertEquals(CrawlStopReason.NO_NEXT_LINK, byPath.stoppedReason)
+    }
+
+    /** Trang chương có danh sách chương mới bên lề vẫn được coi là chương. */
+    @Test
+    fun chapterPageWithSidebarListIsNotLanding() {
+        val links = (90..99).joinToString("") { "<a href='/truyen/chuong-$it'>Chương $it</a>" }
+        val html = "<html><head><title>Truyện hay - Chương 5</title></head><body>$links</body></html>"
+        assertEquals(false, NovelLandingDetector.isLandingPage(html, "https://a.com/doc/x", "Truyện hay"))
+    }
+
+    /** Các phần của một chương bị chia trang được ghép lại, kể cả khi trang có sẵn nút sang chương mới. */
+    @Test
+    fun crawlerMergesChapterParts() = runTest {
+        fun part(text: String, links: String) =
+            "<html><body><div class='content'>${(1..4).joinToString("<br>") { "$text đoạn $it $paragraph" }}</div>$links</body></html>"
+        val pages = mapOf(
+            "https://a.com/b/1.html" to part("A", "<a href='/b/2.html'>下一章</a><a href='/b/1_2.html'>下一页</a>"),
+            "https://a.com/b/1_2.html" to part("B", "<a href='/b/2.html'>下一章</a>"),
+            "https://a.com/b/2.html" to part("C", "")
+        )
+        val saved = mutableListOf<WebArticle>()
+        val crawler = WebNovelCrawler(fetch = { pages.getValue(it) }, politeDelayMs = 1L)
+
+        val result = crawler.crawl("https://a.com/b/1.html", 10) { saved += it }
+
+        assertEquals(2, result.chapterCount)
+        assertEquals(listOf("https://a.com/b/1.html", "https://a.com/b/2.html"), saved.map { it.url })
+        assertEquals(8, saved[0].paragraphs.size)
+        assertEquals("https://a.com/b/2.html", crawler.findNextChapterUrl("https://a.com/b/1.html"))
+    }
+
+    /** Phân trang bình luận (`page=2`) lặp lại nội dung nên không được ghép hay lưu thành chương. */
+    @Test
+    fun commentPaginationIsNotAChapter() = runTest {
+        val crawler = WebNovelCrawler(fetch = { page("https://a.com/c/5?page=2") }, politeDelayMs = 1L)
+
+        val result = crawler.crawl("https://a.com/c/5", 10)
+
+        assertEquals(1, result.chapterCount)
+        assertEquals(CrawlStopReason.NO_NEXT_LINK, result.stoppedReason)
+    }
+
+    /** Khi tải nối, gặp lại chương đã có thì dừng thay vì tải lại cả truyện. */
+    @Test
+    fun crawlerStopsAtKnownChapter() = runTest {
+        val crawler = WebNovelCrawler(fetch = { page("https://a.com/2") }, politeDelayMs = 1L)
+        val result = crawler.crawl("https://a.com/1", 10, knownUrls = setOf("https://a.com/1"))
+        assertEquals(0, result.chapterCount)
+        assertEquals(CrawlStopReason.LOOP_DETECTED, result.stoppedReason)
+    }
+
+    /** Chữ bị mã hóa thành ký hiệu tượng hình không được lưu thành chương. */
+    @Test
+    fun unreadableChapterIsReported() = runTest {
+        val glyphs = String(Character.toChars(0x13000)).repeat(400)
+        val crawler = WebNovelCrawler(fetch = { "<html><body><div class='content'>$glyphs</div></body></html>" })
+        val result = crawler.crawl("https://a.com/1", 10)
+        assertEquals(0, result.chapterCount)
+        assertEquals(CrawlStopReason.EXTRACTION_FAILED, result.stoppedReason)
+    }
+
+    /** Tìm đúng vị trí chương theo URL nguồn, không nhầm URL có cùng tiền tố. */
+    @Test
+    fun findChapterIndexMatchesExactUrl() {
+        val target = Files.createTempFile("webnovel", ".epub").toFile()
+        try {
+            EpubWriter.write(target, EpubMetadata(title = "T"), listOf("1", "10", "2?a=1&b=2").map {
+                WebNovelChapter("C", listOf("x"), "https://a.com/$it")
+            })
+            assertEquals(1, EpubWriter.findChapterIndex(target, "https://a.com/10#top"))
+            assertEquals(2, EpubWriter.findChapterIndex(target, "https://a.com/2?a=1&b=2"))
+            assertEquals(-1, EpubWriter.findChapterIndex(target, "https://a.com/3"))
+        } finally {
+            target.delete()
+        }
+    }
+
+    /** Liên kết chương giữa `www.` và tên miền gốc vẫn thuộc cùng site. */
+    @Test
+    fun nextLinkAcceptsWwwVariant() {
+        val article = ArticleExtractor.extract(page("https://www.a.com/2"), "https://a.com/1")
+        assertEquals("https://www.a.com/2", article?.links?.next)
+    }
+
+    /** Site dùng mỗi `<div>` một đoạn văn vẫn bóc được đủ nội dung, không lẫn khối bên ngoài. */
+    @Test
+    fun extractsParagraphDivs() {
+        val body = (1..6).joinToString("") { "<div>Đoạn $it $paragraph</div>" }
+        val article = ArticleExtractor.extract(
+            "<html><body><div id='wrap'><div>Giới thiệu ngắn</div><div id='doc'>$body</div></div></body></html>",
+            "https://a.com/1"
+        )
+        assertEquals(6, article?.paragraphs?.size)
+    }
+
+    /** Trang báo quá tải: chỉ thử lại một lần rồi báo để nghỉ lâu. */
+    @Test
+    fun crawlerStopsEarlyWhenRateLimited() = runTest {
+        var calls = 0
+        val crawler = WebNovelCrawler(fetch = { calls++; throw WebFetchException(429, "busy") }, politeDelayMs = 1L)
+        val result = crawler.crawl("https://a.com/1", 10)
+        assertEquals(2, calls)
+        assertTrue(result.isRateLimited)
+    }
+
+    /** Trang xác minh, trang VIP và trang lạ giữa truyện không được lưu thành chương; chương ngắn thật vẫn được lưu. */
+    @Test
+    fun blockAndStrayPagesAreNotChapters() = runTest {
+        val long = "<div class='content'>$paragraph<br>$paragraph<br>$paragraph</div>"
+        val blocked = listOf(
+            "<html><head><title>Just a moment...</title></head><body>$long</body></html>",
+            "<html><head><title>Chương 2</title></head><body>$long<div class='content'>Vui lòng đăng nhập để đọc chương này. $paragraph $paragraph $paragraph $paragraph</div></body></html>",
+            "<html><head><title>Example</title></head><body>$long</body></html>"
+        )
+        blocked.forEach { html ->
+            val crawler = WebNovelCrawler(fetch = { if (it.endsWith("/1")) page("https://a.com/x") else html }, politeDelayMs = 1L)
+            val result = crawler.crawl("https://a.com/1", 5)
+            assertEquals(html, 1, result.chapterCount)
+            assertEquals(html, CrawlStopReason.EXTRACTION_FAILED, result.stoppedReason)
+            assertEquals("https://a.com/x", result.failedUrl)
+        }
+        val lastChapter = "<html><head><title>Chương 2</title></head><body>$long</body></html>"
+        val crawler = WebNovelCrawler(fetch = { if (it.endsWith("/1")) page("https://a.com/x") else lastChapter }, politeDelayMs = 1L)
+        assertEquals(2, crawler.crawl("https://a.com/1", 5).chapterCount)
     }
 
     /** Giải mã đúng HTML GBK khi header `Content-Type` bọc `charset="gbk"` trong dấu ngoặc kép hoặc có khoảng trắng. */

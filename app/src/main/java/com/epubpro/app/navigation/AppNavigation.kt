@@ -173,7 +173,15 @@ fun AppNavHost(
                     onNovelClick = { novelId ->
                         navController.navigate(Screen.OnlineNovelDetail.createRoute(novelId))
                     },
-                    onNavigateToServerSettings = { navController.navigate(Screen.Profile.route) }
+                    onNavigateToServerSettings = { navController.navigate(Screen.Profile.route) },
+                    onOpenWebNovel = { saved ->
+                        val chapterIndex = saved.chapterIndex
+                        navController.navigate(
+                            if (chapterIndex == null) Screen.Reader.createRoute(saved.bookId)
+                            else Screen.Reader.createRoute(saved.bookId, chapterIndex)
+                        )
+                    },
+                    onOpenBrowser = { url -> navController.navigate(Screen.Browser.createRoute(url)) }
                 )
             }
 
@@ -322,7 +330,7 @@ fun AppNavHost(
             ) {
                 ReaderScreen(
                     onNavigateBack = { navController.popBackStack() },
-                    onOpenWebChapter = { url -> navController.navigate(Screen.Browser.createRoute(url)) },
+                    onOpenWebChapter = { url, bookId -> navController.navigate(Screen.Browser.createRoute(url, bookId)) },
                     onOpenBookBible = { bookId, chapterNumber ->
                         navController.navigate(Screen.BookBible.createRoute("LOCAL_EPUB", bookId, chapterNumber))
                     }
@@ -333,6 +341,11 @@ fun AppNavHost(
                 route = Screen.Browser.route,
                 arguments = listOf(
                     navArgument(BrowserViewModel.ARG_URL) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(BrowserViewModel.ARG_RETURN_BOOK_ID) {
                         type = NavType.StringType
                         nullable = true
                         defaultValue = null
@@ -475,9 +488,22 @@ sealed class Screen(val route: String) {
         }
     }
 
-    object Browser : Screen("browser?${BrowserViewModel.ARG_URL}={${BrowserViewModel.ARG_URL}}") {
-        fun createRoute(url: String?): String =
-            if (url.isNullOrBlank()) "browser" else "browser?${BrowserViewModel.ARG_URL}=${Uri.encode(url)}"
+    object Browser : Screen(
+        "browser?${BrowserViewModel.ARG_URL}={${BrowserViewModel.ARG_URL}}&" +
+            "${BrowserViewModel.ARG_RETURN_BOOK_ID}={${BrowserViewModel.ARG_RETURN_BOOK_ID}}"
+    ) {
+        /**
+         * Tạo route mở trình duyệt tích hợp.
+         *
+         * @param url URL cần mở, null để mở trang trống.
+         * @param returnBookId ID sách đang chờ chương kế; chương hiện ra sẽ được lưu vào sách rồi quay lại Reader.
+         * @return Route điều hướng.
+         */
+        fun createRoute(url: String?, returnBookId: String? = null): String {
+            if (url.isNullOrBlank()) return "browser"
+            val base = "browser?${BrowserViewModel.ARG_URL}=${Uri.encode(url)}"
+            return if (returnBookId == null) base else "$base&${BrowserViewModel.ARG_RETURN_BOOK_ID}=${Uri.encode(returnBookId)}"
+        }
     }
 
     object OnlineComicReader : Screen("online_comic_reader?${OnlineComicReaderViewModel.ARG_CHAPTER_URL}={${OnlineComicReaderViewModel.ARG_CHAPTER_URL}}&${OnlineComicReaderViewModel.ARG_RESUME_PROGRESS}={${OnlineComicReaderViewModel.ARG_RESUME_PROGRESS}}") {

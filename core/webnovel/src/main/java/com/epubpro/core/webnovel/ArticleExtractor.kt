@@ -19,6 +19,7 @@ object ArticleExtractor {
 
     private const val REMOVED_TAGS =
         "script,style,noscript,iframe,form,nav,header,footer,aside,button,select,input,textarea,svg,canvas,template,object,embed"
+    private const val MIN_PARAGRAPH_DIVS = 4
     private const val MAX_REMOVABLE_TEXT = 3000
     private val negativePattern = Regex(
         "comment|footer|sidebar|side-bar|menu|\\bnav|breadcrumb|share|social|related|recommend|banner|advert|" +
@@ -150,15 +151,36 @@ object ArticleExtractor {
      * @param element Phần tử cần đếm.
      * @return Số ký tự (đã bỏ khoảng trắng hai đầu).
      */
-    private fun directTextLength(element: Element): Int = element.childNodes().sumOf { node ->
-        when (node) {
-            is TextNode -> node.text().trim().length
-            is Element -> when (node.normalName()) {
-                in inlineTags, "p" -> if (node.normalName() == "a") 0 else node.text().trim().length
+    private fun directTextLength(element: Element): Int {
+        val direct = element.childNodes().sumOf { node ->
+            when (node) {
+                is TextNode -> node.text().trim().length
+                is Element -> when (node.normalName()) {
+                    in inlineTags, "p" -> if (node.normalName() == "a") 0 else node.text().trim().length
+                    else -> 0
+                }
                 else -> 0
             }
-            else -> 0
         }
+        return direct + paragraphDivLength(element)
+    }
+
+    /**
+     * Đếm chữ của các `<div>` con đóng vai đoạn văn (site dùng mỗi `<div>` một đoạn thay cho `<p>`).
+     *
+     * Chỉ tính khi có nhiều `<div>` lá và không `<div>` nào chiếm phần lớn chữ, để wrapper chứa một khối nội dung
+     * lớn cạnh vài khối phụ không thắng chính khối nội dung đó.
+     *
+     * @param element Phần tử cần đếm.
+     * @return Số ký tự, 0 nếu các `<div>` con không phải dãy đoạn văn.
+     */
+    private fun paragraphDivLength(element: Element): Int {
+        val lengths = element.children()
+            .filter { child -> child.normalName() == "div" && child.select("*").none { it !== child && it.normalName() in blockTags } }
+            .map { child -> (child.text().length - child.select("a").sumOf { it.text().length }).coerceAtLeast(0) }
+            .filter { it > 0 }
+        val total = lengths.sum()
+        return if (lengths.size >= MIN_PARAGRAPH_DIVS && lengths.max() * 2 <= total) total else 0
     }
 
     /**
@@ -210,7 +232,9 @@ object ArticleExtractor {
     private fun guessNovelTitle(pageTitle: String, chapterTitle: String): String? {
         val parts = titleParts(pageTitle)
         if (parts.size < 2) return null
-        return parts.firstOrNull { !it.equals(chapterTitle, ignoreCase = true) && !chapterTitle.contains(it) }
+        return parts.firstOrNull {
+            !it.equals(chapterTitle, ignoreCase = true) && !chapterTitle.contains(it) && !NovelLandingDetector.hasChapterMarker(it)
+        }
     }
 
     /**

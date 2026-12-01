@@ -22,6 +22,15 @@ data class WebNovelSource(
 )
 
 /**
+ * Sách mà một tác vụ tải đang ghi vào, để tác vụ chạy lại tiếp tục đúng sách.
+ *
+ * @property bookId ID sách.
+ * @property baseChapters Số chương của sách lúc tác vụ bắt đầu.
+ * @property created true khi sách đã được lưu vào thư viện.
+ */
+data class WebNovelJob(val bookId: String, val baseChapters: Int, val created: Boolean)
+
+/**
  * Lưu nguồn web theo từng sách để mở lại truyện đã lưu và tải thêm chương mới.
  */
 @Singleton
@@ -47,6 +56,67 @@ class WebNovelSourceStore @Inject constructor(
      */
     fun save(bookId: String, source: WebNovelSource) {
         prefs.edit().putString(sourceKey(bookId), encode(source)).apply()
+    }
+
+    /**
+     * Ghi URL chương kế tiếp của chương vừa lưu, để lần sau không phải mở lại chương cũ.
+     *
+     * @param bookId ID sách.
+     * @param chapterUrl URL chương vừa lưu.
+     * @param nextUrl URL chương kế, null nếu trang chưa có.
+     */
+    fun saveNextUrl(bookId: String, chapterUrl: String, nextUrl: String?) {
+        val editor = prefs.edit()
+        if (nextUrl == null) editor.remove(nextKey(bookId))
+        else editor.putString(nextKey(bookId), JSONObject().put("after", chapterUrl).put("next", nextUrl).toString())
+        editor.apply()
+    }
+
+    /**
+     * Đọc URL chương kế tiếp đã biết.
+     *
+     * @param bookId ID sách.
+     * @param chapterUrl URL chương cuối đã lưu.
+     * @return URL chương kế, hoặc null nếu chưa biết hoặc thuộc chương khác.
+     */
+    fun getNextUrl(bookId: String, chapterUrl: String): String? = prefs.getString(nextKey(bookId), null)?.let { json ->
+        runCatching {
+            val obj = JSONObject(json)
+            obj.getString("next").takeIf { obj.getString("after").substringBefore('#') == chapterUrl.substringBefore('#') }
+        }.getOrNull()
+    }
+
+    /**
+     * Ghi sách mà tác vụ tải đang dùng.
+     *
+     * @param workId ID tác vụ WorkManager.
+     * @param job Thông tin tác vụ.
+     */
+    fun saveJob(workId: String, job: WebNovelJob) {
+        val json = JSONObject().put("book", job.bookId).put("base", job.baseChapters).put("created", job.created)
+        prefs.edit().putString(jobKey(workId), json.toString()).apply()
+    }
+
+    /**
+     * Đọc sách mà tác vụ tải đã dùng ở lần chạy trước.
+     *
+     * @param workId ID tác vụ WorkManager.
+     * @return Thông tin tác vụ, hoặc null nếu là lần chạy đầu.
+     */
+    fun getJob(workId: String): WebNovelJob? = prefs.getString(jobKey(workId), null)?.let { json ->
+        runCatching {
+            val obj = JSONObject(json)
+            WebNovelJob(obj.getString("book"), obj.getInt("base"), obj.getBoolean("created"))
+        }.getOrNull()
+    }
+
+    /**
+     * Xóa thông tin tác vụ đã kết thúc.
+     *
+     * @param workId ID tác vụ WorkManager.
+     */
+    fun removeJob(workId: String) {
+        prefs.edit().remove(jobKey(workId)).apply()
     }
 
     /**
@@ -139,7 +209,7 @@ class WebNovelSourceStore @Inject constructor(
      * @param bookId ID sách.
      */
     fun clear(bookId: String) {
-        prefs.edit().remove(sourceKey(bookId)).remove("pending_$bookId").remove(retiredKey(bookId)).apply()
+        prefs.edit().remove(sourceKey(bookId)).remove("pending_$bookId").remove(retiredKey(bookId)).remove(nextKey(bookId)).apply()
     }
 
     /**
@@ -184,6 +254,22 @@ class WebNovelSourceStore @Inject constructor(
      * @return Khóa SharedPreferences.
      */
     private fun retiredKey(bookId: String): String = "retired_$bookId"
+
+    /**
+     * Khóa URL chương kế tiếp của sách.
+     *
+     * @param bookId ID sách.
+     * @return Khóa SharedPreferences.
+     */
+    private fun nextKey(bookId: String): String = "next_$bookId"
+
+    /**
+     * Khóa thông tin tác vụ tải.
+     *
+     * @param workId ID tác vụ.
+     * @return Khóa SharedPreferences.
+     */
+    private fun jobKey(workId: String): String = "job_$workId"
 
     private companion object {
         const val KEY_PREFIX = "source_"

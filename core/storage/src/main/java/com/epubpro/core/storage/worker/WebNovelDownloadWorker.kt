@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.webkit.CookieManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -15,55 +15,49 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.epubpro.core.designsystem.R
-import com.epubpro.core.reader.engine.EpubEngine
-import com.epubpro.core.reader.engine.EpubPackageStructureParser
 import com.epubpro.core.storage.EpubStorageManager
-import com.epubpro.core.storage.WebNovelSource
+import com.epubpro.core.storage.WebNovelBookRemovedException
+import com.epubpro.core.storage.WebNovelJob
+import com.epubpro.core.storage.WebNovelLibrary
+import com.epubpro.core.storage.WebNovelSitePaceStore
 import com.epubpro.core.storage.WebNovelSourceStore
-import com.epubpro.core.storage.WebNovelMutationLock
+import com.epubpro.core.storage.publishBatchSize
+import com.epubpro.core.webnovel.CrawlResult
 import com.epubpro.core.webnovel.CrawlStopReason
-import com.epubpro.core.webnovel.EpubMetadata
-import com.epubpro.core.webnovel.EpubWriter
-import com.epubpro.core.webnovel.HtmlCharsetDecoder
 import com.epubpro.core.webnovel.PublicAddressPolicy
+import com.epubpro.core.webnovel.WebArticle
 import com.epubpro.core.webnovel.WebFetchException
 import com.epubpro.core.webnovel.WebNovelCrawler
+import com.epubpro.domain.model.Book
 import com.epubpro.domain.repository.BookRepository
-import com.epubpro.domain.repository.SearchRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import java.io.File
-import java.io.IOException
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.Dns
 import okhttp3.OkHttpClient
-import okhttp3.Request
 
 /**
  * Worker tải truyện từ trang web bất kỳ theo liên kết "chương sau" và đóng gói thành EPUB trong thư viện.
  *
  * Dùng OkHttp client riêng, không có interceptor xác thực của server EpubPro, để token không bao giờ bị gửi
- * tới site bên thứ ba. Cookie của WebView (ví dụ sau khi vượt màn hình xác minh) được gửi kèm cho đúng host.
+ * tới site bên thứ ba. Cookie của WebView (ví dụ sau khi vượt màn hình xác minh) được gửi kèm cho đúng host
+ * qua [WebViewCookieJar]. Mỗi chương được ghi vào database ngay khi tải xong qua [WebNovelLibrary].
  */
 @HiltWorker
 class WebNovelDownloadWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val storageManager: EpubStorageManager,
-    private val epubEngine: EpubEngine,
     private val bookRepository: BookRepository,
-    private val searchRepository: SearchRepository,
     private val sourceStore: WebNovelSourceStore,
-    private val replacement: LocalBookReplacement,
-    private val coverFetcher: WebNovelCoverFetcher
+    private val library: WebNovelLibrary,
+    private val paceStore: WebNovelSitePaceStore
 ) : CoroutineWorker(appContext, workerParams) {
 
     /** User-Agent dùng cho mọi request của tác vụ này; khớp WebView để cookie Cloudflare còn hiệu lực. */
@@ -72,85 +66,87 @@ class WebNovelDownloadWorker @AssistedInject constructor(
     private val notificationManager =
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+    /** true khi không chạy được foreground service và phải tự hiện notification tiến độ. */
+    private var usesPlainNotification = false
+
+    /** ID notification tiến độ riêng cho tác vụ, để nhiều truyện tải cùng lúc không đè nhau. */
+    private val progressNotificationId = NOTIFICATION_ID_BASE + (id.hashCode() and 0x3FFF)
+
     /**
      * Chạy chế độ tải truyện mới hoặc tải thêm chương cho truyện đã lưu (khi có [KEY_APPEND_BOOK_ID]).
      *
      * @return Thành công kèm ID sách và số chương mới, hoặc thất bại.
      */
     override suspend fun doWork(): Result {
-        val appendBookId = inputData.getString(KEY_APPEND_BOOK_ID)
-        return WebNovelMutationLock.mutex.withLock {
-            if (appendBookId != null) appendChapters(appendBookId) else downloadNewNovel()
+        createNotificationChannel()
+        return try {
+            inputData.getString(KEY_APPEND_BOOK_ID)?.let { appendChapters(it) } ?: downloadNewNovel()
+        } finally {
+            if (usesPlainNotification) notificationManager.cancel(progressNotificationId)
         }
     }
 
     /**
-     * Thu thập chương, ghi EPUB, lưu sách, lập chỉ mục tìm kiếm và ghi nhớ nguồn web để tải thêm sau này.
+     * Tải truyện mới: tạo sách ngay từ chương đầu tiên rồi lưu dần các chương sau vào thư viện.
+     *
+     * Khi WorkManager chạy lại tác vụ (mất mạng, tiến trình bị dừng), tiếp tục từ chương cuối đã lưu thay vì
+     * tải lại từ đầu hoặc tạo sách trùng.
      *
      * @return Thành công kèm ID sách, hoặc thất bại khi không tải được chương nào.
      */
     private suspend fun downloadNewNovel(): Result {
         val startUrl = inputData.getString(KEY_START_URL) ?: return Result.failure()
-        inputData.getString(KEY_USER_AGENT)?.takeIf { it.isNotBlank() }?.let { userAgent = it }
+        val webViewAgent = inputData.getString(KEY_USER_AGENT)?.takeIf { it.isNotBlank() }
+        webViewAgent?.let { userAgent = it }
         val maxChapters = inputData.getInt(KEY_MAX_CHAPTERS, DEFAULT_MAX_CHAPTERS).coerceIn(1, MAX_CHAPTERS)
         val titleOverride = inputData.getString(KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() }
-        val displayName = titleOverride ?: startUrl
 
-        createNotificationChannel()
-        updateProgress(displayName, 0, maxChapters)
+        updateProgress(titleOverride ?: startUrl, 0, maxChapters)
+        val savedJob = sourceStore.getJob(id.toString())
+        if (savedJob != null) {
+            val exists = bookRepository.getBookById(savedJob.bookId) != null
+            if (exists) return continueBook(savedJob.bookId, savedJob.baseChapters, maxChapters, isNewBook = true)
+            if (savedJob.created) {
+                // Người dùng đã xóa sách trong lúc tác vụ chờ chạy lại: không tự tạo lại.
+                sourceStore.removeJob(id.toString())
+                return Result.failure()
+            }
+        }
+
         val outputFile = storageManager.createConvertedEpubFile()
-        return try {
-            val crawler = WebNovelCrawler(fetch = ::fetchHtml)
-            val result = crawler.crawl(startUrl, maxChapters) { count, _ ->
-                updateProgress(displayName, count, maxChapters)
+        val bookId = outputFile.name
+        sourceStore.saveJob(id.toString(), WebNovelJob(bookId, baseChapters = 0, created = false))
+        return library.downloadLock(bookId).withLock {
+            var session: DownloadSession? = null
+            runSaving(bookId, titleOverride ?: startUrl, startUrl) {
+                val result = createCrawler(startUrl).crawl(startUrl, maxChapters) { article ->
+                    val current = session
+                    if (current == null) {
+                        val book = library.createBook(outputFile, article, titleOverride, webViewAgent)
+                        sourceStore.saveJob(id.toString(), WebNovelJob(bookId, baseChapters = 0, created = true))
+                        session = DownloadSession(book, downloaded = 1, max = maxChapters)
+                            .also { updateProgress(it.title, 1, maxChapters, it) }
+                    } else {
+                        saveChapter(current, article)
+                    }
+                }
+                val finished = session
+                if (finished == null) {
+                    showResultNotification(
+                        titleOverride ?: startUrl,
+                        appContext.getString(R.string.web_novel_download_failed_empty),
+                        result.failedUrl
+                    )
+                    Result.failure(workDataOf(KEY_STOP_REASON to result.stoppedReason.name, KEY_FAILED_URL to result.failedUrl))
+                } else {
+                    finish(finished, result, isNewBook = true)
+                }
             }
-            if (result.chapters.isEmpty()) {
-                showResultNotification(displayName, appContext.getString(R.string.web_novel_download_failed_empty), result.failedUrl)
-                return Result.failure(workDataOf(KEY_STOP_REASON to result.stoppedReason.name, KEY_FAILED_URL to result.failedUrl))
-            }
-            val title = titleOverride ?: result.novelTitle ?: result.chapters.first().title
-            val sample = result.chapters.first().paragraphs.joinToString("").take(LANGUAGE_SAMPLE_CHARS)
-            EpubWriter.write(
-                outputFile,
-                EpubMetadata(title = title, author = result.author.orEmpty(), language = guessLanguage(sample), sourceUrl = startUrl),
-                result.chapters
-            )
-            val book = epubEngine.parseEpubMetadataStrict(outputFile)
-            bookRepository.insertBook(book)
-            sourceStore.save(
-                book.id,
-                WebNovelSource(startUrl, result.lastChapterUrl ?: startUrl, inputData.getString(KEY_USER_AGENT))
-            )
-            // EPUB tự đóng gói không có ảnh: lấy bìa từ trang truyện gốc; lỗi không ảnh hưởng việc tải truyện.
-            coverFetcher.fetchCoverIfMissing(book, startUrl, inputData.getString(KEY_USER_AGENT))
-            epubEngine.indexBookContent(outputFile, book.id, searchRepository)
-            showResultNotification(
-                title,
-                if (result.failedUrl != null) appContext.getString(R.string.web_novel_append_partial, result.chapters.size, title)
-                else appContext.getString(R.string.web_novel_download_success, title, result.chapters.size),
-                result.failedUrl
-            )
-            Result.success(
-                workDataOf(
-                    KEY_BOOK_ID to book.id,
-                    KEY_CHAPTER_COUNT to result.chapters.size,
-                    KEY_STOP_REASON to result.stoppedReason.name,
-                    KEY_FAILED_URL to result.failedUrl
-                )
-            )
-        } catch (error: CancellationException) {
-            outputFile.delete()
-            throw error
-        } catch (error: Exception) {
-            outputFile.delete()
-            showResultNotification(displayName, appContext.getString(R.string.web_novel_download_failed))
-            Result.failure(workDataOf(KEY_STOP_REASON to CrawlStopReason.FETCH_FAILED.name))
         }
     }
 
     /**
-     * Tải các chương sau chương cuối đã lưu, ghi lại EPUB gồm chương cũ + mới rồi thay file của sách,
-     * giữ nguyên ID, tiến độ, bookmark, highlight và cache AI (các chương cũ không đổi chỉ số).
+     * Tải các chương sau chương cuối đã lưu của một sách.
      *
      * @param bookId ID sách đã lưu từ web.
      * @return Thành công kèm số chương mới (0 nếu truyện chưa có chương mới), hoặc thất bại.
@@ -158,118 +154,179 @@ class WebNovelDownloadWorker @AssistedInject constructor(
     private suspend fun appendChapters(bookId: String): Result {
         val maxChapters = inputData.getInt(KEY_MAX_CHAPTERS, DEFAULT_MAX_CHAPTERS).coerceIn(1, MAX_CHAPTERS)
         val book = bookRepository.getBookById(bookId) ?: return Result.failure()
-        sourceStore.reconcileReplacement(bookId, book.filePath)
-        // Reader/TTS đã chuyển sang bản hiện tại từ lần nối trước: dọn các bản cũ còn sót.
-        sourceStore.purgeRetiredFiles(bookId, book.filePath, ::deleteRetiredFile)
-        val source = sourceStore.get(bookId) ?: return Result.failure()
-        source.userAgent?.let { userAgent = it }
-
-        createNotificationChannel()
         updateProgress(book.title, 0, maxChapters)
-        val oldFile = File(book.filePath)
-        val outputFile = storageManager.createConvertedEpubFile()
-        return try {
-            val crawler = WebNovelCrawler(fetch = ::fetchHtml)
-            val nextUrl = crawler.findNextChapterUrl(source.lastChapterUrl)
-            val result = nextUrl?.let { url ->
-                crawler.crawl(url, maxChapters) { count, _ -> updateProgress(book.title, count, maxChapters) }
-            }
-            if (result != null && result.chapters.isEmpty()) {
-                showResultNotification(book.title, appContext.getString(R.string.web_novel_download_failed), result.failedUrl)
-                return Result.failure(workDataOf(KEY_STOP_REASON to result.stoppedReason.name, KEY_FAILED_URL to result.failedUrl))
-            }
-            if (result == null) {
-                showResultNotification(book.title, appContext.getString(R.string.web_novel_no_new_chapters))
-                return Result.success(workDataOf(KEY_BOOK_ID to bookId, KEY_CHAPTER_COUNT to 0))
-            }
-            val existing = EpubWriter.readChapters(oldFile)
-            val identifier = ZipFile(oldFile).use { EpubPackageStructureParser.readPublicationIdentifier(it) }
-                ?: error("EPUB truyện web thiếu ID xuất bản")
-            val sample = existing.first().paragraphs.joinToString("").take(LANGUAGE_SAMPLE_CHARS)
-            EpubWriter.write(
-                outputFile,
-                EpubMetadata(
-                    title = book.title,
-                    author = book.author.takeUnless { it == UNKNOWN_AUTHOR } ?: result.author.orEmpty(),
-                    language = guessLanguage(sample),
-                    sourceUrl = source.startUrl,
-                    identifier = identifier
-                ),
-                existing + result.chapters
-            )
-            val parsed = epubEngine.parseEpubMetadataStrict(outputFile)
-            sourceStore.prepareReplacement(bookId, outputFile.absolutePath, source.copy(lastChapterUrl = result.lastChapterUrl ?: source.lastChapterUrl))
-            // Không xóa ngay vì Reader có thể còn đọc bản cũ; dọn ở lần nối sau hoặc khi xóa sách.
-            sourceStore.retireFile(bookId, oldFile.absolutePath)
-            replacement.replace(parsed, bookId, identifier, keepAiCache = true, expectedFilePath = oldFile.absolutePath, keepExistingCover = true)
-            sourceStore.reconcileReplacement(bookId, outputFile.absolutePath)
-            showResultNotification(
-                book.title,
-                appContext.getString(if (result.stoppedReason == CrawlStopReason.FETCH_FAILED || result.stoppedReason == CrawlStopReason.EXTRACTION_FAILED || result.stoppedReason == CrawlStopReason.LOOP_DETECTED) R.string.web_novel_append_partial else R.string.web_novel_append_success, result.chapters.size, book.title),
-                result.failedUrl
-            )
-            Result.success(workDataOf(KEY_BOOK_ID to bookId, KEY_CHAPTER_COUNT to result.chapters.size, KEY_STOP_REASON to result.stoppedReason.name, KEY_FAILED_URL to result.failedUrl))
-        } catch (error: CancellationException) {
-            withContext(NonCancellable) {
-                if (bookRepository.getBookById(bookId)?.filePath != outputFile.absolutePath) outputFile.delete()
-            }
-            throw error
-        } catch (error: Exception) {
-            withContext(NonCancellable) {
-                if (bookRepository.getBookById(bookId)?.filePath != outputFile.absolutePath) outputFile.delete()
-            }
-            showResultNotification(book.title, appContext.getString(R.string.web_novel_download_failed))
-            Result.failure(workDataOf(KEY_STOP_REASON to CrawlStopReason.FETCH_FAILED.name, KEY_FAILED_URL to source.lastChapterUrl))
-        }
+        return continueBook(bookId, sourceStore.getJob(id.toString())?.baseChapters, maxChapters, isNewBook = false)
     }
 
     /**
-     * Tải HTML của một URL, giới hạn dung lượng và giải mã đúng charset.
+     * Tải nối từ chương cuối đã lưu tới khi đủ số chương của tác vụ hoặc hết truyện.
+     *
+     * @param bookId ID sách.
+     * @param savedBase Số chương của sách lúc tác vụ bắt đầu; null nếu đây là lần chạy đầu.
+     * @param maxChapters Tổng số chương tác vụ cần tải, tính cả phần đã tải ở lần chạy trước.
+     * @param isNewBook true nếu tác vụ là tải truyện mới.
+     * @return Kết quả tác vụ.
+     */
+    private suspend fun continueBook(bookId: String, savedBase: Int?, maxChapters: Int, isNewBook: Boolean): Result =
+        library.downloadLock(bookId).withLock {
+            val fallbackTitle = bookRepository.getBookById(bookId)?.title.orEmpty()
+            runSaving(bookId, fallbackTitle, sourceStore.get(bookId)?.lastChapterUrl) {
+                // Gộp phần còn chờ từ lần trước để mốc chương cuối là chính xác.
+                val book = library.publish(bookId) ?: throw WebNovelBookRemovedException()
+                val source = sourceStore.get(bookId) ?: throw WebNovelBookRemovedException()
+                source.userAgent?.let { userAgent = it }
+                val base = savedBase ?: book.totalChapters
+                if (savedBase == null) sourceStore.saveJob(id.toString(), WebNovelJob(bookId, base, created = true))
+                val session = DownloadSession(book, (book.totalChapters - base).coerceAtLeast(0), maxChapters)
+                updateProgress(session.title, session.downloaded, maxChapters, session)
+                val remaining = maxChapters - session.downloaded
+                val crawler = createCrawler(source.lastChapterUrl)
+                val nextUrl = if (remaining > 0) {
+                    sourceStore.getNextUrl(bookId, source.lastChapterUrl) ?: crawler.findNextChapterUrl(source.lastChapterUrl)
+                } else {
+                    null
+                }
+                val result = if (nextUrl == null) {
+                    CrawlResult(0, if (remaining > 0) CrawlStopReason.NO_NEXT_LINK else CrawlStopReason.LIMIT_REACHED)
+                } else {
+                    crawler.crawl(
+                        startUrl = nextUrl,
+                        maxChapters = remaining,
+                        previousUrl = source.lastChapterUrl,
+                        knownUrls = library.knownChapterUrls(book) + source.startUrl + source.lastChapterUrl
+                    ) { article -> saveChapter(session, article) }
+                }
+                finish(session, result, isNewBook)
+            }
+        }
+
+    /**
+     * Ghi một chương vào database, cập nhật tiến độ và gộp vào EPUB khi đủ một đợt.
+     *
+     * @param session Phiên tải hiện tại.
+     * @param article Chương vừa tải.
+     */
+    private suspend fun saveChapter(session: DownloadSession, article: WebArticle) {
+        val pending = library.stage(session.bookId, article)
+        session.downloaded++
+        if (pending >= publishBatchSize(session.publishedChapters)) {
+            session.publishedChapters = library.publish(session.bookId)?.totalChapters ?: throw WebNovelBookRemovedException()
+        }
+        updateProgress(session.title, session.downloaded, session.max, session)
+    }
+
+    /**
+     * Gộp các chương còn lại, hiện notification và đóng tác vụ.
+     *
+     * @param session Phiên tải.
+     * @param result Kết quả thu thập.
+     * @param isNewBook true nếu tác vụ là tải truyện mới.
+     * @return Kết quả WorkManager.
+     */
+    private suspend fun finish(session: DownloadSession, result: CrawlResult, isNewBook: Boolean): Result {
+        library.publish(session.bookId) ?: throw WebNovelBookRemovedException()
+        val count = session.downloaded
+        val siteUrl = result.failedUrl ?: result.lastChapterUrl
+        if (siteUrl != null) {
+            if (result.isRateLimited) paceStore.onRateLimited(siteUrl) else if (result.chapterCount > 0) paceStore.onSuccess(siteUrl)
+        }
+        // Trang đang hạn chế: giữ phần đã tải, nghỉ vài phút rồi tải tiếp thay vì gọi dồn.
+        if (result.isRateLimited && runAttemptCount < MAX_COOLDOWNS) return Result.retry()
+        // Chương kế trỏ lại chương đã có nghĩa là truyện chưa có chương mới.
+        val reason = if (result.stoppedReason == CrawlStopReason.LOOP_DETECTED && result.chapterCount == 0) {
+            CrawlStopReason.NO_NEXT_LINK
+        } else {
+            result.stoppedReason
+        }
+        if (count == 0 && reason.isInterruption) {
+            showResultNotification(session.title, appContext.getString(R.string.web_novel_download_failed), result.failedUrl)
+            return Result.failure(workDataOf(KEY_STOP_REASON to reason.name, KEY_FAILED_URL to result.failedUrl))
+        }
+        val message = when {
+            count == 0 -> appContext.getString(R.string.web_novel_no_new_chapters)
+            reason.isInterruption -> appContext.getString(R.string.web_novel_append_partial, count, session.title)
+            isNewBook -> appContext.getString(R.string.web_novel_download_success, session.title, count)
+            else -> appContext.getString(R.string.web_novel_append_success, count, session.title)
+        }
+        showResultNotification(session.title, message, result.failedUrl)
+        return Result.success(
+            workDataOf(
+                KEY_BOOK_ID to session.bookId,
+                KEY_CHAPTER_COUNT to count,
+                KEY_STOP_REASON to reason.name,
+                KEY_FAILED_URL to result.failedUrl
+            )
+        )
+    }
+
+    /**
+     * Chạy phần tải và bảo đảm các chương đã tải được gộp vào sách kể cả khi bị hủy hoặc gặp lỗi.
+     *
+     * @param bookId ID sách (có thể chưa được tạo nếu chưa tải xong chương đầu).
+     * @param title Tiêu đề notification khi lỗi.
+     * @param failedUrl Trang nguồn báo cho người dùng khi lỗi, null nếu không rõ.
+     * @param block Phần tải chính.
+     * @return Kết quả của [block], hoặc thất bại.
+     */
+    private suspend fun runSaving(bookId: String, title: String, failedUrl: String?, block: suspend () -> Result): Result =
+        try {
+            block().also { result ->
+                // Tác vụ nghỉ rồi chạy lại vẫn cần biết sách và số chương đã tải.
+                if (result !is Result.Retry) sourceStore.removeJob(id.toString())
+            }
+        } catch (error: CancellationException) {
+            // Giữ thông tin tác vụ: WorkManager có thể chạy lại khi có mạng và tiếp tục từ chương cuối.
+            publishQuietly(bookId)
+            throw error
+        } catch (_: WebNovelBookRemovedException) {
+            sourceStore.removeJob(id.toString())
+            Result.failure()
+        } catch (error: Exception) {
+            Log.w(LOG_TAG, "Web novel download failed: ${error.javaClass.simpleName}")
+            publishQuietly(bookId)
+            sourceStore.removeJob(id.toString())
+            showResultNotification(title, appContext.getString(R.string.web_novel_download_failed), failedUrl)
+            Result.failure(workDataOf(KEY_STOP_REASON to CrawlStopReason.FETCH_FAILED.name, KEY_FAILED_URL to failedUrl))
+        }
+
+    /**
+     * Gộp các chương đã tải khi tác vụ kết thúc bất thường; lỗi được bỏ qua vì chương vẫn còn trong database.
+     *
+     * @param bookId ID sách.
+     */
+    private suspend fun publishQuietly(bookId: String) {
+        withContext(NonCancellable) { runCatching { library.publish(bookId) } }
+    }
+
+    /**
+     * Trạng thái một lần chạy tải chương.
+     *
+     * @param book Sách đích lúc bắt đầu.
+     * @property downloaded Số chương tác vụ đã tải.
+     * @property max Tổng số chương tác vụ cần tải.
+     */
+    private class DownloadSession(book: Book, var downloaded: Int, val max: Int) {
+        val bookId: String = book.id
+        val title: String = book.title
+        var publishedChapters: Int = book.totalChapters
+    }
+
+    /**
+     * Tạo crawler với nhịp tải phù hợp của site.
+     *
+     * @param url URL bất kỳ của site.
+     * @return Crawler.
+     */
+    private fun createCrawler(url: String) = WebNovelCrawler(fetch = ::fetchHtml, politeDelayMs = paceStore.delayMs(url))
+
+    /**
+     * Tải HTML với User-Agent của tác vụ.
      *
      * @param url URL cần tải.
      * @return HTML.
-     * @throws WebFetchException Khi mạng lỗi, mã HTTP không thành công hoặc trang quá lớn.
+     * @throws WebFetchException Khi không tải được trang.
      */
-    private suspend fun fetchHtml(url: String): String = withContext(Dispatchers.IO) {
-        val builder = Request.Builder()
-            .url(url)
-            .header("User-Agent", userAgent)
-            .header("Accept", "text/html,application/xhtml+xml")
-            .header("Accept-Language", "vi,en;q=0.8,zh;q=0.6")
-        runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { builder.header("Cookie", it) }
-        try {
-            httpClient.newCall(builder.build()).execute().use { response ->
-                if (!response.isSuccessful) throw WebFetchException(response.code, "HTTP ${response.code}")
-                val body = response.body ?: throw WebFetchException(response.code, "Empty body")
-                if (body.contentLength() > MAX_PAGE_BYTES) throw WebFetchException(response.code, "Page too large")
-                val bytes = body.source().use { source ->
-                    source.request(MAX_PAGE_BYTES + 1)
-                    if (source.buffer.size > MAX_PAGE_BYTES) throw WebFetchException(response.code, "Page too large")
-                    source.buffer.readByteArray()
-                }
-                HtmlCharsetDecoder.decode(bytes, response.header("Content-Type"))
-            }
-        } catch (error: IOException) {
-            if (error is WebFetchException) throw error
-            // Địa chỉ bị chặn là lỗi vĩnh viễn: dùng mã 403 để crawler không thử lại.
-            if (error.message == BLOCKED_MESSAGE) throw WebFetchException(BLOCKED_STATUS, BLOCKED_MESSAGE)
-            throw WebFetchException(null, error.javaClass.simpleName)
-        }
-    }
-
-    /**
-     * Đoán ngôn ngữ chính để ghi vào `dc:language` (giúp Reader gợi ý Convert Hán-Việt cho truyện Trung).
-     *
-     * @param sample Mẫu văn bản chương đầu.
-     * @return `zh` nếu phần lớn là chữ Hán, ngược lại `vi`.
-     */
-    private fun guessLanguage(sample: String): String {
-        if (sample.isEmpty()) return "vi"
-        val han = sample.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
-        return if (han * 10 > sample.length * 3) "zh" else "vi"
-    }
+    private suspend fun fetchHtml(url: String): String = fetchWebNovelPage(url, userAgent)
 
     /**
      * Cập nhật tiến độ WorkManager và notification foreground.
@@ -277,9 +334,17 @@ class WebNovelDownloadWorker @AssistedInject constructor(
      * @param title Tên truyện hoặc URL.
      * @param count Số chương đã tải.
      * @param max Số chương tối đa.
+     * @param session Phiên tải, null khi sách chưa được tạo.
      */
-    private suspend fun updateProgress(title: String, count: Int, max: Int) {
-        setProgress(workDataOf(KEY_CHAPTER_COUNT to count, KEY_MAX_CHAPTERS to max))
+    private suspend fun updateProgress(title: String, count: Int, max: Int, session: DownloadSession? = null) {
+        setProgress(
+            workDataOf(
+                KEY_CHAPTER_COUNT to count,
+                KEY_MAX_CHAPTERS to max,
+                KEY_BOOK_ID to session?.bookId,
+                KEY_PUBLISHED_COUNT to (session?.publishedChapters ?: 0)
+            )
+        )
         val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setContentTitle(appContext.getString(R.string.web_novel_download_notification_title, title))
             .setContentText(appContext.getString(R.string.web_novel_download_notification_progress, count, max))
@@ -290,29 +355,18 @@ class WebNovelDownloadWorker @AssistedInject constructor(
             .setContentIntent(createLaunchAppPendingIntent())
             .build()
         val foreground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            ForegroundInfo(progressNotificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
-            ForegroundInfo(NOTIFICATION_ID, notification)
+            ForegroundInfo(progressNotificationId, notification)
         }
         try {
             setForeground(foreground)
         } catch (_: IllegalStateException) {
             // Android 12+ chặn chạy foreground service khi app ở nền (ForegroundServiceStartNotAllowedException):
             // vẫn tải tiếp như worker thường, chỉ cập nhật notification tiến độ.
-            notificationManager.notify(NOTIFICATION_ID, notification)
+            usesPlainNotification = true
+            notificationManager.notify(progressNotificationId, notification)
         }
-    }
-
-    /**
-     * Xóa một bản EPUB cũ đã bị thay bằng bản nối thêm chương, kèm cache cấu trúc theo đường dẫn đó.
-     *
-     * @param filePath Đường dẫn EPUB cũ.
-     * @return true nếu file không còn tồn tại.
-     */
-    private fun deleteRetiredFile(filePath: String): Boolean {
-        epubEngine.deleteBookCache(filePath)
-        storageManager.deleteBookFile(filePath)
-        return !File(filePath).exists()
     }
 
     /**
@@ -341,10 +395,8 @@ class WebNovelDownloadWorker @AssistedInject constructor(
                 builder.addAction(android.R.drawable.ic_menu_view, appContext.getString(R.string.reader_web_open_source), pending)
             }
         }
-        notificationManager.notify(
-            RESULT_NOTIFICATION_ID,
-            builder.build()
-        )
+        // Tag theo tác vụ để kết quả của truyện này không đè kết quả của truyện khác.
+        notificationManager.notify(id.toString(), RESULT_NOTIFICATION_ID, builder.build())
     }
 
     /** Tạo notification channel riêng cho tải truyện từ web. */
@@ -380,6 +432,7 @@ class WebNovelDownloadWorker @AssistedInject constructor(
         const val KEY_TITLE = "title"
         const val KEY_BOOK_ID = "book_id"
         const val KEY_CHAPTER_COUNT = "chapter_count"
+        const val KEY_PUBLISHED_COUNT = "published_count"
         const val KEY_STOP_REASON = "stop_reason"
         const val KEY_FAILED_URL = "failed_url"
         const val KEY_USER_AGENT = "user_agent"
@@ -387,13 +440,12 @@ class WebNovelDownloadWorker @AssistedInject constructor(
         const val DEFAULT_MAX_CHAPTERS = 50
         const val MAX_CHAPTERS = 2000
         private const val CHANNEL_ID = "web_novel_download_channel"
-        private const val NOTIFICATION_ID = 4010
+        private const val NOTIFICATION_ID_BASE = 41_000
         private const val RESULT_NOTIFICATION_ID = 4011
-        private const val MAX_PAGE_BYTES = 5L * 1024L * 1024L
-        private const val BLOCKED_STATUS = 403
-        private const val BLOCKED_MESSAGE = "Blocked non-public address"
-        private const val LANGUAGE_SAMPLE_CHARS = 2000
-        private const val UNKNOWN_AUTHOR = "Unknown Author"
+        internal const val BLOCKED_STATUS = 403
+        internal const val BLOCKED_MESSAGE = "Blocked non-public address"
+        private const val MAX_COOLDOWNS = 3
+        private const val LOG_TAG = "WebNovelDownload"
         internal const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
@@ -410,6 +462,7 @@ class WebNovelDownloadWorker @AssistedInject constructor(
                 .readTimeout(30, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
+                .cookieJar(WebViewCookieJar)
                 .dns(PublicOnlyDns)
                 .addNetworkInterceptor { chain ->
                     val remote = chain.connection()?.socket()?.inetAddress

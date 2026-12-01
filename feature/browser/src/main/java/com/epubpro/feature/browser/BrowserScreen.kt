@@ -2,6 +2,8 @@
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.os.Bundle
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -57,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +75,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -78,9 +83,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.worker.WebNovelDownloadState
 import com.epubpro.core.webnovel.WebArticle
+import com.epubpro.core.webnovel.WebNovelPage
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 
 private const val READ_HTML_SCRIPT = "document.documentElement.outerHTML"
+
+/** Thời gian chờ site vẽ xong chương mới sau khi đổi URL bằng JavaScript. */
+private const val SOFT_NAVIGATION_RENDER_MS = 1_000L
+
+/** Số lần và khoảng cách kiểm tra trang truyện, vì nhiều site vẽ danh sách chương sau khi trang báo nạp xong. */
+private const val DETECT_ATTEMPTS = 3
+private const val DETECT_INTERVAL_MS = 1_500L
 
 /**
  * Trình duyệt tích hợp: duyệt trang truyện, bật chế độ đọc sạch quảng cáo và lưu nhiều chương thành EPUB.
@@ -106,9 +120,13 @@ fun BrowserScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var finishedPageId by remember { mutableIntStateOf(0) }
     val currentReaderMode by rememberUpdatedState(uiState.readerMode)
+    val hasSuggestion by rememberUpdatedState(uiState.suggestion != null)
 
-    val webView = remember {
+    // WebView đã mất tiến trình hiển thị không được gọi thêm ngoài destroy().
+    val goneWebViews = remember { mutableSetOf<WebView>() }
+    val webView = remember(uiState.webViewGeneration) {
         createSafeWebView(
             context = context,
             onPageStarted = { url ->
@@ -117,20 +135,57 @@ fun BrowserScreen(
             onPageFinished = { view, url ->
                 canGoBack = view.canGoBack()
                 canGoForward = view.canGoForward()
+                finishedPageId++
                 if (currentReaderMode) requestPageHtml(view, url, viewModel::onPageHtml)
+            },
+            onUrlChanged = { view, url ->
+                canGoBack = view.canGoBack()
+                canGoForward = view.canGoForward()
+                viewModel.onUrlChanged(url)
+            },
+            onRendererGone = { view ->
+                goneWebViews += view
+                viewModel.onRendererGone()
             },
             onProgress = viewModel::onPageProgress
         )
     }
     DisposableEffect(webView) {
         onDispose {
-            webView.stopLoading()
+            if (!goneWebViews.remove(webView)) {
+                viewModel.saveWebViewState(Bundle().also { webView.saveState(it) })
+                webView.stopLoading()
+            }
             webView.destroy()
         }
     }
 
-    LaunchedEffect(uiState.loadRequestId) {
-        uiState.loadRequest?.let { webView.loadUrl(it) }
+    LaunchedEffect(webView, uiState.loadRequestId) {
+        val requested = viewModel.takeLoadRequest()
+        when {
+            requested != null -> webView.loadUrl(requested)
+            // WebView vừa được tạo lại (quay về từ Reader hoặc trang bị sập): mở lại trang đang xem.
+            webView.url == null -> {
+                val restored = viewModel.takeWebViewState()?.let { webView.restoreState(it) }
+                if (restored == null) viewModel.urlToRestore()?.let { webView.loadUrl(it) }
+            }
+        }
+    }
+    LaunchedEffect(webView, finishedPageId, uiState.softNavigationId) {
+        if (finishedPageId == 0 && uiState.softNavigationId == 0) return@LaunchedEffect
+        repeat(DETECT_ATTEMPTS) { attempt ->
+            if (attempt > 0 || uiState.softNavigationId > 0) delay(DETECT_INTERVAL_MS)
+            val url = webView.url.orEmpty()
+            if (hasSuggestion || !viewModel.shouldDetect(url)) return@LaunchedEffect
+            requestPageHtml(webView, url) { html, pageUrl ->
+                viewModel.detectReadablePage(html, pageUrl, webView.settings.userAgentString)
+            }
+        }
+    }
+    LaunchedEffect(uiState.softNavigationId) {
+        if (uiState.softNavigationId == 0 || !uiState.readerMode) return@LaunchedEffect
+        delay(SOFT_NAVIGATION_RENDER_MS)
+        requestPageHtml(webView, webView.url.orEmpty(), viewModel::onPageHtml)
     }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { messageRes ->
@@ -140,11 +195,19 @@ fun BrowserScreen(
     val currentOnOpenBook by rememberUpdatedState(onOpenBook)
     val currentOnOpenSavedBook by rememberUpdatedState(onOpenSavedBook)
     val currentOnOpenComicChapter by rememberUpdatedState(onOpenComicChapter)
+    val currentOnNavigateBack by rememberUpdatedState(onNavigateBack)
+    LaunchedEffect(viewModel) {
+        viewModel.returnToReaderEvents.collect { currentOnNavigateBack() }
+    }
     LaunchedEffect(viewModel) {
         viewModel.openComicChapterEvents.collect { chapterUrl -> currentOnOpenComicChapter(chapterUrl) }
     }
     LaunchedEffect(viewModel) {
-        viewModel.openBookEvents.collect { bookId -> currentOnOpenBook(bookId) }
+        viewModel.openBookEvents.collect { saved ->
+            val chapterIndex = saved.chapterIndex
+            if (chapterIndex == null) currentOnOpenBook(saved.bookId)
+            else currentOnOpenSavedBook(saved.bookId, chapterIndex)
+        }
     }
     LaunchedEffect(viewModel) {
         viewModel.savedChapterEvents.collect { saved ->
@@ -256,7 +319,8 @@ fun BrowserScreen(
                                     leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
-                                        webView.reload()
+                                        if (webView.url != null) webView.reload()
+                                        else viewModel.openAddress(uiState.addressText)
                                     }
                                 )
                                 DropdownMenuItem(
@@ -285,6 +349,13 @@ fun BrowserScreen(
                         }
                     }
                 )
+                if (uiState.returnToReader) {
+                    Text(
+                        text = stringResource(R.string.browser_return_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
                 if (uiState.savingVisibleChapter) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 } else if (uiState.progress in 1..99) {
@@ -301,7 +372,9 @@ fun BrowserScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+            key(webView) {
+                AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
+            }
             if (uiState.readerMode) {
                 ReaderModeContent(
                     uiState = uiState,
@@ -309,12 +382,23 @@ fun BrowserScreen(
                     onOpenInReader = openInReader
                 )
             }
+            val suggestion = uiState.suggestion
+            if (suggestion != null && !uiState.readerMode) {
+                ReadSuggestionBar(
+                    suggestion = suggestion,
+                    onRead = openInReader,
+                    onAddSite = viewModel::addSuggestedSite,
+                    onDismiss = viewModel::dismissSuggestion,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
         }
     }
 
     if (uiState.showSaveDialog) {
         SaveNovelDialog(
-            initialTitle = uiState.article?.novelTitle ?: uiState.pageTitle,
+            // Tiêu đề trang thường chứa cả tên chương; để trống thì tên truyện được nhận diện từ chương đầu.
+            initialTitle = uiState.suggestedNovelTitle().orEmpty(),
             onDismiss = { viewModel.setSaveDialogVisible(false) },
             onConfirm = { title, count ->
                 viewModel.setSaveDialogVisible(false)
@@ -390,6 +474,66 @@ fun BrowserScreen(
                 }) { Text(stringResource(if (failure.bookId != null) R.string.browser_open_in_reader else R.string.action_cancel)) }
             }
         )
+    }
+}
+
+/**
+ * Thanh gợi ý đọc trang đang mở bằng Reader.
+ *
+ * @param suggestion Gợi ý.
+ * @param onRead Callback đọc bằng Reader.
+ * @param onAddSite Callback thêm trang vào danh sách tìm kiếm.
+ * @param onDismiss Callback ẩn thanh.
+ * @param modifier Modifier vị trí.
+ */
+@Composable
+private fun ReadSuggestionBar(
+    suggestion: BrowserReadSuggestion,
+    onRead: () -> Unit,
+    onAddSite: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shadowElevation = 6.dp
+    ) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = suggestion.page.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.browser_suggestion_dismiss))
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(onClick = onRead) {
+                    Icon(Icons.Default.AutoStories, contentDescription = null)
+                    Text(
+                        text = stringResource(
+                            if (suggestion.page is WebNovelPage.Landing) R.string.browser_read_now
+                            else R.string.browser_read_chapter
+                        ),
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+                if (suggestion.searchTemplate != null) {
+                    TextButton(onClick = onAddSite) { Text(stringResource(R.string.browser_add_site)) }
+                }
+            }
+        }
     }
 }
 
@@ -588,14 +732,14 @@ private fun SaveNovelDialog(initialTitle: String, onDismiss: () -> Unit, onConfi
  *
  * @param webView WebView đang hiển thị trang.
  * @param url URL của trang.
- * @param onHtml Callback nhận (HTML, URL).
+ * @param onHtml Callback nhận (HTML, URL); HTML rỗng nếu trang không trả về nội dung.
  */
 private fun requestPageHtml(webView: WebView, url: String, onHtml: (String, String) -> Unit) {
     if (!isAllowedBrowserUrl(url)) return
     webView.evaluateJavascript(READ_HTML_SCRIPT) { encoded ->
         // evaluateJavascript trả về chuỗi JSON; bọc trong mảng để JSONArray giải mã escape.
         val html = runCatching { JSONArray("[$encoded]").optString(0) }.getOrNull().orEmpty()
-        if (html.isNotEmpty()) onHtml(html, url)
+        onHtml(html, url)
     }
 }
 
@@ -606,6 +750,8 @@ private fun requestPageHtml(webView: WebView, url: String, onHtml: (String, Stri
  * @param context Context của màn hình.
  * @param onPageStarted Callback khi bắt đầu nạp trang.
  * @param onPageFinished Callback khi nạp xong trang.
+ * @param onUrlChanged Callback khi lịch sử trang đổi URL, kể cả khi đổi bằng JavaScript.
+ * @param onRendererGone Callback khi tiến trình hiển thị trang bị dừng; WebView này không dùng được nữa.
  * @param onProgress Callback tiến độ và tiêu đề.
  * @return WebView đã cấu hình.
  */
@@ -614,6 +760,8 @@ private fun createSafeWebView(
     context: android.content.Context,
     onPageStarted: (String) -> Unit,
     onPageFinished: (WebView, String) -> Unit,
+    onUrlChanged: (WebView, String) -> Unit,
+    onRendererGone: (WebView) -> Unit,
     onProgress: (Int, String?) -> Unit
 ): WebView = WebView(context).apply {
     settings.apply {
@@ -638,6 +786,16 @@ private fun createSafeWebView(
 
         override fun onPageFinished(view: WebView, url: String) {
             onPageFinished(view, url)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            onUrlChanged(view, url)
+        }
+
+        /** Trả về true để hệ thống chỉ dừng tiến trình hiển thị trang, không dừng cả ứng dụng. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onRendererGone(view)
+            return true
         }
     }
     webChromeClient = object : WebChromeClient() {
