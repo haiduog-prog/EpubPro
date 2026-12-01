@@ -59,6 +59,13 @@
 - **Fix**: Dùng `if/else` thay cho thoát sớm.
 - **Files liên quan**: `feature/library/.../online/OnlineLibraryScreen.kt`
 
+### Nối chương vào EPUB: chép nguyên byte, không đọc lại rồi ghi lại
+- **Ngày**: 2026-12-01
+- **Vấn đề**: `readChapters` + `write` làm đổi nội dung chương cũ (jsoup bỏ ZWSP/soft hyphen, gộp khoảng trắng → lệch cache AI, highlight) và chặn truyện trên 100 MB; lập lại chỉ mục cả truyện mỗi lần nối còn vướng `MAX_TOTAL_EXTRACTED_BYTES`.
+- **Fix**: `EpubWriter.append` chép byte các entry cũ, tiêu đề lấy từ `nav.xhtml`, `fsync` trước khi đổi tên; `LocalBookReplacement(indexFromChapter)` chỉ lập chỉ mục chương mới; so trùng bằng `WebNovelUrls.chapterKey`. `prepareReplacement` ghi trước khi tạo file để `takeAbandonedReplacement` dọn bản dở dang; giữ 2 bản cũ khi đang gộp và dọn hết lúc mở app. `publishLocked` luôn `reconcileReplacement` kể cả khi không còn chương chờ.
+- **Lưu ý**: backoff của WorkManager áp dụng cả khi tiến trình bị dừng hoặc mất mạng, nên nghỉ vì 429 phải làm bằng `delay` trong worker (đã nhả khóa). `WebNovelMergeStressTest` chạy ngẫu nhiên hủy/lỗi/tắt tiến trình; sửa phần gộp thì phải chạy test này.
+- **Files liên quan**: `core/webnovel/.../EpubWriter.kt`, `core/storage/.../WebNovelLibrary.kt`, `worker/LocalBookReplacement.kt`
+
 ### Cookie WebView trong OkHttp phải qua CookieJar
 - **Ngày**: 2026-12-01
 - **Chi tiết**: Header `Cookie` gắn tay bị OkHttp gửi tiếp khi redirect sang host khác (chỉ `Authorization` bị bỏ). `WebViewCookieJar` hỏi `CookieManager` theo từng URL.
