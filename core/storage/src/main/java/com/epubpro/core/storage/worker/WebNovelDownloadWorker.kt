@@ -37,6 +37,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Dns
@@ -66,6 +67,9 @@ class WebNovelDownloadWorker @AssistedInject constructor(
     private val notificationManager =
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+    /** Số lần đã nghỉ vì trang nguồn hạn chế. */
+    private var cooldowns = 0
+
     /** true khi không chạy được foreground service và phải tự hiện notification tiến độ. */
     private var usesPlainNotification = false
 
@@ -80,10 +84,32 @@ class WebNovelDownloadWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         createNotificationChannel()
         return try {
-            inputData.getString(KEY_APPEND_BOOK_ID)?.let { appendChapters(it) } ?: downloadNewNovel()
+            var result = runOnce()
+            // Nghỉ ngay trong tác vụ thay vì dùng backoff của WorkManager: backoff đó cũng áp dụng khi tiến trình bị
+            // dừng hoặc mất mạng, làm việc tải nối lại chậm nhiều phút. Khóa tải của sách đã được nhả trước khi nghỉ.
+            while (result is Result.Retry) {
+                showCooldown()
+                delay(COOLDOWN_MS shl cooldowns)
+                cooldowns++
+                result = runOnce()
+            }
+            result
         } finally {
             if (usesPlainNotification) notificationManager.cancel(progressNotificationId)
         }
+    }
+
+    /**
+     * Chạy một lượt tải.
+     *
+     * @return Kết quả; [Result.Retry] nghĩa là trang đang hạn chế và cần nghỉ rồi chạy lượt nữa.
+     */
+    private suspend fun runOnce(): Result =
+        inputData.getString(KEY_APPEND_BOOK_ID)?.let { appendChapters(it) } ?: downloadNewNovel()
+
+    /** Báo cho giao diện biết tác vụ đang nghỉ vì trang nguồn hạn chế. */
+    private suspend fun showCooldown() {
+        setProgress(workDataOf(KEY_COOLING_DOWN to true, KEY_BOOK_ID to sourceStore.getJob(id.toString())?.bookId))
     }
 
     /**
@@ -231,7 +257,7 @@ class WebNovelDownloadWorker @AssistedInject constructor(
             if (result.isRateLimited) paceStore.onRateLimited(siteUrl) else if (result.chapterCount > 0) paceStore.onSuccess(siteUrl)
         }
         // Trang đang hạn chế: giữ phần đã tải, nghỉ vài phút rồi tải tiếp thay vì gọi dồn.
-        if (result.isRateLimited && runAttemptCount < MAX_COOLDOWNS) return Result.retry()
+        if (result.isRateLimited && cooldowns < MAX_COOLDOWNS) return Result.retry()
         // Chương kế trỏ lại chương đã có nghĩa là truyện chưa có chương mới.
         val reason = if (result.stoppedReason == CrawlStopReason.LOOP_DETECTED && result.chapterCount == 0) {
             CrawlStopReason.NO_NEXT_LINK
@@ -433,6 +459,7 @@ class WebNovelDownloadWorker @AssistedInject constructor(
         const val KEY_BOOK_ID = "book_id"
         const val KEY_CHAPTER_COUNT = "chapter_count"
         const val KEY_PUBLISHED_COUNT = "published_count"
+        const val KEY_COOLING_DOWN = "cooling_down"
         const val KEY_STOP_REASON = "stop_reason"
         const val KEY_FAILED_URL = "failed_url"
         const val KEY_USER_AGENT = "user_agent"
@@ -445,6 +472,7 @@ class WebNovelDownloadWorker @AssistedInject constructor(
         internal const val BLOCKED_STATUS = 403
         internal const val BLOCKED_MESSAGE = "Blocked non-public address"
         private const val MAX_COOLDOWNS = 3
+        private const val COOLDOWN_MS = 3L * 60L * 1000L
         private const val LOG_TAG = "WebNovelDownload"
         internal const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"

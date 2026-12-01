@@ -165,20 +165,27 @@ class WebNovelLibrary @Inject constructor(
      * @throws Exception Khi không đọc/ghi được EPUB.
      */
     internal suspend fun publishLocked(bookId: String): Book? {
+        // Lần thay trước có thể bị dừng ngay sau khi database đổi file: cập nhật mốc chương cuối kể cả khi không còn
+        // chương chờ, nếu không lần tải tiếp sẽ bắt đầu từ chương đã có.
+        books.getBookById(bookId)?.let { sources.reconcileReplacement(bookId, it.filePath) }
         if (chapterDao.countPending(bookId) > 0) appendLocked(bookId, emptyList(), null)
         return books.getBookById(bookId)
     }
 
     /**
-     * Gộp các chương còn chờ của mọi sách, dùng khi mở app sau lần tiến trình bị dừng giữa chừng.
-     * Sách đang có tác vụ tải được bỏ qua vì tác vụ đó tự gộp.
+     * Dọn dẹp khi mở app: gộp các chương còn chờ sau lần tiến trình bị dừng giữa chừng và xóa mọi bản EPUB cũ, vì lúc
+     * này chưa có Reader/TTS nào đọc dở bản cũ. Sách đang có tác vụ tải được bỏ qua vì tác vụ đó tự lo.
      */
     suspend fun publishLeftovers() {
-        chapterDao.getBooksWithPending().forEach { bookId ->
+        books.getAllBooks().first().filter { sources.get(it.id) != null }.map { it.id }.forEach { bookId ->
             val lock = downloadLock(bookId)
             if (!lock.tryLock()) return@forEach
             try {
-                publish(bookId)
+                WebNovelMutationLock.mutex.withLock {
+                    val book = publishLocked(bookId) ?: return@withLock
+                    sources.purgeRetiredFiles(bookId, book.filePath, delete = ::deleteRetiredFile)
+                    sources.takeAbandonedReplacement(bookId, book.filePath)?.let(::deleteAbandonedFile)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -202,31 +209,23 @@ class WebNovelLibrary @Inject constructor(
         val book = books.getBookById(bookId) ?: throw WebNovelBookRemovedException()
         sources.reconcileReplacement(bookId, book.filePath)
         // Reader/TTS đã chuyển sang bản hiện tại từ lần nối trước: dọn các bản cũ còn sót.
-        sources.purgeRetiredFiles(bookId, book.filePath, ::deleteRetiredFile)
+        sources.purgeRetiredFiles(bookId, book.filePath, KEPT_RETIRED_FILES, ::deleteRetiredFile)
+        sources.takeAbandonedReplacement(bookId, book.filePath)?.let(::deleteAbandonedFile)
         val source = sources.get(bookId) ?: throw WebNovelBookRemovedException()
         val pending = chapterDao.getPending(bookId)
         val oldFile = File(book.filePath)
-        val existing = EpubWriter.readChapters(oldFile)
-        val knownUrls = existing.mapNotNullTo(mutableSetOf()) { it.sourceUrl?.let(WebNovelUrls::withoutFragment) }
+        val existingUrls = EpubWriter.readChapterUrls(oldFile)
+        val knownKeys = existingUrls.mapNotNullTo(mutableSetOf()) { it?.let(WebNovelUrls::chapterKey) }
+        // Chương cũ chưa lưu URL vẫn nhận ra được chương cuối nhờ mốc nguồn.
+        knownKeys += WebNovelUrls.chapterKey(source.lastChapterUrl)
         val fresh = (pending.map { it.toChapter() } + extra)
-            .filter { chapter -> chapter.sourceUrl?.let { knownUrls.add(WebNovelUrls.withoutFragment(it)) } ?: true }
+            .filter { chapter -> chapter.sourceUrl?.let { knownKeys.add(WebNovelUrls.chapterKey(it)) } ?: true }
         if (fresh.isNotEmpty()) {
             val identifier = ZipFile(oldFile).use { EpubPackageStructureParser.readPublicationIdentifier(it) }
                 ?: error("EPUB truyện web thiếu ID xuất bản")
             val output = storage.createConvertedEpubFile()
             discardUnusedFileOnFailure(output, bookId) {
-                EpubWriter.write(
-                    output,
-                    EpubMetadata(
-                        title = book.title,
-                        author = book.author.takeUnless { it == UNKNOWN_AUTHOR }.orEmpty(),
-                        language = WebNovelLanguage.guess(existing.first().paragraphs),
-                        sourceUrl = source.startUrl,
-                        identifier = identifier
-                    ),
-                    existing + fresh
-                )
-                val parsed = engine.parseEpubMetadataStrict(output)
+                // Ghi mốc trước khi tạo file để file dở dang được dọn nếu tiến trình bị dừng giữa chừng.
                 sources.prepareReplacement(
                     bookId,
                     output.absolutePath,
@@ -235,11 +234,27 @@ class WebNovelLibrary @Inject constructor(
                         userAgent = userAgent ?: source.userAgent
                     )
                 )
+                EpubWriter.append(
+                    oldFile,
+                    output,
+                    EpubMetadata(
+                        title = book.title,
+                        author = book.author.takeUnless { it == UNKNOWN_AUTHOR }.orEmpty(),
+                        language = EpubWriter.readLanguage(oldFile) ?: WebNovelLanguage.guess(fresh.first().paragraphs),
+                        sourceUrl = source.startUrl,
+                        identifier = identifier
+                    ),
+                    fresh
+                )
+                val parsed = engine.parseEpubMetadataStrict(output)
+                val expectedChapters = existingUrls.size + fresh.size
+                check(parsed.totalChapters == expectedChapters) { "EPUB sau khi nối thiếu chương" }
                 // Không xóa ngay vì Reader có thể còn đọc bản cũ; dọn ở lần nối sau hoặc khi xóa sách.
                 sources.retireFile(bookId, oldFile.absolutePath)
                 replacement.replace(
                     parsed, bookId, identifier,
-                    keepAiCache = true, expectedFilePath = oldFile.absolutePath, keepExistingCover = true
+                    keepAiCache = true, expectedFilePath = oldFile.absolutePath, keepExistingCover = true,
+                    indexFromChapter = existingUrls.size
                 )
                 sources.reconcileReplacement(bookId, output.absolutePath)
             }
@@ -286,7 +301,7 @@ class WebNovelLibrary @Inject constructor(
      * @return Tập URL; rỗng nếu EPUB cũ chưa lưu URL hoặc không đọc được.
      */
     suspend fun knownChapterUrls(book: Book): Set<String> = withContext(Dispatchers.IO) {
-        runCatching { EpubWriter.readChapters(File(book.filePath)).mapNotNullTo(mutableSetOf()) { it.sourceUrl } }
+        runCatching { EpubWriter.readChapterUrls(File(book.filePath)).filterNotNullTo(mutableSetOf()) }
             .getOrDefault(emptySet())
     }
 
@@ -306,6 +321,7 @@ class WebNovelLibrary @Inject constructor(
             withContext(NonCancellable) {
                 if (books.getBookById(bookId)?.filePath != output.absolutePath) {
                     output.delete()
+                    sources.takeAbandonedReplacement(bookId, books.getBookById(bookId)?.filePath.orEmpty())
                     runCatching { search.clearIndexForBook(output.name) }
                     if (output.name == bookId) sources.clear(bookId)
                 }
@@ -325,7 +341,21 @@ class WebNovelLibrary @Inject constructor(
         return !File(filePath).exists()
     }
 
+    /**
+     * Xóa file EPUB của lần nối dở dang cùng file tạm `.part` của nó.
+     *
+     * @param filePath Đường dẫn EPUB chưa được database tham chiếu.
+     */
+    private fun deleteAbandonedFile(filePath: String) {
+        deleteRetiredFile(filePath)
+        val file = File(filePath)
+        file.parentFile?.listFiles { _, name -> name.startsWith("${file.name}.") && name.endsWith(".part") }
+            ?.forEach { it.delete() }
+    }
+
     private companion object {
+        /** Số bản EPUB cũ giữ lại trong lúc gộp liên tục, để Reader/TTS đang đọc dở không mất file. */
+        const val KEPT_RETIRED_FILES = 2
         const val PARAGRAPH_SEPARATOR = "\n"
         const val UNKNOWN_AUTHOR = "Unknown Author"
 

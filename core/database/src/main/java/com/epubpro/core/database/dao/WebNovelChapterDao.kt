@@ -38,14 +38,6 @@ interface WebNovelChapterDao {
     suspend fun countPending(bookId: String): Int
 
     /**
-     * Lấy ID các sách còn chương chưa gộp, để phục hồi sau khi tiến trình bị dừng.
-     *
-     * @return Danh sách ID sách.
-     */
-    @Query("SELECT DISTINCT bookId FROM web_novel_chapters")
-    suspend fun getBooksWithPending(): List<String>
-
-    /**
      * Tìm sách đang có chương chờ gộp với URL này.
      *
      * @param sourceUrl URL chương.

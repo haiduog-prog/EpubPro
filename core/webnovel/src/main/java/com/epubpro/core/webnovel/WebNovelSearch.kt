@@ -91,10 +91,11 @@ object WebNovelSearchParser {
     private const val MAX_TITLE_LENGTH = 160
     private const val RESULT_CONTAINERS =
         "[itemtype*=schema.org/Book], article, li, tr, .row, .item, .book, .story, .novel, .card"
-    private const val AUTHOR_SELECTOR = "[itemprop=author], a[href*=/tac-gia/], a[href*=/author/], .author, .tac-gia, .story-author"
+    private const val AUTHOR_SELECTOR = "[itemprop=author], a[href*=/tac-gia/], a[href*=/author/], .author, .tac-gia, [class*=author]"
     private val notNovelUrl = Regex(
         "(?iu)/(?:the-loai|danh-sach|tac-gia|author|genre|category|tag|tim-kiem|search|login|dang-nhap|dang-ky|user|page)(?:/|\\?|$)"
     )
+    private val authorNoise = Regex("(?iu)^[^\\p{L}\\p{N}]+|^\\s*tác giả\\s*:?\\s*")
     private val titleNoise = Regex("(?iu)^(?:đọc )?truyện\\s+|\\s+đọc online$")
     private val combiningMarks = Regex("\\p{Mn}+")
     private val nonWord = Regex("[^\\p{L}\\p{N}]+")
@@ -174,18 +175,19 @@ object WebNovelSearchParser {
         if (!WebNovelUrls.isSameSite(WebNovelUrls.siteOf(url), WebNovelUrls.siteOf(pageUrl))) return null
         if (WebNovelUrls.isAncestor(url, pageUrl) || notNovelUrl.containsMatchIn(url.substringAfter("://"))) return null
         if (NovelLandingDetector.hasChapterMarker(url.substringAfter("://")) || NovelLandingDetector.hasChapterMarker(title)) return null
-        val author = container.selectFirst(AUTHOR_SELECTOR)?.text()?.trim()
-            ?.removePrefix("Tác giả:")?.trim()?.takeIf { it.isNotEmpty() && it.length < 80 }
+        val author = container.selectFirst(AUTHOR_SELECTOR)?.text()
+            ?.replace(authorNoise, "")?.trim()?.takeIf { it.isNotEmpty() && it.length < 80 }
         return WebNovelSearchResult(title, url, author, coverOf(link) ?: coverOf(container))
     }
 
     /**
-     * Lấy tên truyện từ liên kết: chữ hiển thị, hoặc thuộc tính `title` khi liên kết chỉ chứa ảnh.
+     * Lấy tên truyện từ liên kết: tiêu đề nằm trong liên kết (thẻ truyện gồm cả bìa, tác giả), chữ hiển thị, hoặc thuộc tính `title` khi liên kết chỉ chứa ảnh.
      *
      * @param link Thẻ liên kết.
      * @return Tên đã cắt khoảng trắng.
      */
-    private fun titleOf(link: Element): String = link.text().trim().ifEmpty { link.attr("title").trim() }.replace(titleNoise, "").trim()
+    private fun titleOf(link: Element): String = (link.selectFirst("h1, h2, h3, h4, [class*=title]")?.text()?.trim().orEmpty())
+        .ifEmpty { link.text().trim() }.ifEmpty { link.attr("title").trim() }.replace(titleNoise, "").trim()
 
     /**
      * Tìm ảnh bìa trong khối, kể cả ảnh tải chậm.

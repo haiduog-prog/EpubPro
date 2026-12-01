@@ -66,7 +66,7 @@ class VisibleWebChapterSaver @Inject constructor(
                     } ?: continue
                     sources.reconcileReplacement(book.id, book.filePath)
                     val source = sources.get(book.id) ?: continue
-                    val chapters = runCatching { EpubWriter.readChapters(File(book.filePath)) }.getOrNull() ?: continue
+                    val chapters = runCatching { readForMatching(File(book.filePath)) }.getOrNull() ?: continue
                     val index = findVisibleChapterIndex(article, source, chapters)
                     if (index >= 0) identified += book to index
                     else if (article.links.previous?.substringBefore('#') == source.lastChapterUrl.substringBefore('#') ||
@@ -90,4 +90,16 @@ class VisibleWebChapterSaver @Inject constructor(
                 }
             }
         }
+
+    /**
+     * Đọc các chương để so trùng; chỉ nạp nội dung khi có chương cũ chưa lưu URL.
+     *
+     * @param file EPUB của sách.
+     * @return Các chương theo thứ tự, nội dung rỗng nếu so được bằng URL.
+     * @throws Exception Khi không đọc được EPUB.
+     */
+    private fun readForMatching(file: File): List<WebNovelChapter> {
+        val urls = EpubWriter.readChapterUrls(file)
+        return if (urls.all { it != null }) urls.map { WebNovelChapter("", emptyList(), it) } else EpubWriter.readChapters(file)
+    }
 }

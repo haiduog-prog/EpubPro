@@ -37,6 +37,9 @@ object ArticleExtractor {
     private val blockTags = setOf(
         "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "section", "article", "pre", "tr", "dd", "dt", "main"
     )
+    private val seriesPattern =
+        Regex("\"isPartOf\"\\s*:\\s*\\{[^{}]*?\"@type\"\\s*:\\s*\\[?\\s*\"(?:Book|CreativeWorkSeries|BookSeries)\"[^{}]*?\"name\"\\s*:\\s*\"([^\"]+)\"")
+    private val unicodeEscape = Regex("\\\\u([0-9a-fA-F]{4})")
     private val titleSeparators = Regex("\\s+[-–—|_]\\s+|\\s*[|_]\\s*")
 
     /**
@@ -65,7 +68,8 @@ object ArticleExtractor {
         val explicitChapterTitle = document.selectFirst(".chapter-title, #chapter-title, [itemprop=headline]")
             ?.text()?.trim()?.takeIf { it.isNotEmpty() }
         val novelTitle = document.selectFirst("meta[property=og:novel:book_name]")?.attr("content")?.trim()
-            ?.takeIf { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() } ?: seriesName(document)
+        val siteName = document.selectFirst("meta[property=og:site_name]")?.attr("content")?.trim().orEmpty()
         val author = document.selectFirst("meta[property=article:author], meta[property=og:novel:author]")
             ?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -86,7 +90,7 @@ object ArticleExtractor {
         return WebArticle(
             url = url,
             title = chapterTitle,
-            novelTitle = novelTitle ?: guessNovelTitle(pageTitle, chapterTitle),
+            novelTitle = novelTitle ?: guessNovelTitle(pageTitle, chapterTitle, siteName),
             paragraphs = paragraphs,
             links = links,
             author = author
@@ -223,17 +227,33 @@ object ArticleExtractor {
     }
 
     /**
+     * Đọc tên truyện từ dữ liệu JSON-LD của chương (`isPartOf.name`).
+     *
+     * @param document Trang chương chưa dọn.
+     * @return Tên truyện hoặc null.
+     */
+    private fun seriesName(document: Document): String? =
+        document.select("script[type=application/ld+json]").firstNotNullOfOrNull { script ->
+            seriesPattern.find(script.data())?.groupValues?.get(1)
+        }?.let { raw ->
+            unicodeEscape.replace(raw) { it.groupValues[1].toInt(16).toChar().toString() }
+                .replace("\\/", "/").trim()
+        }?.takeIf { it.isNotEmpty() }
+
+    /**
      * Đoán tên truyện từ tiêu đề trang dạng "Chương 1 - Tên truyện - Tên site".
      *
      * @param pageTitle Nội dung thẻ `<title>`.
      * @param chapterTitle Tiêu đề chương đã xác định.
+     * @param siteName Tên site, không được lấy làm tên truyện.
      * @return Tên truyện hoặc null nếu không tách được.
      */
-    private fun guessNovelTitle(pageTitle: String, chapterTitle: String): String? {
+    private fun guessNovelTitle(pageTitle: String, chapterTitle: String, siteName: String): String? {
         val parts = titleParts(pageTitle)
         if (parts.size < 2) return null
         return parts.firstOrNull {
-            !it.equals(chapterTitle, ignoreCase = true) && !chapterTitle.contains(it) && !NovelLandingDetector.hasChapterMarker(it)
+            !it.equals(chapterTitle, ignoreCase = true) && !it.equals(siteName, ignoreCase = true) &&
+                !chapterTitle.contains(it) && !NovelLandingDetector.hasChapterMarker(it)
         }
     }
 

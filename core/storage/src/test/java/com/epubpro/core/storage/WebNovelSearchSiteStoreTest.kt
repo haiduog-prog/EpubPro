@@ -44,6 +44,20 @@ class WebNovelSearchSiteStoreTest {
         assertTrue(store.getSites().none { it.host == "b.com" })
     }
 
+    /** Người dùng cũ đã có danh sách riêng vẫn nhận nguồn mặc định mới; nguồn mặc định đã xóa không quay lại. */
+    @Test
+    fun newDefaultsReachExistingUsers() {
+        store.remove("khotruyenchu.fun")
+        assertTrue(store.getSites().none { it.host == "khotruyenchu.fun" })
+        val context = mock<Context>()
+        val prefs = InMemoryPreferences()
+        prefs.edit().putString("sites", "[{\"base\":\"https://b.com/\",\"template\":\"t\",\"enabled\":true}]").apply()
+        whenever(context.getSharedPreferences(any(), any())).thenReturn(prefs)
+        val hosts = WebNovelSearchSiteStore(context).getSites().map { it.host }
+        assertEquals("b.com", hosts.first())
+        assertTrue("khotruyenchu.fun" in hosts)
+    }
+
     /** Kết quả API thành truyện với URL và bìa tuyệt đối; dữ liệu lạ không gây lỗi. */
     @Test
     fun parsesJsonResults() {

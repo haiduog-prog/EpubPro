@@ -297,6 +297,52 @@ class EpubWriterAndCrawlerTest {
         assertEquals(2, crawler.crawl("https://a.com/1", 5).chapterCount)
     }
 
+    /** Thông báo ngắn của tác giả giữa hai chương được bỏ qua; chương ngắn có số (có thể bị khóa) thì dừng lại. */
+    @Test
+    fun skipsAuthorNotesButNotShortChapters() = runTest {
+        fun short(title: String) = "<html><head><title>$title</title></head><body><h1>$title</h1><div>Cầu nguyệt phiếu.</div>" +
+            "<a rel='prev' href='https://a.com/1'>Chương trước</a><a rel='next' href='https://a.com/3'>Chương sau</a></body></html>"
+        suspend fun crawl(title: String) = WebNovelCrawler(fetch = { url ->
+            when {
+                url.endsWith("/1") -> page("https://a.com/thong-bao")
+                url.endsWith("/3") -> page("https://a.com/4")
+                else -> short(title)
+            }
+        }, politeDelayMs = 1L).crawl("https://a.com/1", 2)
+
+        val note = crawl("Xin nghỉ một ngày")
+        val locked = crawl("Chương 2: Bị khóa")
+
+        assertEquals(2, note.chapterCount)
+        assertEquals("https://a.com/3", note.lastChapterUrl)
+        assertEquals(1, locked.chapterCount)
+        assertEquals(CrawlStopReason.EXTRACTION_FAILED, locked.stoppedReason)
+    }
+
+    /** Ghép phần bỏ dòng nhắc chuyển trang và tiêu đề lặp, giữ nguyên nội dung hai bên. */
+    @Test
+    fun partNoticesAndRepeatedTitlesAreRemoved() = runTest {
+        fun part(lines: List<String>, links: String) = "<html><head><title>第1章 开始</title></head><body><h1>第1章 开始</h1>" +
+            "<div class='content'>${lines.joinToString("<br>")}</div>$links</body></html>"
+        val body = List(4) { "Câu $it $paragraph" }
+        val pages = mapOf(
+            "https://a.com/1.html" to part(body.map { "A $it" } + "(本章未完，请点击下一页继续阅读)", "<a href='/1_2.html'>下一页</a>"),
+            "https://a.com/1_2.html" to part(listOf("第1章 开始 (2/2)") + body.map { "B $it" }, "")
+        )
+        val saved = mutableListOf<WebArticle>()
+        WebNovelCrawler(fetch = { pages.getValue(it) }, politeDelayMs = 1L).crawl("https://a.com/1.html", 5) { saved += it }
+        assertEquals((body.map { "A $it" } + body.map { "B $it" }).map { it.trim() }, saved.single().paragraphs)
+    }
+
+    /** Site trả lại đúng chương trước ở URL khác thì dừng, không lưu lặp. */
+    @Test
+    fun repeatedContentStopsCrawl() = runTest {
+        val crawler = WebNovelCrawler(fetch = { page("https://a.com/next-${it.length}", unique = "giống nhau") }, politeDelayMs = 1L)
+        val result = crawler.crawl("https://a.com/chuong-1", 10)
+        assertEquals(1, result.chapterCount)
+        assertEquals(CrawlStopReason.LOOP_DETECTED, result.stoppedReason)
+    }
+
     /** Giải mã đúng HTML GBK khi header `Content-Type` bọc `charset="gbk"` trong dấu ngoặc kép hoặc có khoảng trắng. */
     @Test
     fun htmlCharsetDecoderHandlesQuotedAndSpacedCharsetInHeader() {
@@ -310,9 +356,10 @@ class EpubWriterAndCrawlerTest {
      * Tạo HTML chương giả có liên kết chương sau.
      *
      * @param next URL chương sau.
+     * @param unique Phần nội dung riêng của trang.
      * @return HTML trang.
      */
-    private fun page(next: String): String =
-        "<html><body><div class='content'>$paragraph<br>$paragraph<br>$paragraph</div>" +
+    private fun page(next: String, unique: String = next): String =
+        "<html><body><div class='content'>$paragraph<br>$paragraph<br>$paragraph $unique</div>" +
             "<a href='$next'>Chương sau</a></body></html>"
 }

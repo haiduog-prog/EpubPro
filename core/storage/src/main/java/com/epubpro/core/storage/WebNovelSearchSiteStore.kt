@@ -42,7 +42,7 @@ class WebNovelSearchSiteStore @Inject constructor(
     @Synchronized
     fun getSites(): List<WebSearchSite> {
         val json = prefs.getString(KEY_SITES, null) ?: return DEFAULT_SITES
-        return runCatching {
+        val saved = runCatching {
             val array = JSONArray(json)
             (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
@@ -53,6 +53,9 @@ class WebNovelSearchSiteStore @Inject constructor(
                 )
             }
         }.getOrDefault(DEFAULT_SITES)
+        // Nguồn mặc định thêm ở bản cập nhật sau cũng hiện với người dùng cũ, trừ nguồn họ đã xóa.
+        val excluded = saved.mapTo(mutableSetOf()) { it.host } + removedHosts()
+        return saved + DEFAULT_SITES.filter { it.host !in excluded }
     }
 
     /**
@@ -130,6 +133,7 @@ class WebNovelSearchSiteStore @Inject constructor(
         const val KEY_REMOVED = "removed_hosts"
         val DEFAULT_SITES = listOf(
             WebSearchSite("https://truyenfull.io.vn/", "https://truyenfull.io.vn/tim-kiem/?tukhoa={q}"),
+            WebSearchSite("https://khotruyenchu.fun/", "https://khotruyenchu.fun/?s={q}"),
             WebSearchSite("https://truyendich.space/", "https://truyendich.space/api/novels/search?q={q}&page=1&size=24"),
             WebSearchSite("https://metruyenchu.com.vn/", "https://metruyenchu.com.vn/search?q={q}")
         )

@@ -16,6 +16,19 @@ object WebNovelUrls {
     fun withoutFragment(url: String): String = url.substringBefore('#')
 
     /**
+     * Khóa so trùng chương: bỏ scheme, `www.`, fragment và dấu `/` cuối, vì cùng một chương có thể được dẫn bằng
+     * nhiều dạng URL.
+     *
+     * @param url URL chương.
+     * @return Khóa so sánh; không dùng để tải trang.
+     */
+    fun chapterKey(url: String): String {
+        val address = withoutFragment(url).substringAfter("://")
+        val host = address.substringBefore('/').substringBefore('?').lowercase()
+        return host.removePrefix("www.") + address.substring(host.length).trimEnd('/')
+    }
+
+    /**
      * Lấy host đã chuẩn hóa của URL: chữ thường, bỏ tiền tố `www.`.
      *
      * @param url URL tuyệt đối.

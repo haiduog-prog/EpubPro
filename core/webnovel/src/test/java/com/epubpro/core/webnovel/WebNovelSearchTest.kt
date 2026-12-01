@@ -74,6 +74,37 @@ class WebNovelSearchTest {
         assertEquals(listOf(WebNovelSearchResult("Phàm Nhân Tu Tiên", "https://a.com/truyen/1", "Vong Ngữ", "https://a.com/1.jpg")), results)
     }
 
+    /** Thẻ truyện gói cả bìa, tên, tác giả trong một liên kết. */
+    @Test
+    fun parsesCardLinks() {
+        val html = """<a href="/truyen/vo-dao/" class="story-list-item"><img src="/b.jpg">
+            <div><h3 class="story-list-title">Võ Đạo</h3><div class="story-list-author">✍️ Điền Lệ</div><div>📚 448 chương</div></div></a>"""
+        val results = WebNovelSearchParser.parse(html, "https://a.com/?s=vo+dao", "vo dao")
+        assertEquals(listOf(WebNovelSearchResult("Võ Đạo", "https://a.com/truyen/vo-dao/", "Điền Lệ", "https://a.com/b.jpg")), results)
+    }
+
+    /** Chương nằm ở thư mục gốc, nút "Đọc từ đầu" có biểu tượng phía trước. */
+    @Test
+    fun findsStartLinkWithIcon() {
+        val landing = NovelLandingDetector.detect(
+            "<html><head><title>Võ Đạo</title></head><body><a href='/chuong-1-mo-dau/'>📖 Đọc Từ Đầu</a>" +
+                "<a href='/chuong-1-mo-dau/'>Chương 1: Mở đầu</a><a href='/chuong-2-x/'>Chương 2: X</a></body></html>",
+            "https://a.com/truyen/vo-dao/"
+        )
+        assertEquals("https://a.com/chuong-1-mo-dau/", landing?.firstChapter?.url)
+    }
+
+    /** Tên truyện lấy từ JSON-LD, không nhầm tên site. */
+    @Test
+    fun readsSeriesNameFromJsonLd() {
+        val text = (1..8).joinToString("") { "<p>Đoạn $it nội dung chương đủ dài để vượt ngưỡng bóc tách văn bản.</p>" }
+        fun page(ld: String) = "<html><head><title>Chương 2: Quá Giang Long - Kho Truyện</title><meta property='og:site_name' content='Kho Truyện'>" +
+            "$ld</head><body><h1>Chương 2: Quá Giang Long</h1><div class='entry-content'>$text</div></body></html>"
+        val ld = "<script type='application/ld+json'>{\"@type\":\"Chapter\",\"author\":{\"name\":\"A\"},\"isPartOf\":{\"@type\":[\"Book\",\"CreativeWorkSeries\"],\"@id\":\"x\",\"name\":\"V\\u00f5 Đạo\"}}</script>"
+        assertEquals("Võ Đạo", ArticleExtractor.extract(page(ld), "https://a.com/2")?.novelTitle)
+        assertNull(ArticleExtractor.extract(page(""), "https://a.com/2")?.novelTitle)
+    }
+
     /** Tên chữ Hán khớp theo chuỗi con. */
     @Test
     fun matchesChineseTitle() {

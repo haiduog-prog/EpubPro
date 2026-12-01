@@ -92,11 +92,13 @@ class WebNovelCrawler(
         knownUrls: Set<String> = emptySet(),
         onChapter: suspend (article: WebArticle) -> Unit = {}
     ): CrawlResult {
-        val visited = knownUrls.mapTo(mutableSetOf(), WebNovelUrls::withoutFragment)
+        val visited = knownUrls.mapTo(mutableSetOf(), WebNovelUrls::chapterKey)
+        var lastParagraphs: List<String>? = null
         var count = 0
         var previous = previousUrl
         var url: String? = startUrl
         var failedUrl: String? = null
+        var skipped = 0
         var reason = CrawlStopReason.NO_NEXT_LINK
 
         while (url != null) {
@@ -105,7 +107,7 @@ class WebNovelCrawler(
                 reason = CrawlStopReason.LIMIT_REACHED
                 break
             }
-            if (!visited.add(WebNovelUrls.withoutFragment(url))) {
+            if (!visited.add(WebNovelUrls.chapterKey(url))) {
                 reason = CrawlStopReason.LOOP_DETECTED
                 break
             }
@@ -117,6 +119,13 @@ class WebNovelCrawler(
             }
             val firstPart = ArticleExtractor.extract(html, url)
             if (previous != null && isLanding(html, url, previous, firstPart?.title.orEmpty())) break
+            val skipTo = if (firstPart == null && previous != null && skipped < MAX_SKIPPED_NOTES) noteNextUrl(html, url, previous) else null
+            if (skipTo != null) {
+                skipped++
+                url = skipTo
+                delay(politeDelayMs)
+                continue
+            }
             val rejected = firstPart != null && (WebNovelBlockDetector.isBlocked(html, firstPart) ||
                 (previous != null && ChapterLinkDetector.compareSequentialUrls(previous, url) != 1 &&
                     WebNovelBlockDetector.isStrayPage(html, firstPart)))
@@ -137,8 +146,15 @@ class WebNovelCrawler(
                 failedUrl = url
                 break
             }
+            // Site trả lại đúng chương trước ở URL khác (hết truyện, lỗi trang): không lưu lặp.
+            if (article.paragraphs == lastParagraphs) {
+                reason = CrawlStopReason.LOOP_DETECTED
+                break
+            }
+            lastParagraphs = article.paragraphs
             onChapter(article)
             count++
+            skipped = 0
             previous = url
             url = article.links.next
             if (url != null && count < maxChapters) delay(politeDelayMs)
@@ -147,6 +163,26 @@ class WebNovelCrawler(
             count, reason, previous.takeIf { count > 0 }, failedUrl,
             lastFailedStatus.takeIf { reason == CrawlStopReason.FETCH_FAILED }
         )
+    }
+
+    /**
+     * Nhận ra thông báo ngắn của tác giả nằm giữa các chương (xin nghỉ, cầu phiếu) để bỏ qua thay vì dừng tải.
+     *
+     * Chỉ bỏ qua khi trang nối đúng với chương trước, có chương sau và không mang số chương, để chương bị khóa
+     * không bị bỏ sót âm thầm.
+     *
+     * @param html HTML trang quá ngắn để là chương.
+     * @param url URL trang.
+     * @param previousUrl URL chương liền trước.
+     * @return URL chương sau, hoặc null nếu không phải thông báo.
+     */
+    private fun noteNextUrl(html: String, url: String, previousUrl: String): String? {
+        val document = org.jsoup.Jsoup.parse(html, url)
+        val heading = document.selectFirst("h1")?.text().orEmpty()
+        if (listOf(url.substringAfter("://"), document.title(), heading).any(NovelLandingDetector::hasChapterMarker)) return null
+        val links = ChapterLinkDetector.detect(document, url)
+        val followsPrevious = links.previous?.let(WebNovelUrls::withoutFragment) == WebNovelUrls.withoutFragment(previousUrl)
+        return links.next.takeIf { followsPrevious }
     }
 
     /**
@@ -160,7 +196,7 @@ class WebNovelCrawler(
         val html = fetchWithRetry(chapterUrl) ?: throw WebFetchException(null, "Cannot fetch last chapter")
         val article = ArticleExtractor.extract(html, chapterUrl)
             ?: throw WebFetchException(null, "Cannot extract last chapter")
-        val complete = appendChapterParts(article, mutableSetOf(WebNovelUrls.withoutFragment(chapterUrl)))
+        val complete = appendChapterParts(article, mutableSetOf(WebNovelUrls.chapterKey(chapterUrl)))
             ?: throw WebFetchException(null, "Cannot fetch last chapter parts")
         return complete.links.next
     }
@@ -190,7 +226,7 @@ class WebNovelCrawler(
             val next = article.links.next ?: return article
             if (!WebNovelUrls.isChapterPart(first.url, next, part)) return article
             val withoutNext = article.copy(links = article.links.copy(next = null))
-            if (!visited.add(WebNovelUrls.withoutFragment(next))) return withoutNext
+            if (!visited.add(WebNovelUrls.chapterKey(next))) return withoutNext
             delay(politeDelayMs)
             val html = fetchWithRetry(next) ?: return null
             // Phần cuối có thể quá ngắn để bóc tách: giữ các phần đã có và dừng ở chương này.
@@ -199,11 +235,28 @@ class WebNovelCrawler(
             val seen = first.paragraphs.toSet()
             if (partArticle.paragraphs.count { it in seen } * 2 >= partArticle.paragraphs.size) return withoutNext
             article = article.copy(
-                paragraphs = article.paragraphs + partArticle.paragraphs,
+                paragraphs = joinParts(article.paragraphs, partArticle.paragraphs, first.title),
                 links = partArticle.links.copy(previous = first.links.previous)
             )
         }
         return article
+    }
+
+    /**
+     * Nối hai phần của một chương: bỏ dòng nhắc chuyển trang và tiêu đề lặp lại ở đầu phần sau.
+     *
+     * @param previous Đoạn văn các phần trước.
+     * @param part Đoạn văn phần sau.
+     * @param title Tiêu đề chương.
+     * @return Đoạn văn đã nối.
+     */
+    private fun joinParts(previous: List<String>, part: List<String>, title: String): List<String> {
+        val head = previous.dropLastWhile { partNotice.containsMatchIn(it) && it.length < MAX_NOTICE_LENGTH }
+        val tail = part.dropWhile { line ->
+            line.length < MAX_NOTICE_LENGTH &&
+                (partNotice.containsMatchIn(line) || line.replace(partNumber, "").trim().equals(title.replace(partNumber, "").trim(), ignoreCase = true))
+        }
+        return head + tail
     }
 
     /**
@@ -236,7 +289,12 @@ class WebNovelCrawler(
 
     private companion object {
         /** Số trang tối đa của một chương bị chia nhỏ. */
-        const val MAX_CHAPTER_PARTS = 20
+        const val MAX_CHAPTER_PARTS = 50
+        const val MAX_NOTICE_LENGTH = 80
+        val partNotice = Regex("(?iu)本章未完|点击下一页|點擊下一頁|请翻页|\\(?(?:còn tiếp|xem tiếp trang sau|chương này chưa hết)")
+        val partNumber = Regex("[(（]?\\s*(?:第)?\\d+\\s*/\\s*\\d+\\s*(?:页|頁)?\\s*[)）]?")
+        /** Số thông báo liên tiếp tối đa được bỏ qua giữa hai chương. */
+        const val MAX_SKIPPED_NOTES = 3
         const val MAX_RETRY_DELAY_MS = 60_000L
     }
 }

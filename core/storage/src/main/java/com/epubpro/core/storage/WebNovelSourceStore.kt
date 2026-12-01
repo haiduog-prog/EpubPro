@@ -133,6 +133,22 @@ class WebNovelSourceStore @Inject constructor(
     }
 
     /**
+     * Lấy file của lần thay dở dang (tiến trình bị dừng trước khi database chuyển sang file đó) để dọn, rồi quên nó.
+     *
+     * @param bookId ID sách.
+     * @param currentPath Đường dẫn EPUB database đang tham chiếu.
+     * @return Đường dẫn file dở dang, hoặc null nếu không có.
+     */
+    fun takeAbandonedReplacement(bookId: String, currentPath: String): String? {
+        val pendingKey = "pending_$bookId"
+        val path = prefs.getString(pendingKey, null)
+            ?.let { runCatching { JSONObject(it).getString("path") }.getOrNull() } ?: return null
+        if (path == currentPath) return null
+        prefs.edit().remove(pendingKey).apply()
+        return path
+    }
+
+    /**
      * Phục hồi mốc chương khi database đã trỏ tới EPUB mới.
      *
      * @param bookId ID sách.
@@ -166,12 +182,14 @@ class WebNovelSourceStore @Inject constructor(
      *
      * @param bookId ID sách.
      * @param currentPath Đường dẫn EPUB database đang tham chiếu; null khi sách đã bị xóa.
+     * @param keepLatest Số bản mới nhất được giữ lại, vì Reader có thể đang đọc dở bản vừa bị thay.
      * @param delete Xóa một file cùng cache của nó; trả về true nếu file không còn tồn tại.
      */
-    fun purgeRetiredFiles(bookId: String, currentPath: String?, delete: (String) -> Boolean) {
+    fun purgeRetiredFiles(bookId: String, currentPath: String?, keepLatest: Int = 0, delete: (String) -> Boolean) {
         val retired = retiredFiles(bookId)
         if (retired.isEmpty()) return
-        val remaining = retired.filter { it == currentPath || !delete(it) }
+        val kept = retired.filter { it != currentPath }.takeLast(keepLatest).toSet()
+        val remaining = retired.filter { it == currentPath || it in kept || !delete(it) }
         val editor = prefs.edit()
         if (remaining.isEmpty()) editor.remove(retiredKey(bookId))
         else editor.putString(retiredKey(bookId), JSONArray(remaining).toString())

@@ -15,6 +15,7 @@ object NovelLandingDetector {
     private val chapterMarker = Regex("(?iu)(?:chương|chuong|chapter|chap|quyển|quyen)[\\s_/.-]*\\d+|第.{1,9}[章节節回话話]")
     private val numberedPage = Regex("\\d+(?:\\.[A-Za-z]{2,5})?/?$")
     private val readFromStart = Regex("(?iu)^(?:đọc từ đầu|bắt đầu đọc|đọc truyện từ đầu|đọc từ chương 1|start reading|read first(?: chapter)?|开始阅读|開始閱讀)$")
+    private val leadingSymbols = Regex("^[^\\p{L}\\p{N}]+")
     private const val MIN_SLUG_LENGTH = 3
     private const val MIN_LANDING_CHAPTERS = 5
     private val pageChapter = Regex("(?iu)^(?:chương|chuong|chapter)\\s*\\d+\\b")
@@ -67,7 +68,8 @@ object NovelLandingDetector {
      */
     private fun findStartLink(doc: org.jsoup.nodes.Document, url: String, host: String?): NovelChapterLink? =
         doc.select("a[href]").firstNotNullOfOrNull { link ->
-            val label = link.text().trim().ifEmpty { link.attr("title").trim() }
+            // Nhiều site đặt biểu tượng trước chữ ("📖 Đọc từ đầu").
+            val label = link.text().ifBlank { link.attr("title") }.replace(leadingSymbols, "").trim()
             val target = link.absUrl("href").substringBefore('#')
             val isStart = readFromStart.matches(label) && target.startsWith("http") && target != url.substringBefore('#') &&
                 WebNovelUrls.isSameSite(runCatching { URI(target).host }.getOrNull(), host) &&

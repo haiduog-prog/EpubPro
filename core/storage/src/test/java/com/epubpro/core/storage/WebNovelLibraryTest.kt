@@ -54,7 +54,7 @@ class WebNovelLibraryTest {
         }
         whenever(storage.deleteBookFile(any())).doAnswer { File(it.getArgument<String>(0)).delete(); Unit }
         whenever(engine.parseEpubMetadataStrict(any())).doAnswer { call -> parse(call.getArgument(0)) }
-        whenever(replacement.replace(any(), any(), any(), any(), anyOrNull(), any())).doAnswer { call ->
+        whenever(replacement.replace(any(), any(), any(), any(), anyOrNull(), any(), any())).doAnswer { call ->
             val parsed = call.getArgument<Book>(0)
             parsed.copy(id = call.getArgument(1)).also { stored[it.id] = it }
         }
@@ -90,7 +90,7 @@ class WebNovelLibraryTest {
     fun cancelledPublishKeepsOldFileAndPendingChapters() = runBlocking {
         val book = createBook()
         library.stage(book.id, article(2))
-        whenever(replacement.replace(any(), any(), any(), any(), anyOrNull(), any())).doAnswer { throw CancellationException() }
+        whenever(replacement.replace(any(), any(), any(), any(), anyOrNull(), any(), any())).doAnswer { throw CancellationException() }
 
         runCatching { library.publish(book.id) }
 
@@ -237,7 +237,6 @@ private class FakeChapterDao : WebNovelChapterDao {
 
     override suspend fun getPending(bookId: String) = rows.filter { it.bookId == bookId }.sortedBy { it.id }
     override suspend fun countPending(bookId: String) = rows.count { it.bookId == bookId }
-    override suspend fun getBooksWithPending() = rows.map { it.bookId }.distinct()
     override suspend fun findBookByPendingUrl(sourceUrl: String) = rows.firstOrNull { it.sourceUrl == sourceUrl }?.bookId
     override suspend fun deleteUpTo(bookId: String, lastId: Long) {
         rows.removeAll { it.bookId == bookId && it.id <= lastId }
