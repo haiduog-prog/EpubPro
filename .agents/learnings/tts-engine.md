@@ -335,12 +335,14 @@
 ---
 ## How-To
 
-### Biên dịch chéo Rust C-ABI (`sea-g2p`) + JNI cho Android `arm64-v8a` (2026-11-13)
-- **Khi nào dùng:** Khi cập nhật thư viện G2P Rust `sea-g2p` cho `VieNeu-TTS` trên Android `arm64-v8a`.
+### Biên dịch chéo Rust C-ABI (`sea-g2p`) + JNI cho Android `arm64-v8a` (2026-11-13, cập nhật 2026-11-30)
+- **Khi nào dùng:** Khi build lại hoặc nâng phiên bản thư viện G2P Rust `sea-g2p` cho `VieNeu-TTS` trên Android `arm64-v8a`.
+- **Phiên bản đang dùng:** v0.10.0, commit `dae5ca83ea45f356c43bdb70a1bcd42e8729ff16`, rustc 1.100.0, NDK 25.1.8937393. Phải khớp `SEA_G2P_URL` trong `VieNeuModelDownloader.kt` và `sea_g2p.h`.
 - **Cách thực hiện:**
-  1. Build crate Rust ở chế độ release cho target `aarch64-linux-android` với Android NDK toolchain để tạo thư viện động `libsea_g2p_rs.so`.
-  2. Đặt `libsea_g2p_rs.so` vào `core/tts/src/main/jniLibs/arm64-v8a/` để Gradle đóng gói cùng JNI wrapper ở `core/tts/src/main/cpp/` và `SeaG2pEngine.kt`.
-  3. Kiểm tra `core/tts/consumer-rules.pro` và `app/proguard-rules.pro` giữ lại các symbol JNI trước khi build `:app:assembleRelease`.
+  1. Chạy `scripts/build-sea-g2p.ps1`; script checkout commit đã ghim, build `--locked --features capi`, kiểm tra căn 16 KB rồi chép vào `core/tts/src/main/jniLibs/arm64-v8a/`.
+  2. NDK r25 mặc định căn 4 KB, nên cả crate Rust (`RUSTFLAGS`) lẫn `sea_g2p_jni` (`CMakeLists.txt`) đều phải truyền `-Wl,-z,max-page-size=16384` và `common-page-size=16384` (cờ sau để `GNU_RELRO` cũng kết thúc ở biên 16 KB).
+  3. Khi chỉ đổi cờ link, so đầu ra cũ/mới bằng chương trình C nhỏ `dlopen` từng `.so` trên máy thật với cùng `sea_g2p.bin`; hai kết quả phải trùng từng byte.
+  4. Kiểm tra `core/tts/consumer-rules.pro` và `app/proguard-rules.pro` giữ lại các symbol JNI trước khi build `:app:assembleRelease`.
 
 ### Kiểm thử `VieNeu-TTS` trên thiết bị thật qua ADB không cần tải lại gói model (2026-11-13)
 - **Khi nào dùng:** Khi chạy `VieNeuRuntimeInstrumentedTest` trên thiết bị `arm64-v8a` (như `SM_S936B`) để đo E2E synthesis mà không tải lại model từ mạng.

@@ -15,6 +15,11 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" AND EXISTS "${SEA_G2P_LIB}")
     add_library(sea_g2p_jni SHARED sea_g2p_jni.cpp)
     target_include_directories(sea_g2p_jni PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(sea_g2p_jni PRIVATE sea_g2p_rs log)
+    # NDK r25 mặc định căn 4 KB; thiết bị trang nhớ 16 KB không nạp được thư viện như vậy.
+    target_link_options(sea_g2p_jni PRIVATE
+        "-Wl,-z,max-page-size=16384"
+        "-Wl,-z,common-page-size=16384"
+    )
 else()
     message(STATUS "sea_g2p_jni bị bỏ qua cho ABI không hỗ trợ: ${ANDROID_ABI}")
 endif()
