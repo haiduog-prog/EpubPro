@@ -66,6 +66,11 @@
 - **Lưu ý**: backoff của WorkManager áp dụng cả khi tiến trình bị dừng hoặc mất mạng, nên nghỉ vì 429 phải làm bằng `delay` trong worker (đã nhả khóa). `WebNovelMergeStressTest` chạy ngẫu nhiên hủy/lỗi/tắt tiến trình; sửa phần gộp thì phải chạy test này.
 - **Files liên quan**: `core/webnovel/.../EpubWriter.kt`, `core/storage/.../WebNovelLibrary.kt`, `worker/LocalBookReplacement.kt`
 
+### Tải ebook trọn bộ từ trình duyệt
+- **Ngày**: 2026-12-01
+- **Chi tiết**: `dtv-ebook.com.vn` chặn gọi ngầm bằng Cloudflare và để file trên Google Drive, nên tìm bằng Google (`EbookSiteStore.googleQuery` với `site:`) trong trình duyệt. `EbookLinkDetector` chỉ nhận link thẳng tới file hoặc kho file có ghi định dạng (nhãn thẻ "epub" cùng site bị bỏ). `DownloadListener` → `EbookFileName.resolve` → hộp thoại xác nhận → `EbookDownloadWorker` (client chỉ địa chỉ công khai, cookie theo URL, giới hạn dung lượng, từ chối `text/html`) → `LocalBookImportScheduler`. Không tự bấm bước xác nhận của Google Drive.
+- **Files liên quan**: `core/webnovel/.../EbookLinkDetector.kt`, `core/storage/.../worker/EbookDownloadWorker.kt`, `feature/browser/.../BrowserEbookUi.kt`
+
 ### Cookie WebView trong OkHttp phải qua CookieJar
 - **Ngày**: 2026-12-01
 - **Chi tiết**: Header `Cookie` gắn tay bị OkHttp gửi tiếp khi redirect sang host khác (chỉ `Authorization` bị bỏ). `WebViewCookieJar` hỏi `CookieManager` theo từng URL.
@@ -350,3 +355,18 @@
 - **Ngày**: 2026-11-03
 - **Chi tiết**: Trên Android, file đang mở vẫn đọc được sau khi bị xóa. `ComicArchive` giữ `ZipFile` suốt phiên nên xóa CBZ cũ ngay là an toàn. Reader EPUB/TTS mở lại file theo đường dẫn nên phải hoãn xóa (`retireFile`/`purgeRetiredFiles`). Trước khi xóa, kiểm tra reader giữ file descriptor hay mở lại theo path.
 - **Files liên quan**: `core/comic/.../ComicArchive.kt`, `core/storage/.../WebNovelSourceStore.kt`
+
+### Chỉ mục tìm kiếm cho truyện rất dài
+- **Ngày**: 2026-12-02
+- **Chi tiết**: `indexBookContentResumable` dừng khi tổng ký tự vượt `EpubReadLimits.MAX_TOTAL_EXTRACTED_BYTES`, lỗi bị nuốt trong `indexBookContent` nên chỉ thấy tìm kiếm thiếu chương cuối (Đế Bá 7.000 chương, ~60 triệu ký tự, chỉ có 83%). Ngưỡng nâng lên 512 MB vì việc đánh chỉ mục đọc từng chương rồi ghi theo đợt 5 chương, không giữ cả sách trong RAM. Sách đã nhập trước đó không tự đánh chỉ mục lại; nhập lại file và chọn "Cập nhật" để làm mới.
+- **Files liên quan**: `core/epub/.../EpubReadLimits.kt`, `EpubEngine.kt`, test `EpubEngineLongBookIndexTest.kt`
+
+### Site dựng bằng JavaScript và chương bị chặn đăng nhập (lacatruyen.email)
+- **Ngày**: 2026-12-02
+- **Chi tiết**: HTML gốc chỉ có khối mã hóa và `previewHtml`; chữ chỉ hiện sau khi JavaScript chạy. Không giải mã, chỉ nạp bằng `WebViewPageLoader` khi `isClientRenderedPage` và tải trực tiếp không ra chương (worker, tìm kiếm, chương kế). Khách chỉ đọc được phần đầu kèm "Đăng nhập để đọc tiếp", dài hơn ngưỡng 2.500 ký tự của `WebNovelBlockDetector` nên trước đây bị lưu thành chương cụt: giờ `ArticleExtractor` đặt `WebArticle.truncated` (dò trước khi dọn rác, bỏ qua phần tử ẩn), `isReadableWebChapter` từ chối, crawler trả `CrawlStopReason.LOGIN_REQUIRED`. Nút chương sau là `<button>`: lấy `chapterRight/chapterLeft.slug` từ `__NEXT_DATA__`, chỉ khi slug khớp URL (sau chuyển trang phía client dữ liệu đã cũ).
+- **Files liên quan**: `core/webnovel/.../NextDataChapterLinks.kt`, `WebNovelBlockDetector.kt`, `WebNovelCrawler.kt`, `core/storage/.../worker/WebNovelDownloadWorker.kt`, `WebNovelSearchRepository.kt`
+
+### Site truyện đổi tên miền
+- **Ngày**: 2026-12-02
+- **Chi tiết**: URL chương nằm trong EPUB nên không sửa file. `WebNovelSiteAliasStore` lưu tên miền cũ → mới và cài vào `WebNovelUrls` khi app khởi động; `siteOf`, `chapterKey`, `isSameSite` coi hai tên miền là một, còn tải trang (`fetchWebNovelPage`, `WebViewPageLoader`, ô địa chỉ trình duyệt) dùng `withCurrentHost`. Nguồn truyện và trang tìm kiếm được ghi lại sang tên miền mới (`replaceHost`). Bảng là trạng thái toàn cục: test phải đặt lại trong `@After`.
+- **Files liên quan**: `core/storage/.../WebNovelSiteAliasStore.kt`, `core/webnovel/.../WebNovelUrls.kt`, `WebNovelSourceStore.kt`

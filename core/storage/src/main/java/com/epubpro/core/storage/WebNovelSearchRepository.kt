@@ -4,6 +4,7 @@ import android.content.Context
 import android.webkit.WebSettings
 import com.epubpro.core.storage.worker.WebNovelDownloadScheduler
 import com.epubpro.core.storage.worker.WebNovelDownloadWorker
+import com.epubpro.core.storage.worker.WebViewPageLoader
 import com.epubpro.core.storage.worker.fetchWebNovelPage
 import com.epubpro.core.webnovel.ArticleExtractor
 import com.epubpro.core.webnovel.NovelLandingDetector
@@ -12,8 +13,10 @@ import com.epubpro.core.webnovel.WebNovelSearchParser
 import com.epubpro.core.webnovel.WebNovelSearchResult
 import com.epubpro.core.webnovel.WebNovelUrls
 import com.epubpro.core.webnovel.WebSearchForm
+import com.epubpro.core.webnovel.isClientRenderedPage
 import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.net.URI
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,7 +52,9 @@ class WebNovelSearchRepository @Inject constructor(
     private val books: BookRepository,
     private val library: WebNovelLibrary,
     private val preferences: WebNovelPreferencesStore,
-    private val scheduler: WebNovelDownloadScheduler
+    private val scheduler: WebNovelDownloadScheduler,
+    private val pageLoader: WebViewPageLoader,
+    private val aliases: WebNovelSiteAliasStore
 ) {
     /** User-Agent của WebView để cookie chống bot đã vượt trong trình duyệt còn hiệu lực. */
     private val userAgent: String by lazy {
@@ -80,8 +85,12 @@ class WebNovelSearchRepository @Inject constructor(
         val template = site.template ?: discover(site.baseUrl).also { siteStore.put(site.copy(template = it)) }
         val url = WebSearchForm.buildUrl(template, query)
         val body = fetchWebNovelPage(url, userAgent)
-        if (body.trimStart().startsWith("{")) parseJsonResults(body, site.baseUrl, query)
-        else WebNovelSearchParser.parse(body, url, query)
+        if (body.trimStart().startsWith("{")) return@withContext parseJsonResults(body, site.baseUrl, query)
+        val direct = WebNovelSearchParser.parse(body, url, query)
+        if (direct.isNotEmpty() || !isClientRenderedPage(body)) return@withContext direct
+        // Trang chỉ trả khung, kết quả do JavaScript vẽ: đọc bằng WebView như trình duyệt.
+        val rendered = pageLoader.load(url) { html -> WebNovelSearchParser.parse(html, url, query).isNotEmpty() }
+        WebNovelSearchParser.parse(rendered, url, query)
     }
 
     /**
@@ -145,6 +154,27 @@ class WebNovelSearchRepository @Inject constructor(
      * @param site Trang web.
      */
     fun removeSite(site: WebSearchSite) = siteStore.remove(site.host)
+
+    /**
+     * Chuyển một trang sang tên miền mới khi site đổi địa chỉ: truyện đã lưu tải tiếp từ địa chỉ mới, chương cũ vẫn
+     * được nhận ra là đã có, và tìm kiếm dùng địa chỉ mới.
+     *
+     * @param site Trang đang dùng tên miền cũ.
+     * @param address Địa chỉ hoặc tên miền mới.
+     * @return Số truyện đã lưu được chuyển.
+     * @throws IllegalArgumentException Nếu địa chỉ mới không hợp lệ.
+     */
+    suspend fun renameSite(site: WebSearchSite, address: String): Int = withContext(Dispatchers.IO) {
+        val home = requireNotNull(siteStore.homeOf(address)) { "Invalid address" }
+        val newHost = requireNotNull(runCatching { URI(home).host }.getOrNull()) { "Invalid address" }
+            .lowercase().removePrefix("www.")
+        val oldHost = site.host
+        require(oldHost.isNotEmpty()) { "Invalid site" }
+        if (newHost == oldHost) return@withContext 0
+        aliases.rename(oldHost, newHost)
+        siteStore.replaceHost(oldHost, newHost)
+        sources.replaceHost(oldHost, newHost)
+    }
 
     /**
      * Chuẩn bị mở truyện: mở lại nếu đã lưu, nếu chưa thì tìm chương đầu và bắt đầu tải.

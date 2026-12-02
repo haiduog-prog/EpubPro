@@ -1,6 +1,8 @@
 package com.epubpro.core.webnovel
 
+import java.util.regex.Pattern
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 /**
  * Nhận diện trang không phải nội dung chương dù có đủ chữ: màn hình xác minh, trang báo chặn, trang yêu cầu đăng nhập
@@ -21,6 +23,30 @@ object WebNovelBlockDetector {
         "(?iu)(?:vui lòng|bạn cần|hãy) (?:đăng nhập|mua|mở khóa|nạp)[^.]{0,60}(?:đọc|chương|xem)|chương (?:vip|này đã bị khóa|trả phí)|" +
             "verify you are (?:a )?human|enable javascript and cookies"
     )
+
+    private val teaserWall = Pattern.compile(
+        "(?iu)(?:đăng nhập|mua chương|mua vip|mở khóa(?: chương)?|nạp (?:xu|tiền|vàng|đậu|kim cương))\\s+" +
+            "(?:để|mới được|mới có thể)\\s+(?:được\\s+)?(?:đọc|xem)\\s+(?:tiếp|toàn bộ|hết|đầy đủ|trọn|phần còn lại)|" +
+            "(?:log ?in|sign (?:in|up)|subscribe|unlock)\\s+to\\s+(?:continue reading|keep reading|read the (?:rest|full))"
+    )
+    private val hiddenStyle = Regex("(?i)display\\s*:\\s*none|visibility\\s*:\\s*hidden")
+
+    /**
+     * Kiểm tra trang chỉ cho đọc phần đầu chương rồi đòi đăng nhập hoặc mua để đọc tiếp. Trang kiểu này vẫn đủ dài
+     * nên các kiểm tra theo độ dài không bắt được; lưu lại sẽ thành chương thiếu nội dung.
+     *
+     * @param document Tài liệu gốc, chưa dọn rác.
+     * @return true nếu có lời nhắc đang hiển thị (không nằm trong phần tử ẩn hoặc `noscript`/`template`).
+     */
+    fun hasTeaserWall(document: Document): Boolean {
+        val body = document.body() ?: return false
+        return body.getElementsMatchingOwnText(teaserWall).any { element ->
+            element.parents().plus(element).none { node ->
+                node.normalName() in INERT_TAGS || node.hasAttr("hidden") || node.attr("aria-hidden") == "true" ||
+                    hiddenStyle.containsMatchIn(node.attr("style"))
+            }
+        }
+    }
 
     /**
      * Kiểm tra trang có phải trang chặn hoặc trang khóa không.
@@ -59,4 +85,7 @@ object WebNovelBlockDetector {
     private fun hasChapterSigns(article: WebArticle, pageTitle: String): Boolean =
         article.links.next != null || article.links.previous != null ||
             listOf(article.title, pageTitle, article.url.substringAfter("://")).any(NovelLandingDetector::hasChapterMarker)
+
+    /** Thẻ có chữ nhưng không hiển thị cho người đọc. */
+    private val INERT_TAGS = setOf("noscript", "template", "script", "style")
 }

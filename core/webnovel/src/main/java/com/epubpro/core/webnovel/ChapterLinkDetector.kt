@@ -14,6 +14,7 @@ object ChapterLinkDetector {
     private const val SEQUENTIAL_SCORE = 40
     private const val CHAPTER_PART_BONUS = 20
     private const val MAX_LINK_TEXT_LENGTH = 30
+    private const val NEXT_DATA_SCORE = 90
 
     private val nextTexts = listOf(
         "chương sau", "chuong sau", "chương tiếp", "chuong tiep", "tiếp theo", "tiep theo", "trang sau",
@@ -56,6 +57,12 @@ object ChapterLinkDetector {
         document.select("a[href]").forEach { anchor ->
             val url = normalize(anchor.absUrl("href"), pageUri) ?: return@forEach
             candidates += scoreAnchor(anchor, url, pageUri)
+        }
+
+        // Site Next.js vẽ nút chuyển chương bằng <button>: lấy chương kề từ dữ liệu trang, điểm thấp hơn thẻ có rel.
+        NextDataChapterLinks.find(document, pageUri)?.let { (next, previous) ->
+            next?.let { normalize(it, pageUri) }?.let { candidates += LinkCandidate(it, NEXT_DATA_SCORE, 0, 0) }
+            previous?.let { normalize(it, pageUri) }?.let { candidates += LinkCandidate(it, 0, NEXT_DATA_SCORE, 0) }
         }
 
         // Chương cuối thường trỏ "chương sau" về trang giới thiệu truyện; không coi đó là chương kế tiếp.

@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.storage.EbookSiteStore
 import com.epubpro.core.storage.SavedWebChapter
 import com.epubpro.core.storage.WebNovelOpenTarget
 import com.epubpro.core.storage.WebNovelSearchRepository
@@ -98,8 +99,12 @@ sealed interface WebNovelSearchEvent {
 @HiltViewModel
 class WebNovelSearchViewModel @Inject constructor(
     private val repository: WebNovelSearchRepository,
-    private val scheduler: WebNovelDownloadScheduler
+    private val scheduler: WebNovelDownloadScheduler,
+    private val ebookSiteStore: EbookSiteStore
 ) : ViewModel() {
+    /** Tên miền các trang ebook. */
+    val ebookHosts: StateFlow<List<String>> = ebookSiteStore.hosts
+
     private val _uiState = MutableStateFlow(WebNovelSearchUiState())
     val uiState: StateFlow<WebNovelSearchUiState> = _uiState.asStateFlow()
 
@@ -165,6 +170,37 @@ class WebNovelSearchViewModel @Inject constructor(
         val url = GOOGLE_SEARCH_URL + URLEncoder.encode(googleQuery, "UTF-8")
         _events.trySend(WebNovelSearchEvent.OpenBrowser(url))
     }
+
+    /**
+     * Tìm ebook trọn bộ: mở Google giới hạn trong các trang ebook; trình duyệt tự gợi ý tải khi gặp trang sách.
+     *
+     * @param searchText Từ khóa đã ghép, rỗng thì bỏ qua.
+     */
+    fun searchEbooks(searchText: String) {
+        if (_uiState.value.query.isBlank()) return
+        val query = ebookSiteStore.googleQuery(searchText)
+        _events.trySend(
+            if (query == null) WebNovelSearchEvent.Message(R.string.ebook_no_sites)
+            else WebNovelSearchEvent.OpenBrowser(GOOGLE_SEARCH_URL + URLEncoder.encode(query, "UTF-8"))
+        )
+    }
+
+    /**
+     * Thêm trang ebook.
+     *
+     * @param address Địa chỉ trang.
+     */
+    fun addEbookSite(address: String) {
+        val errorRes = if (ebookSiteStore.add(address)) null else R.string.web_search_site_invalid
+        _uiState.update { it.copy(addSiteErrorRes = errorRes) }
+    }
+
+    /**
+     * Xóa trang ebook.
+     *
+     * @param host Tên miền.
+     */
+    fun removeEbookSite(host: String) = ebookSiteStore.remove(host)
 
     /**
      * Mở trang kết quả của site trong trình duyệt.
@@ -242,6 +278,28 @@ class WebNovelSearchViewModel @Inject constructor(
     fun removeSite(site: WebSearchSite) {
         repository.removeSite(site)
         refreshSites()
+    }
+
+    /**
+     * Chuyển một trang sang tên miền mới khi site đổi địa chỉ, rồi báo kết quả bằng thông báo.
+     *
+     * @param site Trang đang dùng tên miền cũ.
+     * @param address Địa chỉ mới người dùng nhập.
+     */
+    fun renameSite(site: WebSearchSite, address: String) {
+        if (address.isBlank()) return
+        viewModelScope.launch {
+            val messageRes = try {
+                repository.renameSite(site, address)
+                R.string.web_search_site_renamed
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                R.string.web_search_site_invalid
+            }
+            _events.send(WebNovelSearchEvent.Message(messageRes))
+            refreshSites()
+        }
     }
 
     /**

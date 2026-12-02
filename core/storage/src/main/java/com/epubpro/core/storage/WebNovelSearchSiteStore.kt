@@ -70,6 +70,23 @@ class WebNovelSearchSiteStore @Inject constructor(
     }
 
     /**
+     * Chuyển trang sang tên miền mới khi site đổi địa chỉ; giữ vị trí và trạng thái bật/tắt.
+     *
+     * @param fromHost Tên miền cũ.
+     * @param toHost Tên miền mới.
+     */
+    @Synchronized
+    fun replaceHost(fromHost: String, toHost: String) {
+        val moved = getSites().map { site ->
+            site.copy(
+                baseUrl = WebNovelUrls.replaceHost(site.baseUrl, fromHost, toHost),
+                template = site.template?.let { WebNovelUrls.replaceHost(it, fromHost, toHost) }
+            )
+        }
+        save(moved.distinctBy { it.host })
+    }
+
+    /**
      * Xóa một trang khỏi danh sách và không tự thêm lại từ các truyện đã lưu.
      *
      * @param host Tên miền.
@@ -135,7 +152,9 @@ class WebNovelSearchSiteStore @Inject constructor(
             WebSearchSite("https://truyenfull.io.vn/", "https://truyenfull.io.vn/tim-kiem/?tukhoa={q}"),
             WebSearchSite("https://khotruyenchu.fun/", "https://khotruyenchu.fun/?s={q}"),
             WebSearchSite("https://truyendich.space/", "https://truyendich.space/api/novels/search?q={q}&page=1&size=24"),
-            WebSearchSite("https://metruyenchu.com.vn/", "https://metruyenchu.com.vn/search?q={q}")
+            WebSearchSite("https://metruyenchu.com.vn/", "https://metruyenchu.com.vn/search?q={q}"),
+            // Kết quả do JavaScript vẽ; đọc bằng WebView khi trang trả khung rỗng.
+            WebSearchSite("https://lacatruyen.email/", "https://lacatruyen.email/search?s={q}")
         )
     }
 }

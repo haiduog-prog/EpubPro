@@ -2,6 +2,7 @@ package com.epubpro.core.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.epubpro.core.webnovel.WebNovelUrls
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -82,7 +83,8 @@ class WebNovelSourceStore @Inject constructor(
     fun getNextUrl(bookId: String, chapterUrl: String): String? = prefs.getString(nextKey(bookId), null)?.let { json ->
         runCatching {
             val obj = JSONObject(json)
-            obj.getString("next").takeIf { obj.getString("after").substringBefore('#') == chapterUrl.substringBefore('#') }
+            // So bằng khóa chương để URL ở tên miền cũ của site đã đổi địa chỉ vẫn khớp.
+            obj.getString("next").takeIf { WebNovelUrls.chapterKey(obj.getString("after")) == WebNovelUrls.chapterKey(chapterUrl) }
         }.getOrNull()
     }
 
@@ -215,10 +217,47 @@ class WebNovelSourceStore @Inject constructor(
      * @return ID sách, hoặc null nếu chưa lưu.
      */
     fun findBookByStartUrl(startUrl: String): String? {
-        val normalized = startUrl.substringBefore('#')
+        val normalized = WebNovelUrls.chapterKey(startUrl)
         return prefs.all.entries.firstOrNull { (key, value) ->
-            key.startsWith(KEY_PREFIX) && (value as? String)?.let(::decode)?.startUrl?.substringBefore('#') == normalized
+            key.startsWith(KEY_PREFIX) && (value as? String)?.let(::decode)?.startUrl?.let(WebNovelUrls::chapterKey) == normalized
         }?.key?.removePrefix(KEY_PREFIX)
+    }
+
+    /**
+     * Chuyển nguồn web của mọi sách từ tên miền cũ sang tên miền mới khi site đổi địa chỉ.
+     *
+     * @param fromHost Tên miền cũ.
+     * @param toHost Tên miền mới.
+     * @return Số sách đã chuyển.
+     */
+    @Synchronized
+    fun replaceHost(fromHost: String, toHost: String): Int {
+        fun move(url: String) = WebNovelUrls.replaceHost(url, fromHost, toHost)
+        val editor = prefs.edit()
+        var moved = 0
+        prefs.all.forEach { (key, value) ->
+            val json = value as? String ?: return@forEach
+            when {
+                key.startsWith(KEY_PREFIX) -> decode(json)?.let { source ->
+                    val updated = source.copy(startUrl = move(source.startUrl), lastChapterUrl = move(source.lastChapterUrl))
+                    if (updated != source) {
+                        editor.putString(key, encode(updated))
+                        moved++
+                    }
+                }
+                key.startsWith("next_") -> runCatching { JSONObject(json) }.getOrNull()?.let { obj ->
+                    editor.putString(key, obj.put("after", move(obj.optString("after"))).put("next", move(obj.optString("next"))).toString())
+                }
+                key.startsWith("pending_") -> runCatching { JSONObject(json) }.getOrNull()?.let { obj ->
+                    decode(obj.optString("source"))?.let { source ->
+                        val updated = source.copy(startUrl = move(source.startUrl), lastChapterUrl = move(source.lastChapterUrl))
+                        editor.putString(key, obj.put("source", encode(updated)).toString())
+                    }
+                }
+            }
+        }
+        editor.apply()
+        return moved
     }
 
     /**

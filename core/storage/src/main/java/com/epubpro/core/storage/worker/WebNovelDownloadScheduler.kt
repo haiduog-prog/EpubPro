@@ -46,14 +46,26 @@ sealed interface WebNovelDownloadState {
      * @property newChapters Số chương mới được thêm (0 nếu truyện chưa ra chương mới).
      * @property interrupted Tác vụ đã lưu một phần trước khi bị gián đoạn.
      * @property failedUrl Trang không tải hoặc bóc tách được.
+     * @property loginRequired true nếu dừng vì trang chỉ cho khách đọc phần đầu chương.
      */
-    data class Succeeded(val bookId: String, val newChapters: Int, val interrupted: Boolean = false, val failedUrl: String? = null) : WebNovelDownloadState
+    data class Succeeded(
+        val bookId: String,
+        val newChapters: Int,
+        val interrupted: Boolean = false,
+        val failedUrl: String? = null,
+        val loginRequired: Boolean = false
+    ) : WebNovelDownloadState
 
     /** Thất bại hoặc bị hủy. */
     data object Failed : WebNovelDownloadState
 
-    /** Tác vụ thất bại tại trang nguồn cụ thể. */
-    data class FailedAt(val url: String) : WebNovelDownloadState
+    /**
+     * Tác vụ thất bại tại trang nguồn cụ thể.
+     *
+     * @property url Trang lỗi.
+     * @property loginRequired true nếu trang chỉ cho khách đọc phần đầu chương, cần đăng nhập trên trang.
+     */
+    data class FailedAt(val url: String, val loginRequired: Boolean = false) : WebNovelDownloadState
 }
 
 /**
@@ -115,10 +127,18 @@ class WebNovelDownloadScheduler @Inject constructor(
                 WorkInfo.State.SUCCEEDED -> info.outputData.getString(WebNovelDownloadWorker.KEY_BOOK_ID)
                     ?.let {
                         val reason = info.outputData.getString(WebNovelDownloadWorker.KEY_STOP_REASON)
-                        WebNovelDownloadState.Succeeded(it, info.outputData.getInt(WebNovelDownloadWorker.KEY_CHAPTER_COUNT, 0), CrawlStopReason.entries.any { entry -> entry.name == reason && entry.isInterruption }, info.outputData.getString(WebNovelDownloadWorker.KEY_FAILED_URL))
+                        WebNovelDownloadState.Succeeded(
+                            it, info.outputData.getInt(WebNovelDownloadWorker.KEY_CHAPTER_COUNT, 0),
+                            CrawlStopReason.entries.any { entry -> entry.name == reason && entry.isInterruption },
+                            info.outputData.getString(WebNovelDownloadWorker.KEY_FAILED_URL),
+                            loginRequired = reason == CrawlStopReason.LOGIN_REQUIRED.name
+                        )
                     }
                     ?: WebNovelDownloadState.Failed
-                WorkInfo.State.FAILED -> info.outputData.getString(WebNovelDownloadWorker.KEY_FAILED_URL)?.let { WebNovelDownloadState.FailedAt(it) } ?: WebNovelDownloadState.Failed
+                WorkInfo.State.FAILED -> info.outputData.getString(WebNovelDownloadWorker.KEY_FAILED_URL)?.let {
+                    val loginRequired = info.outputData.getString(WebNovelDownloadWorker.KEY_STOP_REASON) == CrawlStopReason.LOGIN_REQUIRED.name
+                    WebNovelDownloadState.FailedAt(it, loginRequired)
+                } ?: WebNovelDownloadState.Failed
                 WorkInfo.State.CANCELLED, null -> WebNovelDownloadState.Failed
                 else -> WebNovelDownloadState.Running(
                     downloaded = info.progress.getInt(WebNovelDownloadWorker.KEY_CHAPTER_COUNT, 0),

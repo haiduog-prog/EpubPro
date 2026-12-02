@@ -2,6 +2,7 @@ package com.epubpro.core.storage.worker
 
 import com.epubpro.core.webnovel.HtmlCharsetDecoder
 import com.epubpro.core.webnovel.WebFetchException
+import com.epubpro.core.webnovel.WebNovelUrls
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,7 +22,7 @@ private const val INVALID_URL_STATUS = 400
  */
 internal suspend fun fetchWebNovelPage(url: String, userAgent: String): String = withContext(Dispatchers.IO) {
     // URL lấy từ trang lạ có thể hợp lệ với java.net.URI nhưng bị OkHttp từ chối.
-    val httpUrl = url.toHttpUrlOrNull() ?: throw WebFetchException(INVALID_URL_STATUS, "Invalid URL")
+    val httpUrl = WebNovelUrls.withCurrentHost(url).toHttpUrlOrNull() ?: throw WebFetchException(INVALID_URL_STATUS, "Invalid URL")
     val request = Request.Builder()
         .url(httpUrl)
         .header("User-Agent", userAgent)

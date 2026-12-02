@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -75,6 +79,7 @@ import com.epubpro.feature.library.components.GeneratedBookCover
  * @param onOpenBrowser Callback mở trang trong trình duyệt tích hợp.
  * @param viewModel ViewModel tìm kiếm.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WebNovelSearchContent(
     snackbarHostState: SnackbarHostState,
@@ -131,15 +136,28 @@ fun WebNovelSearchContent(
             }
         }
         val googleQuery = stringResource(R.string.web_search_google_query, uiState.query.trim())
-        TextButton(
-            onClick = {
-                focusManager.clearFocus()
-                viewModel.searchGoogle(googleQuery)
-            },
-            enabled = uiState.query.isNotBlank()
-        ) {
-            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(stringResource(R.string.web_search_google), modifier = Modifier.padding(start = 8.dp))
+        val ebookQuery = stringResource(R.string.ebook_search_query_suffix, uiState.query.trim())
+        FlowRow {
+            TextButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    viewModel.searchEbooks(ebookQuery)
+                },
+                enabled = uiState.query.isNotBlank()
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.ebook_search), modifier = Modifier.padding(start = 8.dp))
+            }
+            TextButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    viewModel.searchGoogle(googleQuery)
+                },
+                enabled = uiState.query.isNotBlank()
+            ) {
+                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.web_search_google), modifier = Modifier.padding(start = 8.dp))
+            }
         }
         when {
             uiState.searchedQuery.isEmpty() -> CenteredText(stringResource(R.string.web_search_intro))
@@ -182,11 +200,16 @@ fun WebNovelSearchContent(
         )
     }
     if (uiState.showSites) {
+        val ebookHosts by viewModel.ebookHosts.collectAsStateWithLifecycle()
         SearchSitesDialog(
             uiState = uiState,
+            ebookHosts = ebookHosts,
+            onRemoveEbookSite = viewModel::removeEbookSite,
+            onAddEbookSite = viewModel::addEbookSite,
             onDismiss = { viewModel.setSitesVisible(false) },
             onEnabledChange = viewModel::setSiteEnabled,
             onRemove = viewModel::removeSite,
+            onRename = viewModel::renameSite,
             onAdd = viewModel::addSite
         )
     }
@@ -312,7 +335,11 @@ private fun SearchResultRow(result: WebNovelSearchResult, onClick: () -> Unit) {
  * @param onDismiss Callback đóng.
  * @param onEnabledChange Callback bật/tắt trang.
  * @param onRemove Callback xóa trang.
+ * @param onRename Callback đổi tên miền của trang (trang, địa chỉ mới).
  * @param onAdd Callback thêm trang theo địa chỉ.
+ * @param ebookHosts Tên miền các trang ebook.
+ * @param onRemoveEbookSite Callback xóa trang ebook.
+ * @param onAddEbookSite Callback thêm trang ebook theo địa chỉ.
  */
 @Composable
 private fun SearchSitesDialog(
@@ -320,9 +347,24 @@ private fun SearchSitesDialog(
     onDismiss: () -> Unit,
     onEnabledChange: (WebSearchSite, Boolean) -> Unit,
     onRemove: (WebSearchSite) -> Unit,
-    onAdd: (String) -> Unit
+    onRename: (WebSearchSite, String) -> Unit,
+    onAdd: (String) -> Unit,
+    ebookHosts: List<String>,
+    onRemoveEbookSite: (String) -> Unit,
+    onAddEbookSite: (String) -> Unit
 ) {
     var address by rememberSaveable { mutableStateOf("") }
+    var renamingHost by rememberSaveable { mutableStateOf<String?>(null) }
+    uiState.sites.firstOrNull { it.host == renamingHost }?.let { site ->
+        RenameSiteDialog(
+            host = site.host,
+            onConfirm = { newAddress ->
+                renamingHost = null
+                onRename(site, newAddress)
+            },
+            onDismiss = { renamingHost = null }
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.web_search_sites_title)) },
@@ -338,10 +380,37 @@ private fun SearchSitesDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Switch(checked = site.enabled, onCheckedChange = { onEnabledChange(site, it) })
+                            IconButton(onClick = { renamingHost = site.host }) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = stringResource(R.string.web_search_site_rename, site.host)
+                                )
+                            }
                             IconButton(onClick = { onRemove(site) }) {
                                 Icon(
                                     Icons.Default.Delete,
                                     contentDescription = stringResource(R.string.web_search_site_remove, site.host)
+                                )
+                            }
+                        }
+                    }
+                    item(key = "ebook_header", contentType = "header") {
+                        Text(
+                            stringResource(R.string.ebook_sites_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = 12.dp)
+                                .semantics { heading() }
+                        )
+                    }
+                    items(ebookHosts, key = { "ebook $it" }, contentType = { "ebook" }) { host ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(host, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { onRemoveEbookSite(host) }) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.web_search_site_remove, host)
                                 )
                             }
                         }
@@ -368,7 +437,50 @@ private fun SearchSitesDialog(
                 Text(stringResource(if (uiState.addingSite) R.string.web_search_site_checking else R.string.web_search_site_add))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.web_search_sites_close)) } }
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.web_search_sites_close)) }
+                TextButton(onClick = { onAddEbookSite(address) }, enabled = address.isNotBlank()) {
+                    Text(stringResource(R.string.ebook_site_add))
+                }
+            }
+        }
+    )
+}
+
+/**
+ * Hộp thoại nhập địa chỉ mới cho trang truyện đã đổi tên miền.
+ *
+ * @param host Tên miền đang dùng.
+ * @param onConfirm Callback nhận địa chỉ mới.
+ * @param onDismiss Callback đóng hộp thoại.
+ */
+@Composable
+private fun RenameSiteDialog(host: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var address by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.web_search_site_rename_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.web_search_site_rename_message, host))
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text(stringResource(R.string.web_search_site_rename_address)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (address.isNotBlank()) onConfirm(address) }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(address) }, enabled = address.isNotBlank()) {
+                Text(stringResource(R.string.web_search_site_rename_confirm))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 

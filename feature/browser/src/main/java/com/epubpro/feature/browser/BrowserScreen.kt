@@ -122,7 +122,7 @@ fun BrowserScreen(
     var showMenu by remember { mutableStateOf(false) }
     var finishedPageId by remember { mutableIntStateOf(0) }
     val currentReaderMode by rememberUpdatedState(uiState.readerMode)
-    val hasSuggestion by rememberUpdatedState(uiState.suggestion != null)
+    val hasSuggestion by rememberUpdatedState(uiState.suggestion != null || uiState.ebookSuggestion != null)
 
     // WebView đã mất tiến trình hiển thị không được gọi thêm ngoài destroy().
     val goneWebViews = remember { mutableSetOf<WebView>() }
@@ -142,6 +142,9 @@ fun BrowserScreen(
                 canGoBack = view.canGoBack()
                 canGoForward = view.canGoForward()
                 viewModel.onUrlChanged(url)
+            },
+            onDownload = { view, url, agent, disposition, mime, length ->
+                viewModel.onDownloadRequested(url, agent, disposition, mime, length, view.url)
             },
             onRendererGone = { view ->
                 goneWebViews += view
@@ -383,7 +386,28 @@ fun BrowserScreen(
                 )
             }
             val suggestion = uiState.suggestion
-            if (suggestion != null && !uiState.readerMode) {
+            val ebookSuggestion = uiState.ebookSuggestion
+            val ebookDownload = uiState.ebookDownload
+            if (ebookDownload != null) {
+                EbookDownloadBar(
+                    download = ebookDownload,
+                    onCancel = viewModel::cancelEbookDownload,
+                    onRead = { bookId ->
+                        viewModel.hideEbookDownload()
+                        onOpenBook(bookId)
+                    },
+                    onClose = viewModel::hideEbookDownload,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else if (ebookSuggestion != null && !uiState.readerMode) {
+                EbookSuggestionBar(
+                    suggestion = ebookSuggestion,
+                    onOpen = { link -> webView.loadUrl(link.url) },
+                    onAddSite = viewModel::addEbookSite,
+                    onDismiss = viewModel::dismissSuggestion,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else if (suggestion != null && !uiState.readerMode) {
                 ReadSuggestionBar(
                     suggestion = suggestion,
                     onRead = openInReader,
@@ -395,6 +419,9 @@ fun BrowserScreen(
         }
     }
 
+    uiState.downloadRequest?.let { request ->
+        EbookDownloadDialog(request, onConfirm = viewModel::confirmDownload, onDismiss = viewModel::dismissDownload)
+    }
     if (uiState.showSaveDialog) {
         SaveNovelDialog(
             // Tiêu đề trang thường chứa cả tên chương; để trống thì tên truyện được nhận diện từ chương đầu.
@@ -458,8 +485,13 @@ fun BrowserScreen(
         AlertDialog(
             onDismissRequest = viewModel::dismissPreparationFailure,
             text = {
-                Text(if (failure.bookId != null) stringResource(R.string.reader_web_partial, failure.chapters)
-                    else stringResource(R.string.web_novel_download_failed))
+                Text(
+                    when {
+                        failure.loginRequired -> stringResource(R.string.web_novel_login_required)
+                        failure.bookId != null -> stringResource(R.string.reader_web_partial, failure.chapters)
+                        else -> stringResource(R.string.web_novel_download_failed)
+                    }
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -751,6 +783,7 @@ private fun requestPageHtml(webView: WebView, url: String, onHtml: (String, Stri
  * @param onPageStarted Callback khi bắt đầu nạp trang.
  * @param onPageFinished Callback khi nạp xong trang.
  * @param onUrlChanged Callback khi lịch sử trang đổi URL, kể cả khi đổi bằng JavaScript.
+ * @param onDownload Callback khi trang khởi tạo lượt tải file (URL, User-Agent, Content-Disposition, kiểu, dung lượng).
  * @param onRendererGone Callback khi tiến trình hiển thị trang bị dừng; WebView này không dùng được nữa.
  * @param onProgress Callback tiến độ và tiêu đề.
  * @return WebView đã cấu hình.
@@ -761,6 +794,7 @@ private fun createSafeWebView(
     onPageStarted: (String) -> Unit,
     onPageFinished: (WebView, String) -> Unit,
     onUrlChanged: (WebView, String) -> Unit,
+    onDownload: (WebView, String, String?, String?, String?, Long) -> Unit,
     onRendererGone: (WebView) -> Unit,
     onProgress: (Int, String?) -> Unit
 ): WebView = WebView(context).apply {
@@ -798,6 +832,7 @@ private fun createSafeWebView(
             return true
         }
     }
+    setDownloadListener { url, agent, disposition, mime, length -> onDownload(this, url, agent, disposition, mime, length) }
     webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             onProgress(newProgress, view.title)

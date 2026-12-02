@@ -22,12 +22,15 @@ import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.WebNovelSitePaceStore
 import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.core.storage.publishBatchSize
+import com.epubpro.core.webnovel.ArticleExtractor
 import com.epubpro.core.webnovel.CrawlResult
 import com.epubpro.core.webnovel.CrawlStopReason
 import com.epubpro.core.webnovel.PublicAddressPolicy
 import com.epubpro.core.webnovel.WebArticle
 import com.epubpro.core.webnovel.WebFetchException
 import com.epubpro.core.webnovel.WebNovelCrawler
+import com.epubpro.core.webnovel.isClientRenderedPage
+import com.epubpro.core.webnovel.isReadableWebChapter
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.repository.BookRepository
 import dagger.assisted.Assisted
@@ -58,7 +61,8 @@ class WebNovelDownloadWorker @AssistedInject constructor(
     private val bookRepository: BookRepository,
     private val sourceStore: WebNovelSourceStore,
     private val library: WebNovelLibrary,
-    private val paceStore: WebNovelSitePaceStore
+    private val paceStore: WebNovelSitePaceStore,
+    private val pageLoader: WebViewPageLoader
 ) : CoroutineWorker(appContext, workerParams) {
 
     /** User-Agent dùng cho mọi request của tác vụ này; khớp WebView để cookie Cloudflare còn hiệu lực. */
@@ -346,13 +350,28 @@ class WebNovelDownloadWorker @AssistedInject constructor(
     private fun createCrawler(url: String) = WebNovelCrawler(fetch = ::fetchHtml, politeDelayMs = paceStore.delayMs(url))
 
     /**
-     * Tải HTML với User-Agent của tác vụ.
+     * Tải HTML với User-Agent của tác vụ. Trang chỉ trả khung (chương do JavaScript vẽ) được nạp lại bằng WebView
+     * ẩn như trình duyệt, vẫn theo nhịp tải của site.
      *
      * @param url URL cần tải.
      * @return HTML.
      * @throws WebFetchException Khi không tải được trang.
      */
-    private suspend fun fetchHtml(url: String): String = fetchWebNovelPage(url, userAgent)
+    private suspend fun fetchHtml(url: String): String {
+        val html = fetchWebNovelPage(url, userAgent)
+        if (!isClientRenderedPage(html) || hasChapterContent(html, url)) return html
+        return pageLoader.load(url) { rendered -> hasChapterContent(rendered, url) }
+    }
+
+    /**
+     * Kiểm tra trang đã có nội dung chương, kể cả phần xem trước kèm lời nhắc đăng nhập (crawler sẽ từ chối lưu).
+     *
+     * @param html HTML trang.
+     * @param url URL trang.
+     * @return true nếu không cần chờ thêm.
+     */
+    private fun hasChapterContent(html: String, url: String): Boolean =
+        ArticleExtractor.extract(html, url)?.let { it.truncated || isReadableWebChapter(it) } == true
 
     /**
      * Cập nhật tiến độ WorkManager và notification foreground.

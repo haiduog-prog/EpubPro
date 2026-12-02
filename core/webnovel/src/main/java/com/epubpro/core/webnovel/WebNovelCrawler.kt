@@ -53,6 +53,9 @@ enum class CrawlStopReason(val isInterruption: Boolean) {
     /** Trang không bóc tách được nội dung đọc được. */
     EXTRACTION_FAILED(true),
 
+    /** Trang chỉ cho đọc phần đầu chương và đòi đăng nhập hoặc mua để đọc tiếp. */
+    LOGIN_REQUIRED(true),
+
     /** Trang tải lỗi sau khi đã thử lại. */
     FETCH_FAILED(true)
 }
@@ -130,7 +133,7 @@ class WebNovelCrawler(
                 (previous != null && ChapterLinkDetector.compareSequentialUrls(previous, url) != 1 &&
                     WebNovelBlockDetector.isStrayPage(html, firstPart)))
             if (firstPart == null || rejected) {
-                reason = CrawlStopReason.EXTRACTION_FAILED
+                reason = if (firstPart?.truncated == true) CrawlStopReason.LOGIN_REQUIRED else CrawlStopReason.EXTRACTION_FAILED
                 failedUrl = url
                 break
             }
@@ -142,7 +145,7 @@ class WebNovelCrawler(
             }
             // Trang chặn bot hoặc chữ bị mã hóa bằng font riêng không được lưu thành chương.
             if (!isReadableWebChapter(article)) {
-                reason = CrawlStopReason.EXTRACTION_FAILED
+                reason = if (article.truncated) CrawlStopReason.LOGIN_REQUIRED else CrawlStopReason.EXTRACTION_FAILED
                 failedUrl = url
                 break
             }

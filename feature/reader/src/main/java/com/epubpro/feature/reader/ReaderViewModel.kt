@@ -1593,7 +1593,11 @@ class ReaderViewModel @Inject constructor(
                 auto -> Unit
                 result is WebNovelDownloadState.Running ->
                     _uiState.update { it.copy(webNovelMessageRes = R.string.reader_web_cooling) }
-                else -> _uiState.update { it.copy(webNovelMessageRes = R.string.web_novel_download_failed, webNovelFailedUrl = (result as? WebNovelDownloadState.FailedAt)?.url) }
+                else -> {
+                    val failed = result as? WebNovelDownloadState.FailedAt
+                    val messageRes = if (failed?.loginRequired == true) R.string.web_novel_login_required else R.string.web_novel_download_failed
+                    _uiState.update { it.copy(webNovelMessageRes = messageRes, webNovelFailedUrl = failed?.url) }
+                }
             }
         }
     }

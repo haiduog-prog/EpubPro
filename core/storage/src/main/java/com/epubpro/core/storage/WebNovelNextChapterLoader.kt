@@ -163,7 +163,9 @@ class WebNovelNextChapterLoader @Inject constructor(
             library.publish(bookId)
             return Attempt.Added
         }
-        return if (result.stoppedReason == CrawlStopReason.FETCH_FAILED || result.stoppedReason == CrawlStopReason.EXTRACTION_FAILED) {
+        return if (result.stoppedReason == CrawlStopReason.FETCH_FAILED || result.stoppedReason == CrawlStopReason.EXTRACTION_FAILED ||
+            result.stoppedReason == CrawlStopReason.LOGIN_REQUIRED
+        ) {
             Attempt.Blocked(result.failedUrl ?: nextUrl)
         } else {
             Attempt.NoMore
@@ -175,11 +177,11 @@ class WebNovelNextChapterLoader @Inject constructor(
      *
      * @param html HTML đang hiển thị.
      * @param url URL trang.
-     * @return true nếu đủ nội dung.
+     * @return true nếu đủ nội dung, hoặc trang đã hiện lời nhắc đăng nhập (chờ thêm cũng không có chương đầy đủ).
      */
     private fun isChapterReady(html: String, url: String): Boolean =
         ArticleExtractor.extract(html, url)?.let { article ->
-            isReadableWebChapter(article) && !WebNovelBlockDetector.isBlocked(html, article) &&
+            article.truncated || isReadableWebChapter(article) && !WebNovelBlockDetector.isBlocked(html, article) &&
                 !WebNovelBlockDetector.isStrayPage(html, article)
         } == true
 

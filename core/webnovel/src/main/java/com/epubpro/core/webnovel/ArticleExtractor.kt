@@ -72,6 +72,8 @@ object ArticleExtractor {
         val siteName = document.selectFirst("meta[property=og:site_name]")?.attr("content")?.trim().orEmpty()
         val author = document.selectFirst("meta[property=article:author], meta[property=og:novel:author]")
             ?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
+        // Lời nhắc đăng nhập thường nằm trong khối bị coi là rác nên phải dò trước khi dọn.
+        val truncated = WebNovelBlockDetector.hasTeaserWall(document)
 
         cleanDocument(document)
         val body = document.body() ?: return null
@@ -93,7 +95,8 @@ object ArticleExtractor {
             novelTitle = novelTitle ?: guessNovelTitle(pageTitle, chapterTitle, siteName),
             paragraphs = paragraphs,
             links = links,
-            author = author
+            author = author,
+            truncated = truncated
         )
     }
 

@@ -7,6 +7,7 @@ import androidx.work.WorkManager
 import com.epubpro.app.shortcut.BookShortcutManager
 import com.epubpro.core.security.AppLockManager
 import com.epubpro.core.storage.WebNovelLibrary
+import com.epubpro.core.storage.WebNovelSiteAliasStore
 import com.epubpro.core.storage.worker.WebNovelCoverBackfillScheduler
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -37,10 +38,15 @@ class EpubApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var appLockManager: AppLockManager
 
+    @Inject
+    lateinit var webNovelSiteAliasStore: WebNovelSiteAliasStore
+
     private val applicationScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     override fun onCreate() {
         super.onCreate()
+        // Nạp tên miền mới của các site truyện trước khi worker hoặc màn hình nào tải trang.
+        webNovelSiteAliasStore.install()
         appLockManager.install()
         cleanupLegacyDriveSyncArtifacts()
         bookShortcutManager.startSync(applicationScope)

@@ -9,6 +9,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.epubpro.core.webnovel.WebFetchException
+import com.epubpro.core.webnovel.WebNovelUrls
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,7 +48,7 @@ class WebViewPageLoader @Inject constructor(
             throw WebFetchException(null, "WebView unavailable: ${error.javaClass.simpleName}")
         }
         try {
-            webView.loadUrl(url)
+            webView.loadUrl(WebNovelUrls.withCurrentHost(url))
             var html = ""
             var readyPolls = 0
             repeat(MAX_POLLS) {

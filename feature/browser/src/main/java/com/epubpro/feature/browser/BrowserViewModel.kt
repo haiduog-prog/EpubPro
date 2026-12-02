@@ -6,16 +6,21 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.storage.EbookSiteStore
 import com.epubpro.core.storage.SavedWebChapter
 import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.WebNovelPreferencesStore
 import com.epubpro.core.storage.WebNovelSearchRepository
 import com.epubpro.core.storage.VisibleWebChapterSaver
 import com.epubpro.core.storage.VisibleChapterResult
+import com.epubpro.core.storage.worker.EbookDownloadScheduler
+import com.epubpro.core.storage.worker.EbookDownloadState
 import com.epubpro.core.storage.worker.WebNovelDownloadScheduler
 import com.epubpro.core.storage.worker.WebNovelDownloadState
 import java.util.UUID
 import com.epubpro.core.webnovel.ArticleExtractor
+import com.epubpro.core.webnovel.EbookFileName
+import com.epubpro.core.webnovel.EbookLinkDetector
 import com.epubpro.core.webnovel.WebArticle
 import com.epubpro.core.webnovel.WebNovelPage
 import com.epubpro.core.webnovel.WebNovelPageDetector
@@ -59,6 +64,9 @@ import kotlinx.coroutines.withContext
  * @property webViewGeneration Tăng khi phải tạo lại WebView (tiến trình hiển thị trang bị dừng).
  * @property softNavigationId Tăng khi trang đổi URL bằng JavaScript mà không nạp lại.
  * @property suggestion Gợi ý đọc trang đang mở bằng Reader, null nếu không phải trang truyện.
+ * @property ebookSuggestion Gợi ý tải ebook của trang đang mở, null nếu trang không có link ebook.
+ * @property downloadRequest Lượt tải chờ xác nhận.
+ * @property ebookDownload Ebook đang tải hoặc vừa tải xong.
  * @property returnToReader Đang mở trang giúp người đọc lấy chương kế; lưu xong sẽ quay lại Reader.
  * @property preparationFailure Kết quả tải bị gián đoạn và trang cần kiểm tra.
  */
@@ -83,7 +91,10 @@ data class BrowserUiState(
     val webViewGeneration: Int = 0,
     val softNavigationId: Int = 0,
     val suggestion: BrowserReadSuggestion? = null,
-    val returnToReader: Boolean = false
+    val returnToReader: Boolean = false,
+    val ebookSuggestion: BrowserEbookSuggestion? = null,
+    val downloadRequest: BrowserDownloadRequest? = null,
+    val ebookDownload: BrowserEbookDownload? = null
 )
 
 /**
@@ -113,8 +124,9 @@ private data class PendingChapterRequest(val userAgent: String?, val title: Stri
  * @property url Trang nguồn cần kiểm tra.
  * @property bookId ID sách đã lưu hoặc null nếu không có chương nào.
  * @property chapters Số chương đã lưu.
+ * @property loginRequired true nếu trang chỉ cho khách đọc phần đầu chương.
  */
-data class BrowserPreparationFailure(val url: String, val bookId: String?, val chapters: Int)
+data class BrowserPreparationFailure(val url: String, val bookId: String?, val chapters: Int, val loginRequired: Boolean = false)
 
 /**
  * ViewModel trình duyệt tích hợp: điều khiển địa chỉ, chế độ đọc và lưu truyện thành EPUB.
@@ -126,7 +138,9 @@ class BrowserViewModel @Inject constructor(
     private val library: WebNovelLibrary,
     private val preferencesStore: WebNovelPreferencesStore,
     private val searchRepository: WebNovelSearchRepository,
-    private val visibleSaver: VisibleWebChapterSaver
+    private val visibleSaver: VisibleWebChapterSaver,
+    private val ebookScheduler: EbookDownloadScheduler,
+    private val ebookSiteStore: EbookSiteStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BrowserUiState())
@@ -161,6 +175,8 @@ class BrowserViewModel @Inject constructor(
 
     private var extractJob: Job? = null
     private var detectJob: Job? = null
+    private var ebookJob: Job? = null
+    private var ebookWorkId: UUID? = null
 
     /** Trang người dùng đã ẩn gợi ý, để lần kiểm tra sau không hiện lại. */
     private var dismissedSuggestionUrl: String? = null
@@ -257,6 +273,7 @@ class BrowserViewModel @Inject constructor(
                 visibleChapterChoices = null,
                 chapterChoices = null,
                 suggestion = null,
+                ebookSuggestion = null,
                 softNavigationId = it.softNavigationId + 1
             )
         }
@@ -326,7 +343,8 @@ class BrowserViewModel @Inject constructor(
                 isExtracting = it.readerMode,
                 visibleChapterChoices = null,
                 chapterChoices = null,
-                suggestion = null
+                suggestion = null,
+                ebookSuggestion = null
             )
         }
     }
@@ -350,6 +368,18 @@ class BrowserViewModel @Inject constructor(
         if (html.isBlank() || dismissedSuggestionUrl?.let { isSamePage(it, url) } == true) return
         detectJob?.cancel()
         detectJob = viewModelScope.launch {
+            val ebook = try {
+                withContext(Dispatchers.Default) { EbookLinkDetector.detect(html, url) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            if (ebook != null && isSamePage(_uiState.value.currentUrl, url)) {
+                _uiState.update {
+                    it.copy(ebookSuggestion = BrowserEbookSuggestion(ebook, url, canAddSite = !ebookSiteStore.contains(url)))
+                }
+            }
             val suggestion = try {
                 withContext(Dispatchers.Default) {
                     WebNovelPageDetector.detect(html, url)?.let { page ->
@@ -383,6 +413,10 @@ class BrowserViewModel @Inject constructor(
         _uiState.update { it.copy(savingVisibleChapter = true) }
         return try {
             val article = withContext(Dispatchers.Default) { ArticleExtractor.extract(html, url) } ?: return false
+            if (article.truncated) {
+                sendMessage(R.string.browser_chapter_truncated)
+                return false
+            }
             val result = visibleSaver.save(article, userAgent, bookId)
             if (result !is VisibleChapterResult.Saved) return false
             val nextUrl = article.links.next
@@ -400,8 +434,87 @@ class BrowserViewModel @Inject constructor(
 
     /** Ẩn gợi ý đọc cho trang đang mở. */
     fun dismissSuggestion() {
-        dismissedSuggestionUrl = _uiState.value.suggestion?.url
-        _uiState.update { it.copy(suggestion = null) }
+        dismissedSuggestionUrl = _uiState.value.suggestion?.url ?: _uiState.value.ebookSuggestion?.url
+        _uiState.update { it.copy(suggestion = null, ebookSuggestion = null) }
+    }
+
+    /** Thêm trang đang mở vào kho ebook. */
+    fun addEbookSite() {
+        val suggestion = _uiState.value.ebookSuggestion ?: return
+        if (!ebookSiteStore.add(suggestion.url)) return
+        _uiState.update { it.copy(ebookSuggestion = suggestion.copy(canAddSite = false)) }
+        sendMessage(R.string.ebook_site_added)
+    }
+
+    /**
+     * Nhận lượt tải do trang web khởi tạo. Chỉ ebook ứng dụng đọc được mới được hỏi thêm vào thư viện; không tự tải.
+     *
+     * @param url URL tải.
+     * @param userAgent User-Agent của WebView.
+     * @param contentDisposition Header `Content-Disposition`.
+     * @param mimeType Kiểu nội dung.
+     * @param contentLength Dung lượng, số âm hoặc 0 nếu không rõ.
+     * @param pageUrl Trang đang hiển thị, dùng làm `Referer`.
+     */
+    fun onDownloadRequested(
+        url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, contentLength: Long, pageUrl: String?
+    ) {
+        // Lượt tải không thay trang đang hiển thị; đồng bộ lại địa chỉ đã bị onPageStarted đổi.
+        pageUrl?.let(::onUrlChanged)
+        val fileName = if (isAllowedBrowserUrl(url)) EbookFileName.resolve(url, contentDisposition, mimeType) else null
+        if (fileName == null) {
+            sendMessage(R.string.ebook_unsupported_file)
+            return
+        }
+        _uiState.update {
+            it.copy(
+                downloadRequest = BrowserDownloadRequest(
+                    url, fileName, contentLength.coerceAtLeast(0L), WebNovelUrls.siteOf(url).orEmpty(), userAgent, pageUrl
+                )
+            )
+        }
+    }
+
+    /** Từ chối lượt tải đang chờ. */
+    fun dismissDownload() = _uiState.update { it.copy(downloadRequest = null) }
+
+    /** Tải ebook đã xác nhận và theo dõi tới khi vào thư viện. */
+    fun confirmDownload() {
+        val request = _uiState.value.downloadRequest ?: return
+        _uiState.update {
+            it.copy(
+                downloadRequest = null,
+                ebookDownload = BrowserEbookDownload(request.fileName, EbookDownloadState.Downloading(0L, request.sizeBytes))
+            )
+        }
+        ebookJob?.cancel()
+        ebookJob = viewModelScope.launch {
+            try {
+                val workId = withContext(Dispatchers.IO) {
+                    ebookScheduler.enqueue(request.url, request.fileName, request.userAgent, request.referer)
+                }
+                ebookWorkId = workId
+                ebookScheduler.observe(workId).collect { state ->
+                    _uiState.update { it.copy(ebookDownload = it.ebookDownload?.copy(state = state)) }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update { it.copy(ebookDownload = null) }
+                sendMessage(R.string.ebook_download_error_network)
+            }
+        }
+    }
+
+    /** Hủy lượt tải ebook đang chạy. */
+    fun cancelEbookDownload() {
+        ebookWorkId?.let(ebookScheduler::cancel)
+    }
+
+    /** Ẩn thanh tải ebook; lượt tải tiếp tục ở nền. */
+    fun hideEbookDownload() {
+        ebookJob?.cancel()
+        _uiState.update { it.copy(ebookDownload = null) }
     }
 
     /** Thêm trang đang mở vào danh sách tìm kiếm truyện. */
@@ -488,6 +601,7 @@ class BrowserViewModel @Inject constructor(
                 val article = withContext(Dispatchers.Default) { ArticleExtractor.extract(html, url) }
                 if (!isSamePage(_uiState.value.currentUrl, url)) return@launch
                 if (article == null) { sendMessage(R.string.browser_visible_not_ready); return@launch }
+                if (article.truncated) { sendMessage(R.string.browser_chapter_truncated); return@launch }
                 pendingArticle = article
                 pendingUserAgent = userAgent
                 handleVisibleResult(visibleSaver.save(article, userAgent))
@@ -653,13 +767,13 @@ class BrowserViewModel @Inject constructor(
                         finishPreparation()
                         val failedUrl = state.failedUrl
                         if (state.interrupted && failedUrl != null) {
-                            _uiState.update { it.copy(preparationFailure = BrowserPreparationFailure(failedUrl, state.bookId, state.newChapters)) }
+                            _uiState.update { it.copy(preparationFailure = BrowserPreparationFailure(failedUrl, state.bookId, state.newChapters, state.loginRequired)) }
                         } else _openBookEvents.send(SavedWebChapter(state.bookId, null))
                         cancel()
                     }
                     is WebNovelDownloadState.FailedAt -> {
                         finishPreparation()
-                        _uiState.update { it.copy(preparationFailure = BrowserPreparationFailure(state.url, null, 0)) }
+                        _uiState.update { it.copy(preparationFailure = BrowserPreparationFailure(state.url, null, 0, state.loginRequired)) }
                         cancel()
                     }
                     WebNovelDownloadState.Failed -> {
