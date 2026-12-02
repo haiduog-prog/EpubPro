@@ -1,7 +1,7 @@
 # EPUB Reader & Layout Engine
 
 > Tổng hợp kiến thức về hệ thống đọc EPUB, WebView rendering, TTS, tối ưu bộ nhớ RAM, Room FTS5 và cài đặt mặc định đọc / chuyển trang trong dự án.
-> Cập nhật lần cuối: 2026-11-25
+> Cập nhật lần cuối: 2026-12-02
 
 ---
 
@@ -105,6 +105,13 @@
 - **Files lien quan**: core/reader-renderer/src/main/java/com/epubpro/core/reader/style/CssInjector.kt, feature/reader/src/main/java/com/epubpro/feature/reader/webview/EpubProWebView.kt
 
 ## Bugs & Solutions
+
+### Tìm kiếm trong sách bỏ sót các chương cuối của truyện rất dài
+- **Ngày**: 2026-12-02
+- **Vấn đề**: Truyện 6.979 chương (~60 triệu ký tự) chỉ tìm được trong 5.789 chương (~83%), không có lỗi nào hiện ra.
+- **Root cause**: `indexBookContentResumable` ném `TotalExtractedBudgetExceededException` khi tổng ký tự vượt `EpubReadLimits.MAX_TOTAL_EXTRACTED_BYTES` (50 MB); `indexBookContent` nuốt lỗi.
+- **Fix**: Nâng ngưỡng lên 512 MB. Việc đánh chỉ mục đọc từng chương và ghi theo đợt 5 chương nên RAM không tăng theo ngưỡng; giới hạn từng entry (10 MB) và tỷ lệ nén (100:1) vẫn chặn file nén độc hại. Sách nhập trước đó không tự đánh chỉ mục lại: nhập lại file và chọn "Cập nhật".
+- **Files liên quan**: `core/epub/.../EpubReadLimits.kt`, `EpubEngine.kt`, `EpubEngineLongBookIndexTest.kt`
 
 ### Auto-resume ghi đè Intent điều hướng đến muộn
 - **Ngày**: 2026-08-28

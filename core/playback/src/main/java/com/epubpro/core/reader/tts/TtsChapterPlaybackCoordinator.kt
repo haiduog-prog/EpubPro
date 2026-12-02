@@ -6,6 +6,9 @@ import com.epubpro.core.convert.HtmlConverter
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EpubStorageManager
+import com.epubpro.core.storage.NextWebChapter
+import com.epubpro.core.storage.WebNovelNextChapterLoader
+import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.domain.model.AiChapterStatus
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.ReadingProgress
@@ -15,6 +18,7 @@ import com.epubpro.domain.repository.BookRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
@@ -27,12 +31,29 @@ data class TtsChapterContent(
     val usesAiContent: Boolean
 )
 
+/** Thời gian TTS chờ chương kế tiếp trước khi báo lỗi. */
+private const val WEB_CHAPTER_TIMEOUT_MS = 90_000L
+
+/** Kết quả nối thêm chương truyện web khi TTS đọc hết các chương đã có. */
+enum class TtsWebNovelExtension {
+    /** Đã có thêm chương để đọc tiếp. */
+    EXTENDED,
+
+    /** Sách không phải truyện web hoặc truyện chưa có chương mới. */
+    FINISHED,
+
+    /** Còn chương nhưng chưa lấy được (trang chặn, mất mạng). */
+    BLOCKED
+}
+
 class TtsChapterPlaybackCoordinator @Inject constructor(
     private val bookRepository: BookRepository,
     private val aiChapterRepository: AiChapterRepository,
     private val storageManager: EpubStorageManager,
     private val epubEngine: EpubEngine,
-    private val convertStore: ConvertDictionaryStore
+    private val convertStore: ConvertDictionaryStore,
+    private val webNovelSources: WebNovelSourceStore,
+    private val nextChapterLoader: WebNovelNextChapterLoader
 ) {
     private data class Session(
         val book: Book,
@@ -128,6 +149,30 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
     fun clear() {
         preparationGeneration.incrementAndGet()
         session = null
+    }
+
+    /**
+     * Lấy chương kế tiếp của truyện web khi TTS đã đọc hết các chương đang có.
+     *
+     * @return [TtsWebNovelExtension.EXTENDED] nếu phiên đã có thêm chương.
+     */
+    suspend fun extendWebNovel(): TtsWebNovelExtension = withContext(Dispatchers.IO) {
+        val current = session ?: return@withContext TtsWebNovelExtension.FINISHED
+        val bookId = current.book.id
+        if (webNovelSources.get(bookId) == null) return@withContext TtsWebNovelExtension.FINISHED
+        val generation = preparationGeneration.get()
+        when (withTimeoutOrNull(WEB_CHAPTER_TIMEOUT_MS) { nextChapterLoader.load(bookId, current.headers.size) }) {
+            NextWebChapter.Added -> {
+                val book = bookRepository.getBookById(bookId) ?: return@withContext TtsWebNovelExtension.BLOCKED
+                val file = storageManager.getBookFile(book.filePath)
+                if (!file.isFile) return@withContext TtsWebNovelExtension.BLOCKED
+                val extended = Session(book, file, epubEngine.extractChapterHeaders(file), current.preferAiContent)
+                if (preparationGeneration.get() == generation) session = extended
+                if (extended.headers.size > current.headers.size) TtsWebNovelExtension.EXTENDED else TtsWebNovelExtension.BLOCKED
+            }
+            NextWebChapter.NoMore -> TtsWebNovelExtension.FINISHED
+            else -> TtsWebNovelExtension.BLOCKED
+        }
     }
 
     /**

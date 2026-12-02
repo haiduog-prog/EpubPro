@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DividerDefaults
@@ -137,7 +138,7 @@ import org.json.JSONObject
 fun ReaderScreen(
     onNavigateBack: () -> Unit,
     onOpenBookBible: (bookId: String, chapterNumber: Int) -> Unit = { _, _ -> },
-    onOpenWebChapter: (String) -> Unit = {},
+    onOpenWebChapter: (url: String, bookId: String) -> Unit = { _, _ -> },
     viewModel: ReaderViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -320,7 +321,8 @@ fun ReaderScreen(
                     preSanitizedPreviousChapterHtml = uiState.sanitizedPreviousChapterHtml,
                     preSanitizedNextChapterHtml = uiState.sanitizedNextChapterHtml,
                     hasPreviousChapter = uiState.currentChapterIndex > 0,
-                    hasNextChapter = uiState.currentChapterIndex < uiState.chapters.lastIndex,
+                    hasNextChapter = uiState.currentChapterIndex < uiState.chapters.lastIndex || uiState.isWebNovel,
+                    canOpenNextChapter = { viewModel.canGoToAdjacentChapter(forward = true) },
                     initialPage = uiState.initialPageRequest,
                     initialVisibleParagraphIndex = uiState.firstVisibleParagraphIndex,
                     chapterReloadToken = uiState.chapterReloadToken,
@@ -605,13 +607,14 @@ fun ReaderScreen(
                     }
                     IconButton(
                         onClick = {
-                            if (viewModel.canGoToAdjacentChapter(forward = true) &&
+                            // Chương chưa có thì không tạo màn che chuyển chương, chỉ yêu cầu lấy từ trang nguồn.
+                            if (!viewModel.canGoToAdjacentChapter(forward = true) ||
                                 !chapterNavigator.goToNextChapter()
                             ) {
                                 viewModel.nextChapter()
                             }
                         },
-                        enabled = uiState.currentChapterIndex < uiState.chapters.size - 1
+                        enabled = uiState.currentChapterIndex < uiState.chapters.size - 1 || uiState.isWebNovel
                     ) {
                         Icon(
                             Icons.Default.NavigateNext,
@@ -763,7 +766,7 @@ fun ReaderScreen(
                 dismissButton = {
                     Row {
                         uiState.webNovelFailedUrl?.let { url ->
-                            TextButton(onClick = { viewModel.consumeWebNovelMessage(); onOpenWebChapter(url) }) {
+                            TextButton(onClick = { viewModel.consumeWebNovelMessage(); onOpenWebChapter(url, viewModel.bookId) }) {
                                 Text(stringResource(R.string.reader_web_open_source))
                             }
                         }
@@ -772,6 +775,38 @@ fun ReaderScreen(
                 }
             )
         }
+        if (uiState.isLoadingNextWebChapter) {
+            AlertDialog(
+                onDismissRequest = viewModel::cancelNextWebChapter,
+                title = { Text(stringResource(R.string.reader_web_next_loading)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.reader_web_next_loading_desc))
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::cancelNextWebChapter) { Text(stringResource(R.string.action_cancel)) }
+                }
+            )
+        }
+        uiState.webVerifyUrl?.let { url ->
+            AlertDialog(
+                onDismissRequest = viewModel::cancelNextWebChapter,
+                title = { Text(stringResource(R.string.reader_web_verify_title)) },
+                text = { Text(stringResource(R.string.reader_web_verify_message)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.onVerifyPageOpened()
+                        onOpenWebChapter(url, viewModel.bookId)
+                    }) { Text(stringResource(R.string.reader_web_verify_open)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::cancelNextWebChapter) { Text(stringResource(R.string.action_cancel)) }
+                }
+            )
+        }
+        LaunchedEffect(viewModel) { viewModel.onReaderShown() }
         LaunchedEffect(uiState.webNovelMessageRes) {
             uiState.webNovelMessageRes?.let { messageRes ->
                 if (webNovelError) return@let

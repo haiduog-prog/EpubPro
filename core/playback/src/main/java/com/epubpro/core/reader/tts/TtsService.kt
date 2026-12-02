@@ -1510,6 +1510,14 @@ class TtsService : Service() {
             }
 
             if (nextChapter == null) {
+                // Truyện web có thể còn chương trên trang nguồn: chờ lấy rồi đọc tiếp thay vì kết thúc.
+                val extension = chapterPlaybackCoordinator.extendWebNovel()
+                if (navigationGeneration != playbackGeneration) return
+                if (extension == TtsWebNovelExtension.EXTENDED) continue
+                if (extension == TtsWebNovelExtension.BLOCKED) {
+                    showPlaybackError(getString(R.string.tts_error_web_next_blocked))
+                    return
+                }
                 chapterPlaybackCoordinator.saveBookCompletedProgress()
                 if (navigationGeneration != playbackGeneration) return
                 finishPlayback()

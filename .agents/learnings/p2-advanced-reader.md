@@ -1,7 +1,7 @@
 # P2 Advanced Reader (CBZ/Manga, Trình duyệt web novel, Convert Hán-Việt, OCR dịch truyện tranh)
 
-> Tổng hợp kiến thức về nhóm tính năng P2: đọc truyện tranh CBZ, trình duyệt bóc tách truyện web và lưu EPUB, Convert Hán-Việt offline cho EPUB tiếng Trung, OCR + dịch bóng thoại truyện tranh.
-> Cập nhật lần cuối: 2026-11-03
+> Tổng hợp kiến thức về nhóm tính năng P2: đọc truyện tranh CBZ, trình duyệt bóc tách truyện web và lưu EPUB, tải ebook trọn bộ, Convert Hán-Việt offline cho EPUB tiếng Trung, OCR + dịch bóng thoại truyện tranh.
+> Cập nhật lần cuối: 2026-12-02
 
 ---
 
@@ -31,6 +31,41 @@
 - **Ngày**: 2026-11-03
 - **Chi tiết**: `WebNovelDownloadWorker` dùng `WebNovelCrawler` + `EpubWriter` tạo EPUB chuẩn. Dùng `OkHttpClient` riêng (không gắn auth interceptor của server EpubPro), lọc địa chỉ qua `PublicAddressPolicy` ở cả `Dns` và network interceptor (kiểm tra socket IP thực tế sau redirect) để chặn SSRF vào localhost/LAN/CGNAT/ULA. `WebNovelSourceStore` lưu `startUrl`, `lastChapterUrl`, `userAgent` (khớp WebView để giữ cookie Cloudflare) phục vụ tải thêm chương mới và cập nhật qua `LocalBookReplacement(..., keepAiCache = true)`. EPUB cũ sau khi nối **không xóa ngay** (Reader/TTS có thể đang đọc theo đường dẫn): `retireFile` ghi vào danh sách chờ, `purgeRetiredFiles` dọn ở lần nối sau hoặc khi xóa sách, bỏ qua đường dẫn hiện tại và giữ lại file xóa thất bại.
 - **Files liên quan**: `core/storage/.../worker/WebNovelDownloadWorker.kt`, `core/webnovel/.../PublicAddressPolicy.kt`, `core/storage/.../WebNovelSourceStore.kt`, `core/storage/.../worker/LocalBookReplacement.kt`
+
+### Truyện web: lưu từng chương vào Room, gộp EPUB theo đợt
+- **Ngày**: 2026-12-01
+- **Chi tiết**: `WebNovelLibrary.stage` ghi mỗi chương vào bảng `web_novel_chapters` (DB v9, khóa ngoại cascade theo `books`) ngay khi tải xong; `publish` gộp vào EPUB theo đợt (`publishBatchSize`) vì ghi lại cả EPUB sau mỗi chương tốn O(n²). Sách được tạo ngay từ chương đầu. `WebNovelJob` (theo work ID) cho phép WorkManager chạy lại mà tiếp tục đúng sách; `publishLeftovers` lúc mở app gộp phần còn sót. `WebNovelMutationLock` chỉ giữ khi ghi, còn `downloadLock(bookId)` bảo đảm mỗi sách một tác vụ tải. Không xóa EPUB trong `catch` khi DB đã trỏ tới nó (`discardUnusedFileOnFailure`).
+- **Files liên quan**: `core/storage/.../WebNovelLibrary.kt`, `WebNovelDownloadWorker.kt`, `core/database/.../WebNovelChapterDao.kt`
+
+### Tìm truyện trên trang web bằng form tìm kiếm có sẵn
+- **Ngày**: 2026-12-01
+- **Chi tiết**: `WebSearchForm` dò form GET trên trang chủ thành mẫu URL `{q}`; `WebNovelSearchParser` ưu tiên `schema.org/Book`, nếu không có thì chỉ nhận link khớp đủ từ khóa (không dấu). `truyendich.space` là Next.js nên dùng API `/api/novels/search`. Mở truyện: sách đã lưu có `startUrl` nằm trong thư mục trang giới thiệu → mở lại; chưa có → tìm chương 1, tải, mở Reader khi đã gộp ≥ 4 chương (`readableBookId`); không được thì mở trình duyệt. Trang kết quả dựng bằng JavaScript: kết quả trực tiếp rỗng và `isClientRenderedPage` → nạp lại bằng `WebViewPageLoader`. Regex tiếng Việt cần `(?iu)`, vì `(?i)` trên JVM không gộp hoa/thường của `Đ`, `Ư`.
+- **Files liên quan**: `core/webnovel/.../WebNovelSearch.kt`, `core/storage/.../WebNovelSearchRepository.kt`, `feature/library/.../online/WebNovelSearchContent.kt`
+
+### Tìm rộng bằng Google: mở thật trong trình duyệt, không gọi ngầm
+- **Ngày**: 2026-12-01
+- **Chi tiết**: Google chỉ trả trang đòi JavaScript cho request ngầm (Brave 429, DuckDuckGo 202), nên tab Trang web mở Google trong `BrowserScreen`. Sau mỗi lần nạp trang, `WebNovelPageDetector` nhận diện trang giới thiệu/chương (loại trang tìm kiếm, mạng xã hội, truyện tranh) và hiện `ReadSuggestionBar`; kiểm tra tối đa 3 lần cách 1,5 giây vì site hay vẽ danh sách chương muộn. Form tìm kiếm dò từ chính HTML đang mở nên thêm trang vào danh sách tìm không cần tải lại.
+- **Files liên quan**: `core/webnovel/.../WebNovelPageDetector.kt`, `feature/browser/.../BrowserScreen.kt`
+
+### Next ở chương cuối truyện web và trang chặn gọi ngầm
+- **Ngày**: 2026-12-02
+- **Chi tiết**: `WebNovelNextChapterLoader` lấy đúng một chương theo thứ tự: gộp chương chờ trong database → chờ tác vụ đang giữ `downloadLock` → gọi trực tiếp → `WebViewPageLoader` (WebView ẩn, chạy JavaScript, cookie của trình duyệt) → `NeedsBrowser` để người dùng tự xác minh hoặc đăng nhập. Trình duyệt mở kèm `returnBookId` tự lưu chương hiện ra rồi quay lại Reader; `advanceWhenAvailable` tự sang chương. App không giải captcha. Gặp 429/503: worker nhả khóa, trả `Result.retry()` (backoff LINEAR ngắn), lần sau tự `delay` 3 phút gấp đôi dần, tối đa 3 lần; `WebNovelSitePaceStore` nhớ nhịp theo site. `WebNovelBlockDetector` loại trang chặn/VIP ngắn (≤ 2.500 ký tự), trang lạ (< 1.500 ký tự); trang dài đòi đăng nhập bị loại nhờ `WebArticle.truncated`. TTS gọi `extendWebNovel()` trước khi kết thúc.
+- **Files liên quan**: `core/storage/.../WebNovelNextChapterLoader.kt`, `worker/WebViewPageLoader.kt`, `core/webnovel/.../WebNovelBlockDetector.kt`, `feature/reader/.../ReaderViewModel.kt`
+
+### Tải ebook trọn bộ từ trình duyệt
+- **Ngày**: 2026-12-01
+- **Chi tiết**: `dtv-ebook.com.vn` chặn gọi ngầm bằng Cloudflare và để file trên Google Drive, nên tìm bằng Google (`EbookSiteStore.googleQuery` với `site:`) trong trình duyệt. `EbookLinkDetector` chỉ nhận link thẳng tới file hoặc kho file có ghi định dạng (nhãn thẻ "epub" cùng site bị bỏ). `DownloadListener` → `EbookFileName.resolve` → hộp thoại xác nhận → `EbookDownloadWorker` (client chỉ địa chỉ công khai, cookie theo URL, giới hạn dung lượng, từ chối `text/html`) → `LocalBookImportScheduler`. Không tự bấm bước xác nhận của Google Drive. File trùng sách đã có → `NeedsChoice`, Thư viện hỏi Cập nhật/Thêm bản mới. Hạn chế: mất mạng thì tải lại từ đầu, tối đa 100 MB, không nhận PDF/MP3.
+- **Files liên quan**: `core/webnovel/.../EbookLinkDetector.kt`, `core/storage/.../worker/EbookDownloadWorker.kt`, `feature/browser/.../BrowserEbookUi.kt`
+
+### Cookie WebView trong OkHttp phải qua CookieJar
+- **Ngày**: 2026-12-01
+- **Chi tiết**: Header `Cookie` gắn tay bị OkHttp gửi tiếp khi redirect sang host khác (chỉ `Authorization` bị bỏ). `WebViewCookieJar` hỏi `CookieManager` theo từng URL.
+- **Files liên quan**: `core/storage/.../worker/WebViewCookieJar.kt`
+
+### Trình duyệt: giữ trạng thái WebView và điều hướng bằng JavaScript
+- **Ngày**: 2026-12-01
+- **Chi tiết**: Rời màn hình là WebView bị hủy, nên lưu `saveState` vào ViewModel và URL vào `SavedStateHandle`; yêu cầu nạp chỉ dùng một lần (`takeLoadRequest`). `pushState` không gọi `onPageStarted`, phải bắt ở `doUpdateVisitedHistory`. `onRenderProcessGone` phải trả `true`, nếu không cả app bị dừng.
+- **Files liên quan**: `feature/browser/.../BrowserScreen.kt`, `BrowserViewModel.kt`
 
 ### Convert Hán-Việt: từ điển nhị phân mmap, đồng bộ Sanitize & TTS nền
 - **Ngày**: 2026-10-30
@@ -67,9 +102,41 @@
 - **Chi tiết**: Lọc URL ảnh lúc parse là chưa đủ (redirect, link chương, DNS rebinding). `ComicPublicAddressPolicy.applyTo(builder)` gắn `Dns` chỉ trả IP công khai + network interceptor kiểm tra IP socket thực tế, dùng cho `OnlineComicFetcher` và `OnlineComicImageLoader`; parser dùng chung `isPublic`. `core:comic` không phụ thuộc `core:webnovel` nên có bản policy riêng — giữ logic giống `PublicAddressPolicy` khi sửa.
 - **Files liên quan**: `core/comic/.../ComicPublicAddressPolicy.kt`, `OnlineComicFetcher.kt`, `OnlineComicImageLoader.kt`
 
+### Site truyện dựng bằng JavaScript (Next.js)
+- **Ngày**: 2026-12-02
+- **Chi tiết**: Trang như `lacatruyen.email` trả HTML chỉ có khung, chữ chương bị mã hóa và JavaScript giải mã khi hiển thị. Không giải mã và không lách đăng nhập/VIP; chỉ nạp bằng `WebViewPageLoader` như trình duyệt khi tải trực tiếp không ra chương và `isClientRenderedPage` (worker tải nền, tìm kiếm, chương kế). Nút chuyển chương là `<button>` nên `NextDataChapterLinks` dựng URL từ route `page` (`/chapter/[slug]`) và `chapterRight`/`chapterLeft.slug` trong `__NEXT_DATA__`, chỉ khi slug trong dữ liệu khớp URL đang mở (sau `pushState` dữ liệu là của trang nạp đầu).
+- **Files liên quan**: `core/webnovel/.../NextDataChapterLinks.kt`, `ChapterLinkDetector.kt`, `WebArticle.kt`, `core/storage/.../worker/WebNovelDownloadWorker.kt`, `WebNovelSearchRepository.kt`
+
+### Site truyện đổi tên miền
+- **Ngày**: 2026-12-02
+- **Chi tiết**: URL chương nằm trong EPUB nên không sửa file. `WebNovelSiteAliasStore` lưu tên miền cũ → mới (gộp chuỗi đổi nhiều lần, đổi ngược không tạo vòng) và cài vào `WebNovelUrls` trong `EpubApplication.onCreate`. `siteOf`, `chapterKey`, `isSameSite` coi hai tên miền là một; tải trang (`fetchWebNovelPage`, `WebViewPageLoader`, ô địa chỉ trình duyệt) dùng `withCurrentHost`. Nguồn truyện, chương kế đã biết và trang tìm kiếm được ghi sang tên miền mới bằng `replaceHost`. Người dùng đổi ở nút bút chì trong "Trang tìm kiếm". Bảng là trạng thái toàn cục: test phải đặt lại trong `@After`.
+- **Files liên quan**: `core/storage/.../WebNovelSiteAliasStore.kt`, `core/webnovel/.../WebNovelUrls.kt`, `WebNovelSourceStore.kt`, `WebNovelSearchSiteStore.kt`
+
 ---
 
 ## Bugs & Solutions
+
+### Nối chương vào EPUB: chép nguyên byte, không đọc lại rồi ghi lại
+- **Ngày**: 2026-12-01
+- **Vấn đề**: `readChapters` + `write` làm đổi nội dung chương cũ (jsoup bỏ ZWSP/soft hyphen, gộp khoảng trắng → lệch cache AI, highlight) và chặn truyện trên 100 MB.
+- **Root cause**: Mỗi lần nối, EPUB được dựng lại từ văn bản đã bóc tách thay vì giữ nguyên file chương cũ.
+- **Fix**: `EpubWriter.append` chép byte các entry cũ, tiêu đề lấy từ `nav.xhtml`, `fsync` trước khi đổi tên; `LocalBookReplacement(indexFromChapter)` chỉ lập chỉ mục chương mới; so trùng bằng `WebNovelUrls.chapterKey`. `prepareReplacement` ghi trước khi tạo file để `takeAbandonedReplacement` dọn bản dở dang; `publishLocked` luôn `reconcileReplacement`.
+- **Lưu ý**: backoff của WorkManager áp dụng cả khi tiến trình bị dừng, nên nghỉ vì 429 làm bằng `delay` trong worker. Sửa phần gộp thì chạy `WebNovelMergeStressTest`.
+- **Files liên quan**: `core/webnovel/.../EpubWriter.kt`, `core/storage/.../WebNovelLibrary.kt`, `worker/LocalBookReplacement.kt`
+
+### Không `return@Column` giữa composable
+- **Ngày**: 2026-12-01
+- **Vấn đề**: App crash `IndexOutOfBoundsException` ở `ComposerImpl.exitGroup` khi chuyển tab.
+- **Root cause**: Thoát sớm khỏi lambda `Column` làm lệch nhóm slot của Compose compiler đang dùng.
+- **Fix**: Dùng `if/else` thay cho thoát sớm.
+- **Files liên quan**: `feature/library/.../online/OnlineLibraryScreen.kt`
+
+### Lưu phần xem trước thành chương đầy đủ
+- **Ngày**: 2026-12-02
+- **Vấn đề**: Site cho khách đọc khoảng 1/4 chương rồi hiện "Đăng nhập để đọc tiếp toàn bộ chương"; app sẽ lưu đoạn cụt như chương thật mà không báo.
+- **Root cause**: `WebNovelBlockDetector.isBlocked` bỏ qua trang dài hơn 2.500 ký tự, và lời nhắc nằm ngoài khối nội dung (bị dọn như rác).
+- **Fix**: `ArticleExtractor` dò lời nhắc trên tài liệu gốc trước khi dọn (`hasTeaserWall`, bỏ qua phần tử ẩn/`noscript`), đặt `WebArticle.truncated`; `isReadableWebChapter` từ chối; crawler trả `CrawlStopReason.LOGIN_REQUIRED`, truyền tới `FailedAt.loginRequired`/`Succeeded.loginRequired` để trình duyệt và Reader báo cần đăng nhập. Đã xác nhận trên site thật: với khách, cả chương 1 cũng bị cắt.
+- **Files liên quan**: `core/webnovel/.../WebNovelBlockDetector.kt`, `ArticleExtractor.kt`, `WebNovelCrawler.kt`, `core/storage/.../worker/WebNovelDownloadScheduler.kt`
 
 ### CBZ mở nhầm vào Reader EPUB sau import/auto-resume
 - **Ngày**: 2026-10-29
@@ -251,6 +318,26 @@
   1. Đọc đúng code được trích dẫn và cả code liên quan (ví dụ `ComicArchive` giữ `ZipFile` mở suốt phiên → claim "mở lại ZipFile mỗi trang, xóa file gây FileNotFound" là sai).
   2. Đối chiếu tên/hằng số được nêu (tên unique work trong review có thể sai dù lỗi có thật).
   3. Chỉ sửa phần đúng; báo rõ phần sai và hạn chế còn lại.
+
+### Thêm site truyện dựng bằng JavaScript
+- **Ngày**: 2026-12-02
+- **Bước thực hiện**:
+  1. Trong trình duyệt máy tính, so HTML gốc (`fetch(location.href)`) với DOM sau khi chạy: nội dung chỉ có trong DOM thì site cần `WebViewPageLoader`.
+  2. Nút chuyển chương không có `<a href>` thì xem `__NEXT_DATA__` (`page`, `pageProps`); tên khóa chương kề khác thì thêm vào `NextDataChapterLinks`.
+  3. Đọc thử một chương khi chưa đăng nhập để xem lời nhắc kiểu "đăng nhập để đọc tiếp"; câu mới thì bổ sung regex `teaserWall`.
+  4. Thêm `WebSearchSite` mặc định với mẫu tìm kiếm thật của site (xem URL sau khi gõ vào ô tìm kiếm).
+  5. Viết test bằng HTML tối giản trong `JsRenderedChapterTest`, rồi thử trên máy.
+- **Files liên quan**: `core/webnovel/.../NextDataChapterLinks.kt`, `WebNovelBlockDetector.kt`, `core/storage/.../WebNovelSearchSiteStore.kt`
+
+### Kiểm thử truyện web trên điện thoại qua adb
+- **Ngày**: 2026-12-02
+- **Bước thực hiện**:
+  1. Trước mỗi lệnh `input tap/text/keyevent`, kiểm tra `topResumedActivity` trong `dumpsys activity activities` là `com.epubpro.app`; app khác (ví dụ ứng dụng ngân hàng) nổi lên thì dừng. Mở app bằng launcher có thể khôi phục Reader, nên xem màn hình trước khi gõ.
+  2. `uiautomator dump` không đọc được chữ trong WebView: dùng `screencap`.
+  3. Kết quả tác vụ tải nằm trong `no_backup/androidx.work.workdb` (bảng `workspec`, cột `output`): chép bằng `run-as` cùng `-wal`, `-shm` để xem `failed_url`, `stop_reason`.
+  4. Đếm dữ liệu DB bằng Python `sqlite3`, không dùng sqlite3 CLI: chuỗi tiếng Việt trên dòng lệnh Windows sai mã hóa và trả 0.
+  5. Không đăng nhập hay giải xác minh thay người dùng; phần cần đăng nhập để người dùng tự thử.
+- **Files liên quan**: `core/storage/.../worker/WebNovelDownloadWorker.kt`
 
 ---
 

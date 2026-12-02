@@ -216,3 +216,29 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
         )
     }
 }
+
+/**
+ * Thêm bảng lưu ngay từng chương truyện web đã tải, trước khi gộp vào EPUB của sách.
+ *
+ * @param db Cơ sở dữ liệu SQLite cần nâng cấp.
+ */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `web_novel_chapters` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `bookId` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `content` TEXT NOT NULL,
+                `sourceUrl` TEXT NOT NULL,
+                FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_web_novel_chapters_bookId_sourceUrl` " +
+                "ON `web_novel_chapters` (`bookId`, `sourceUrl`)"
+        )
+    }
+}

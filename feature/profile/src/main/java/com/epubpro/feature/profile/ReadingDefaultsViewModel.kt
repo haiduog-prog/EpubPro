@@ -2,6 +2,9 @@ package com.epubpro.feature.profile
 
 import androidx.lifecycle.ViewModel
 import com.epubpro.core.storage.ReaderPreferencesManager
+import com.epubpro.core.storage.WebNovelContinueMode
+import com.epubpro.core.storage.WebNovelPreferences
+import com.epubpro.core.storage.WebNovelPreferencesStore
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
 import com.epubpro.domain.model.ReadingMode
@@ -15,16 +18,38 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ReadingDefaultsViewModel @Inject constructor(
-    private val preferencesManager: ReaderPreferencesManager
+    private val preferencesManager: ReaderPreferencesManager,
+    private val webNovelPreferencesStore: WebNovelPreferencesStore
 ) : ViewModel() {
 
     val settings: StateFlow<ReaderSettings> = preferencesManager.settings
+
+    /** Cài đặt tải tiếp chương truyện web. */
+    val webNovelPreferences: StateFlow<WebNovelPreferences> = webNovelPreferencesStore.preferences
 
     private fun update(transform: (ReaderSettings) -> ReaderSettings) {
         preferencesManager.updateSettings(transform)
     }
 
-    fun resetToDefault() = preferencesManager.saveSettings(ReaderSettings())
+    /** Đưa cài đặt đọc và cài đặt tải truyện web về mặc định. */
+    fun resetToDefault() {
+        preferencesManager.saveSettings(ReaderSettings())
+        webNovelPreferencesStore.reset()
+    }
+
+    /**
+     * Chọn cách tải tiếp chương truyện web khi đọc.
+     *
+     * @param mode Chế độ mới.
+     */
+    fun setWebNovelMode(mode: WebNovelContinueMode) = webNovelPreferencesStore.setMode(mode)
+
+    /**
+     * Chọn số chương mỗi đợt tải truyện web.
+     *
+     * @param size Số chương.
+     */
+    fun setWebNovelBatchSize(size: Int) = webNovelPreferencesStore.setBatchSize(size)
 
     fun applyPreset(preset: ReadingPreset) = update { current ->
         when (preset) {

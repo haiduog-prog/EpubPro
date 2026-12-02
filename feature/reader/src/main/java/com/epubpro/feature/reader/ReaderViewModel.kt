@@ -3,12 +3,19 @@ package com.epubpro.feature.reader
 import com.epubpro.core.convert.ChineseTextDetector
 import com.epubpro.core.convert.HanVietConverter
 import com.epubpro.core.convert.HtmlConverter
+import com.epubpro.core.storage.WebNovelContinueMode
+import com.epubpro.core.storage.NextWebChapter
+import com.epubpro.core.storage.WebNovelNextChapterLoader
+import com.epubpro.core.storage.WebNovelPreferencesStore
+import com.epubpro.core.storage.WebNovelSitePaceStore
 import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.core.storage.worker.WebNovelDownloadScheduler
 import com.epubpro.core.storage.worker.WebNovelDownloadState
+import com.epubpro.core.storage.worker.WebNovelDownloadWorker
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.ConvertDictionaryStore
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -87,8 +94,26 @@ private const val CONVERT_DETECTION_SAMPLE = 8000
 /** Còn từng này chương chưa đọc thì tự tải thêm chương cho truyện lưu từ web. */
 private const val AUTO_APPEND_REMAINING_CHAPTERS = 2
 
-/** Số chương tải thêm mỗi lần. */
-private const val APPEND_BATCH_CHAPTERS = 20
+/** Thời gian chờ chương vừa lưu từ trình duyệt xuất hiện trong mục lục. */
+private const val ADVANCE_GRACE_MS = 4_000L
+
+/** Số chương tải trước với trang hạn chế tốc độ. */
+private const val STRICT_SITE_CHAPTERS = 3
+
+/**
+ * Quyết định có tự tải thêm chương truyện web không.
+ *
+ * @param mode Chế độ tải tiếp người dùng chọn.
+ * @param chapterIndex Chương đang đọc (0-based).
+ * @param chapterCount Số chương hiện có.
+ * @return true nếu cần tải.
+ */
+internal fun shouldAutoLoadWebChapters(mode: WebNovelContinueMode, chapterIndex: Int, chapterCount: Int): Boolean =
+    chapterCount > 0 && when (mode) {
+        WebNovelContinueMode.MANUAL -> false
+        WebNovelContinueMode.NEAR_END -> chapterIndex >= chapterCount - AUTO_APPEND_REMAINING_CHAPTERS
+        WebNovelContinueMode.ALL -> true
+    }
 
 /**
  * Giá trị `totalPagesInChapter` khi chương vừa commit trong DOM nhưng JS chưa đo xong số trang.
@@ -153,7 +178,9 @@ data class ReaderUiState(
     val isAppendingChapters: Boolean = false,
     @androidx.annotation.StringRes val webNovelMessageRes: Int? = null,
     val webNovelMessageArg: Int = 0,
-    val webNovelFailedUrl: String? = null
+    val webNovelFailedUrl: String? = null,
+    val isLoadingNextWebChapter: Boolean = false,
+    val webVerifyUrl: String? = null
 ) {
     /** true khi đang hiển thị bản Convert Hán-Việt của chương hiện tại. */
     val isShowingConverted: Boolean
@@ -391,7 +418,10 @@ class ReaderViewModel @Inject constructor(
     private val bookBibleRepository: BookBibleRepository,
     private val convertStore: ConvertDictionaryStore,
     private val webNovelSourceStore: WebNovelSourceStore,
-    private val webNovelScheduler: WebNovelDownloadScheduler
+    private val webNovelScheduler: WebNovelDownloadScheduler,
+    private val webNovelPreferences: WebNovelPreferencesStore,
+    private val webNextChapterLoader: WebNovelNextChapterLoader,
+    private val webPaceStore: WebNovelSitePaceStore
 ) : ViewModel() {
 
     val bookId: String = checkNotNull(savedStateHandle["bookId"])
@@ -433,6 +463,10 @@ class ReaderViewModel @Inject constructor(
     private var hanVietConverter: HanVietConverter? = null
 
     private var appendJob: Job? = null
+    private var nextWebChapterJob: Job? = null
+
+    /** Người đọc đang chờ chương kế: sang chương ngay khi sách có thêm chương (ví dụ vừa lưu từ trình duyệt). */
+    private var advanceWhenAvailable = false
 
     /** Số chương tại lần tự tải thêm gần nhất, để mỗi mốc chỉ tự tải một lần. */
     private var autoAppendChapterCount = -1
@@ -465,11 +499,13 @@ class ReaderViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch {
-            // Truyện lưu từ web: đọc tới gần chương cuối thì tự tải thêm chương ở nền.
-            _uiState.map { it.currentChapterIndex to it.chapters.size }
-                .distinctUntilChanged()
-                .collect { (index, size) ->
-                    if (size > 0 && index >= size - AUTO_APPEND_REMAINING_CHAPTERS) loadMoreWebChapters(auto = true)
+            // Truyện lưu từ web: tự tải thêm chương ở nền theo chế độ người dùng chọn trong cài đặt.
+            combine(
+                _uiState.map { it.currentChapterIndex to it.chapters.size }.distinctUntilChanged(),
+                webNovelPreferences.preferences.map { it.mode }.distinctUntilChanged()
+            ) { (index, size), mode -> Triple(index, size, mode) }
+                .collect { (index, size, mode) ->
+                    if (shouldAutoLoadWebChapters(mode, index, size)) loadMoreWebChapters(auto = true)
                 }
         }
         viewModelScope.launch {
@@ -478,7 +514,10 @@ class ReaderViewModel @Inject constructor(
                 val updated = books.firstOrNull { it.id == bookId } ?: return@collect
                 if (webNovelSourceStore.get(bookId) == null) return@collect
                 withContext(Dispatchers.IO) { webNovelSourceStore.reconcileReplacement(bookId, updated.filePath) }
-                if (currentPath != null && currentPath != updated.filePath) refreshAppendedChapters()
+                if (currentPath != null && currentPath != updated.filePath) {
+                    refreshAppendedChapters()
+                    advanceIfRequested()
+                }
             }
         }
         viewModelScope.launch {
@@ -765,6 +804,8 @@ class ReaderViewModel @Inject constructor(
         autoStartTts: Boolean = false,
         ttsService: TtsService? = null
     ) {
+        // Người dùng tự chuyển chương thì không còn chờ chương kế của truyện web.
+        advanceWhenAvailable = false
         loadChapter(
             index = index,
             openAtLastPage = openAtLastPage,
@@ -959,8 +1000,84 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Sang chương sau. Với truyện web đang ở chương cuối đã có, lấy chương kế từ trang nguồn rồi tự sang.
+     */
     fun nextChapter() {
-        onChapterSelected(chapterNavigationBaseIndex() + 1)
+        val target = chapterNavigationBaseIndex() + 1
+        val state = _uiState.value
+        if (state.isWebNovel && state.chapters.isNotEmpty() && target > state.chapters.lastIndex) requestNextWebChapter()
+        else onChapterSelected(target)
+    }
+
+    /** Lấy chương kế tiếp của truyện web; nếu trang đòi xác minh thì đề nghị mở trình duyệt. */
+    private fun requestNextWebChapter() {
+        if (nextWebChapterJob?.isActive == true) return
+        advanceWhenAvailable = true
+        flushPendingProgress()
+        _uiState.update { it.copy(isLoadingNextWebChapter = true, webVerifyUrl = null) }
+        nextWebChapterJob = viewModelScope.launch {
+            val result = try {
+                webNextChapterLoader.load(bookId, _uiState.value.chapters.size)
+            } finally {
+                _uiState.update { it.copy(isLoadingNextWebChapter = false) }
+            }
+            when (result) {
+                NextWebChapter.Added -> {
+                    refreshAppendedChapters()
+                    advanceIfRequested()
+                }
+                NextWebChapter.NoMore -> {
+                    advanceWhenAvailable = false
+                    _uiState.update { it.copy(webNovelMessageRes = R.string.web_novel_no_new_chapters) }
+                }
+                // Giữ cờ chờ: chương được lưu từ trình duyệt sẽ tự mở khi quay lại.
+                is NextWebChapter.NeedsBrowser -> _uiState.update { it.copy(webVerifyUrl = result.url) }
+                NextWebChapter.Failed -> {
+                    advanceWhenAvailable = false
+                    _uiState.update {
+                        it.copy(
+                            webNovelMessageRes = R.string.web_novel_download_failed,
+                            webNovelFailedUrl = webNovelSourceStore.get(bookId)?.lastChapterUrl
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** Sang chương kế nếu người đọc đang chờ và sách đã có chương đó. */
+    private fun advanceIfRequested() {
+        val next = chapterNavigationBaseIndex() + 1
+        if (!advanceWhenAvailable || next !in _uiState.value.chapters.indices) return
+        advanceWhenAvailable = false
+        nextWebChapterJob?.cancel()
+        _uiState.update { it.copy(webVerifyUrl = null, isLoadingNextWebChapter = false) }
+        onChapterSelected(next)
+    }
+
+    /**
+     * Reader hiện lại (ví dụ người dùng quay về từ trình duyệt). Nếu chương kế không được lưu trong ít giây thì thôi
+     * chờ, để lần tải nền sau này không tự chuyển chương khi người dùng đang đọc.
+     */
+    fun onReaderShown() {
+        if (!advanceWhenAvailable || nextWebChapterJob?.isActive == true) return
+        viewModelScope.launch {
+            delay(ADVANCE_GRACE_MS)
+            if (nextWebChapterJob?.isActive != true) advanceWhenAvailable = false
+        }
+    }
+
+    /** Hủy việc chờ chương kế tiếp. */
+    fun cancelNextWebChapter() {
+        advanceWhenAvailable = false
+        nextWebChapterJob?.cancel()
+        _uiState.update { it.copy(isLoadingNextWebChapter = false, webVerifyUrl = null) }
+    }
+
+    /** Đóng hộp thoại xác minh khi người dùng chuyển sang trình duyệt; vẫn chờ chương được lưu. */
+    fun onVerifyPageOpened() {
+        _uiState.update { it.copy(webVerifyUrl = null) }
     }
 
     fun previousChapter() {
@@ -1424,27 +1541,39 @@ class ReaderViewModel @Inject constructor(
      * Tải thêm chương cho truyện lưu từ web. Mục lục được cập nhật bởi luồng theo dõi đường dẫn file sách
      * (khi database chuyển sang EPUB mới), không nạp lại trang đang đọc.
      *
-     * @param auto true khi tự kích hoạt lúc đọc gần hết: chỉ chạy một lần mỗi mốc và không bật hộp thoại lỗi.
+     * @param auto true khi tự kích hoạt theo chế độ tải tiếp trong cài đặt: chỉ chạy một lần mỗi mốc và không bật hộp thoại lỗi.
      */
     fun loadMoreWebChapters(auto: Boolean = false) {
         val state = _uiState.value
         if (!state.isWebNovel || appendJob?.isActive == true || state.chapters.isEmpty()) return
         if (auto && autoAppendChapterCount == state.chapters.size) return
         autoAppendChapterCount = state.chapters.size
+        val preferences = webNovelPreferences.preferences.value
+        val siteUrl = webNovelSourceStore.get(bookId)?.lastChapterUrl
+        if (auto && siteUrl != null && webPaceStore.needsBrowser(siteUrl)) {
+            prefetchNextWebChapter()
+            return
+        }
+        val chapterLimit = when {
+            // Trang hạn chế tốc độ: chỉ tải trước vài chương.
+            auto && siteUrl != null && webPaceStore.isStrict(siteUrl) -> STRICT_SITE_CHAPTERS
+            auto && preferences.mode == WebNovelContinueMode.ALL -> WebNovelDownloadWorker.MAX_CHAPTERS
+            else -> preferences.batchSize
+        }
         // Ghi vị trí mới nhất trước khi worker thay file, để bản mới giữ đúng chương/trang đang đọc.
         flushPendingProgress()
         appendJob = viewModelScope.launch {
             _uiState.update { it.copy(isAppendingChapters = true) }
             var waitingNotified = false
             val result = try {
-                val workId = withContext(Dispatchers.IO) { webNovelScheduler.enqueueAppend(bookId, APPEND_BATCH_CHAPTERS) }
+                val workId = withContext(Dispatchers.IO) { webNovelScheduler.enqueueAppend(bookId, chapterLimit, skipCooldown = !auto) }
                 webNovelScheduler.observe(workId).first { workState ->
                     // Chỉ báo chờ mạng một lần cho mỗi lượt tải, tránh Toast lặp theo từng lần WorkInfo thay đổi.
                     if (workState is WebNovelDownloadState.Running && workState.waitingForNetwork && !waitingNotified) {
                         waitingNotified = true
                         _uiState.update { it.copy(webNovelMessageRes = R.string.reader_web_waiting_network) }
                     }
-                    workState !is WebNovelDownloadState.Running
+                    workState !is WebNovelDownloadState.Running || workState.coolingDown
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -1462,8 +1591,24 @@ class ReaderViewModel @Inject constructor(
                 result is WebNovelDownloadState.Succeeded ->
                     if (!auto) _uiState.update { it.copy(webNovelMessageRes = R.string.web_novel_no_new_chapters) }
                 auto -> Unit
-                else -> _uiState.update { it.copy(webNovelMessageRes = R.string.web_novel_download_failed, webNovelFailedUrl = (result as? WebNovelDownloadState.FailedAt)?.url) }
+                result is WebNovelDownloadState.Running ->
+                    _uiState.update { it.copy(webNovelMessageRes = R.string.reader_web_cooling) }
+                else -> {
+                    val failed = result as? WebNovelDownloadState.FailedAt
+                    val messageRes = if (failed?.loginRequired == true) R.string.web_novel_login_required else R.string.web_novel_download_failed
+                    _uiState.update { it.copy(webNovelMessageRes = messageRes, webNovelFailedUrl = failed?.url) }
+                }
             }
+        }
+    }
+
+    /**
+     * Lấy trước đúng một chương bằng trình duyệt ẩn, cho trang không trả nội dung khi gọi ngầm. Lỗi được bỏ qua:
+     * người đọc bấm chương sau sẽ được hướng dẫn xác minh.
+     */
+    private fun prefetchNextWebChapter() {
+        appendJob = viewModelScope.launch {
+            webNextChapterLoader.load(bookId, _uiState.value.chapters.size)
         }
     }
 

@@ -28,6 +28,8 @@ class LocalBookReplacement @Inject constructor(
      * @param expectedFilePath Đường dẫn nguồn đã đọc; null nếu caller không yêu cầu đối chiếu.
      * @param keepExistingCover true để giữ ảnh bìa hiện tại khi bản mới không có bìa (truyện web tự đóng gói
      *        không chứa ảnh, bìa được tải riêng từ trang nguồn).
+     * @param indexFromChapter Chương đầu tiên cần lập chỉ mục; lớn hơn 0 khi bản mới chỉ nối thêm chương, chỉ mục
+     *        của các chương trước được giữ nguyên nên truyện dài không phải lập lại từ đầu.
      * @return Metadata sau cập nhật.
      * @throws IllegalStateException Nếu truyện đã bị xóa, thay đổi hoặc ID không còn khớp.
      */
@@ -37,7 +39,8 @@ class LocalBookReplacement @Inject constructor(
         identifier: String,
         keepAiCache: Boolean = false,
         expectedFilePath: String? = null,
-        keepExistingCover: Boolean = false
+        keepExistingCover: Boolean = false,
+        indexFromChapter: Int = 0
     ): Book = withContext(Dispatchers.IO) {
         val dao = database.bookDao()
         val previous = checkNotNull(dao.getBookById(bookId))
@@ -50,7 +53,9 @@ class LocalBookReplacement @Inject constructor(
             EpubPackageStructureParser.readPublicationIdentifier(it)
         } == identifier)
         searchRepository.clearIndexForBook(parsed.id)
-        epubEngine.indexBookContentResumable(File(parsed.filePath), parsed.id, searchRepository)
+        epubEngine.indexBookContentResumable(
+            File(parsed.filePath), parsed.id, searchRepository, startChapterIndex = indexFromChapter
+        )
         database.withTransaction {
             val current = checkNotNull(dao.getBookById(bookId))
             check(current.filePath == previous.filePath)
@@ -63,7 +68,7 @@ class LocalBookReplacement @Inject constructor(
                 sourceFormat = parsed.sourceFormat.name
             )
             check(dao.updateBook(updated) == 1)
-            database.searchDao().clearIndexForBook(bookId)
+            if (indexFromChapter == 0) database.searchDao().clearIndexForBook(bookId)
             database.searchDao().moveIndex(parsed.id, bookId)
             if (!keepAiCache) database.aiChapterDao().deleteBookCaches(bookId)
             dao.getReadingProgressDirect(bookId)?.let { progress ->

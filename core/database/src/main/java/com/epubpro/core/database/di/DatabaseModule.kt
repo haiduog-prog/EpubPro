@@ -9,6 +9,7 @@ import com.epubpro.core.database.MIGRATION_4_5
 import com.epubpro.core.database.MIGRATION_5_6
 import com.epubpro.core.database.MIGRATION_6_7
 import com.epubpro.core.database.MIGRATION_7_8
+import com.epubpro.core.database.MIGRATION_8_9
 import com.epubpro.core.database.dao.*
 import dagger.Module
 import dagger.Provides
@@ -36,7 +37,8 @@ object DatabaseModule {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
-            MIGRATION_7_8
+            MIGRATION_7_8,
+            MIGRATION_8_9
         ).fallbackToDestructiveMigrationFrom(1).build()
     }
 
@@ -57,4 +59,13 @@ object DatabaseModule {
 
     @Provides
     fun provideBookBibleDao(db: AppDatabase): BookBibleDao = db.bookBibleDao()
+
+    /**
+     * Cung cấp DAO chương truyện web đang chờ gộp vào EPUB.
+     *
+     * @param db Database của ứng dụng.
+     * @return DAO dùng chung.
+     */
+    @Provides
+    fun provideWebNovelChapterDao(db: AppDatabase): WebNovelChapterDao = db.webNovelChapterDao()
 }

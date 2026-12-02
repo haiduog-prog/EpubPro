@@ -13,5 +13,7 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
+    // org.json trong android.jar chỉ là stub khi chạy unit test.
+    testImplementation(libs.json)
     testImplementation(project(":core:epub"))
 }

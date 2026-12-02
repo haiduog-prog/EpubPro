@@ -19,6 +19,7 @@ object ArticleExtractor {
 
     private const val REMOVED_TAGS =
         "script,style,noscript,iframe,form,nav,header,footer,aside,button,select,input,textarea,svg,canvas,template,object,embed"
+    private const val MIN_PARAGRAPH_DIVS = 4
     private const val MAX_REMOVABLE_TEXT = 3000
     private val negativePattern = Regex(
         "comment|footer|sidebar|side-bar|menu|\\bnav|breadcrumb|share|social|related|recommend|banner|advert|" +
@@ -36,6 +37,9 @@ object ArticleExtractor {
     private val blockTags = setOf(
         "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "section", "article", "pre", "tr", "dd", "dt", "main"
     )
+    private val seriesPattern =
+        Regex("\"isPartOf\"\\s*:\\s*\\{[^{}]*?\"@type\"\\s*:\\s*\\[?\\s*\"(?:Book|CreativeWorkSeries|BookSeries)\"[^{}]*?\"name\"\\s*:\\s*\"([^\"]+)\"")
+    private val unicodeEscape = Regex("\\\\u([0-9a-fA-F]{4})")
     private val titleSeparators = Regex("\\s+[-–—|_]\\s+|\\s*[|_]\\s*")
 
     /**
@@ -64,9 +68,12 @@ object ArticleExtractor {
         val explicitChapterTitle = document.selectFirst(".chapter-title, #chapter-title, [itemprop=headline]")
             ?.text()?.trim()?.takeIf { it.isNotEmpty() }
         val novelTitle = document.selectFirst("meta[property=og:novel:book_name]")?.attr("content")?.trim()
-            ?.takeIf { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() } ?: seriesName(document)
+        val siteName = document.selectFirst("meta[property=og:site_name]")?.attr("content")?.trim().orEmpty()
         val author = document.selectFirst("meta[property=article:author], meta[property=og:novel:author]")
             ?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
+        // Lời nhắc đăng nhập thường nằm trong khối bị coi là rác nên phải dò trước khi dọn.
+        val truncated = WebNovelBlockDetector.hasTeaserWall(document)
 
         cleanDocument(document)
         val body = document.body() ?: return null
@@ -85,10 +92,11 @@ object ArticleExtractor {
         return WebArticle(
             url = url,
             title = chapterTitle,
-            novelTitle = novelTitle ?: guessNovelTitle(pageTitle, chapterTitle),
+            novelTitle = novelTitle ?: guessNovelTitle(pageTitle, chapterTitle, siteName),
             paragraphs = paragraphs,
             links = links,
-            author = author
+            author = author,
+            truncated = truncated
         )
     }
 
@@ -150,15 +158,36 @@ object ArticleExtractor {
      * @param element Phần tử cần đếm.
      * @return Số ký tự (đã bỏ khoảng trắng hai đầu).
      */
-    private fun directTextLength(element: Element): Int = element.childNodes().sumOf { node ->
-        when (node) {
-            is TextNode -> node.text().trim().length
-            is Element -> when (node.normalName()) {
-                in inlineTags, "p" -> if (node.normalName() == "a") 0 else node.text().trim().length
+    private fun directTextLength(element: Element): Int {
+        val direct = element.childNodes().sumOf { node ->
+            when (node) {
+                is TextNode -> node.text().trim().length
+                is Element -> when (node.normalName()) {
+                    in inlineTags, "p" -> if (node.normalName() == "a") 0 else node.text().trim().length
+                    else -> 0
+                }
                 else -> 0
             }
-            else -> 0
         }
+        return direct + paragraphDivLength(element)
+    }
+
+    /**
+     * Đếm chữ của các `<div>` con đóng vai đoạn văn (site dùng mỗi `<div>` một đoạn thay cho `<p>`).
+     *
+     * Chỉ tính khi có nhiều `<div>` lá và không `<div>` nào chiếm phần lớn chữ, để wrapper chứa một khối nội dung
+     * lớn cạnh vài khối phụ không thắng chính khối nội dung đó.
+     *
+     * @param element Phần tử cần đếm.
+     * @return Số ký tự, 0 nếu các `<div>` con không phải dãy đoạn văn.
+     */
+    private fun paragraphDivLength(element: Element): Int {
+        val lengths = element.children()
+            .filter { child -> child.normalName() == "div" && child.select("*").none { it !== child && it.normalName() in blockTags } }
+            .map { child -> (child.text().length - child.select("a").sumOf { it.text().length }).coerceAtLeast(0) }
+            .filter { it > 0 }
+        val total = lengths.sum()
+        return if (lengths.size >= MIN_PARAGRAPH_DIVS && lengths.max() * 2 <= total) total else 0
     }
 
     /**
@@ -201,16 +230,34 @@ object ArticleExtractor {
     }
 
     /**
+     * Đọc tên truyện từ dữ liệu JSON-LD của chương (`isPartOf.name`).
+     *
+     * @param document Trang chương chưa dọn.
+     * @return Tên truyện hoặc null.
+     */
+    private fun seriesName(document: Document): String? =
+        document.select("script[type=application/ld+json]").firstNotNullOfOrNull { script ->
+            seriesPattern.find(script.data())?.groupValues?.get(1)
+        }?.let { raw ->
+            unicodeEscape.replace(raw) { it.groupValues[1].toInt(16).toChar().toString() }
+                .replace("\\/", "/").trim()
+        }?.takeIf { it.isNotEmpty() }
+
+    /**
      * Đoán tên truyện từ tiêu đề trang dạng "Chương 1 - Tên truyện - Tên site".
      *
      * @param pageTitle Nội dung thẻ `<title>`.
      * @param chapterTitle Tiêu đề chương đã xác định.
+     * @param siteName Tên site, không được lấy làm tên truyện.
      * @return Tên truyện hoặc null nếu không tách được.
      */
-    private fun guessNovelTitle(pageTitle: String, chapterTitle: String): String? {
+    private fun guessNovelTitle(pageTitle: String, chapterTitle: String, siteName: String): String? {
         val parts = titleParts(pageTitle)
         if (parts.size < 2) return null
-        return parts.firstOrNull { !it.equals(chapterTitle, ignoreCase = true) && !chapterTitle.contains(it) }
+        return parts.firstOrNull {
+            !it.equals(chapterTitle, ignoreCase = true) && !it.equals(siteName, ignoreCase = true) &&
+                !chapterTitle.contains(it) && !NovelLandingDetector.hasChapterMarker(it)
+        }
     }
 
     /**

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.EXTRA_DIM_THRESHOLD
 import com.epubpro.domain.model.FontPreset
@@ -58,6 +59,7 @@ fun ReadingDefaultsScreen(
     viewModel: ReadingDefaultsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settings.collectAsState()
+    val webNovelPreferences by viewModel.webNovelPreferences.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -173,6 +175,22 @@ fun ReadingDefaultsScreen(
                     ReadingBehaviorContent(
                         settings = settings,
                         onKeepScreenOnChange = viewModel::setKeepScreenOn
+                    )
+                }
+            }
+
+            // ─── Section: Truyện từ trang web ─────────────────
+            item {
+                ExpandableSection(
+                    icon = Icons.Default.CloudDownload,
+                    title = stringResource(R.string.web_novel_settings_title),
+                    subtitle = stringResource(webNovelPreferences.mode.labelRes()),
+                    defaultExpanded = true
+                ) {
+                    WebNovelSettingsContent(
+                        preferences = webNovelPreferences,
+                        onModeChange = viewModel::setWebNovelMode,
+                        onBatchSizeChange = viewModel::setWebNovelBatchSize
                     )
                 }
             }
