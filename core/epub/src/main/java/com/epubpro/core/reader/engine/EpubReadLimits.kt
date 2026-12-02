@@ -18,8 +18,12 @@ object EpubReadLimits {
     /** Dung lượng giải nén tối đa cho mỗi entry tệp XHTML/OPF (10 MB). */
     const val MAX_UNCOMPRESSED_ENTRY_SIZE: Long = 10L * 1024 * 1024
 
-    /** Ngân sách tổng số bytes giải nén tối đa cho các tác vụ xử lý hàng loạt (50 MB). */
-    const val MAX_TOTAL_EXTRACTED_BYTES: Long = 50L * 1024 * 1024
+    /**
+     * Ngân sách tổng dung lượng giải nén tối đa cho các tác vụ xử lý hàng loạt như đánh chỉ mục (512 MB).
+     * Việc đánh chỉ mục đọc từng chương rồi ghi theo đợt nên không giữ toàn bộ trong RAM; ngưỡng này chỉ chặn
+     * tệp nén độc hại chạy quá lâu, và đủ cho truyện dài hàng chục nghìn chương (truyện 7.000 chương cần khoảng 60 MB).
+     */
+    const val MAX_TOTAL_EXTRACTED_BYTES: Long = 512L * 1024 * 1024
 
     /** Tỷ lệ nén tối đa an toàn (100:1). Tỷ lệ lớn hơn bị nghi ngờ là tệp Zip Bomb. */
     const val MAX_COMPRESSION_RATIO: Long = 100L
