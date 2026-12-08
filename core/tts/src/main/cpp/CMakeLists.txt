@@ -9,6 +9,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" AND EXISTS "${SEA_G2P_LIB}")
         sea_g2p_rs
         PROPERTIES
             IMPORTED_LOCATION "${SEA_G2P_LIB}"
+            IMPORTED_SONAME "libsea_g2p_rs.so"
             INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include"
     )
 

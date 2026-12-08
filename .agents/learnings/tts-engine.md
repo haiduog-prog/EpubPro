@@ -1,7 +1,7 @@
 # Android Text-to-Speech & Background Media Architecture
 
 > Tổng hợp kiến thức về hệ thống TTS Engine, Sherpa-ONNX, VieNeu-TTS v3-Nano / v3 Turbo (`sea-g2p`), Foreground Service, MediaSessionCompat và đồng bộ Highlight trong WebView EPUB Reader.
-> Cập nhật lần cuối: 2026-11-26
+> Cập nhật lần cuối: 2026-12-08
 
 ---
 
@@ -122,6 +122,13 @@
 
 ---
 ## Bugs & Solutions
+
+### Thiếu `DT_SONAME` Trong `libsea_g2p_rs.so` Gây `UnsatisfiedLinkError` Đường Dẫn Windows Trên Android
+- **Ngày**: 2026-12-08
+- **Vấn đề**: Nghe thử hoặc phát bất kỳ giọng VieNeu v3 Turbo / v3-Nano (ví dụ giọng Thùy Trang) đều lỗi `UnsatisfiedLinkError: dlopen failed: library "D:/work/EpubPro/.../libsea_g2p_rs.so" not found: needed by .../libsea_g2p_jni.so`, và các lần gọi sau báo `NoClassDefFoundError: com.epubpro.core.tts.SeaG2pNative`.
+- **Root cause**: Script `scripts/build-sea-g2p.ps1` build lại `libsea_g2p_rs.so` căn 16 KB nhưng thiếu cờ `-Wl,-soname,libsea_g2p_rs.so`. Khi CMake link `sea_g2p_jni` bằng `IMPORTED_LOCATION`, `lld` không thấy `DT_SONAME` nên ghi nguyên đường dẫn tuyệt đối của máy build Windows vào `DT_NEEDED` của `libsea_g2p_jni.so`.
+- **Fix**: Thêm `-C link-arg=-Wl,-soname,libsea_g2p_rs.so` và bước kiểm tra `llvm-readelf -dW` trong `scripts/build-sea-g2p.ps1`, khai báo `IMPORTED_SONAME "libsea_g2p_rs.so"` trong `CMakeLists.txt`, build lại `libsea_g2p_rs.so` rồi chạy `:core:tts:externalNativeBuildCleanDebug` để relink `libsea_g2p_jni.so` với `DT_NEEDED: [libsea_g2p_rs.so]`.
+- **Files liên quan**: `scripts/build-sea-g2p.ps1`, `core/tts/src/main/cpp/CMakeLists.txt`, `core/tts/src/main/jniLibs/arm64-v8a/libsea_g2p_rs.so`
 
 ### Regex ICU Của Android Không Nhận Cờ `UNICODE_CHARACTER_CLASS`
 - **Ngày**: 2026-11-26
@@ -335,12 +342,12 @@
 ---
 ## How-To
 
-### Biên dịch chéo Rust C-ABI (`sea-g2p`) + JNI cho Android `arm64-v8a` (2026-11-13, cập nhật 2026-11-30)
+### Biên dịch chéo Rust C-ABI (`sea-g2p`) + JNI cho Android `arm64-v8a` (2026-11-13, cập nhật 2026-12-08)
 - **Khi nào dùng:** Khi build lại hoặc nâng phiên bản thư viện G2P Rust `sea-g2p` cho `VieNeu-TTS` trên Android `arm64-v8a`.
 - **Phiên bản đang dùng:** v0.10.0, commit `dae5ca83ea45f356c43bdb70a1bcd42e8729ff16`, rustc 1.100.0, NDK 25.1.8937393. Phải khớp `SEA_G2P_URL` trong `VieNeuModelDownloader.kt` và `sea_g2p.h`.
 - **Cách thực hiện:**
-  1. Chạy `scripts/build-sea-g2p.ps1`; script checkout commit đã ghim, build `--locked --features capi`, kiểm tra căn 16 KB rồi chép vào `core/tts/src/main/jniLibs/arm64-v8a/`.
-  2. NDK r25 mặc định căn 4 KB, nên cả crate Rust (`RUSTFLAGS`) lẫn `sea_g2p_jni` (`CMakeLists.txt`) đều phải truyền `-Wl,-z,max-page-size=16384` và `common-page-size=16384` (cờ sau để `GNU_RELRO` cũng kết thúc ở biên 16 KB).
+  1. Chạy `scripts/build-sea-g2p.ps1`; script checkout commit đã ghim, build `--locked --features capi`, kiểm tra căn 16 KB (`LOAD` `0x4000`) và `DT_SONAME: [libsea_g2p_rs.so]` bằng `llvm-readelf`, rồi chép vào `core/tts/src/main/jniLibs/arm64-v8a/`.
+  2. NDK r25 mặc định căn 4 KB và `cargo` không tự gắn `SONAME` cho `.so` Android, nên `RUSTFLAGS` phải truyền đủ `-Wl,-z,max-page-size=16384`, `-Wl,-z,common-page-size=16384` và `-Wl,-soname,libsea_g2p_rs.so`; đồng thời `CMakeLists.txt` đặt `IMPORTED_SONAME "libsea_g2p_rs.so"` và chạy `:core:tts:externalNativeBuildCleanDebug` để đảm bảo `libsea_g2p_jni.so` ghi `DT_NEEDED: [libsea_g2p_rs.so]` thay vì đường dẫn host.
   3. Khi chỉ đổi cờ link, so đầu ra cũ/mới bằng chương trình C nhỏ `dlopen` từng `.so` trên máy thật với cùng `sea_g2p.bin`; hai kết quả phải trùng từng byte.
   4. Kiểm tra `core/tts/consumer-rules.pro` và `app/proguard-rules.pro` giữ lại các symbol JNI trước khi build `:app:assembleRelease`.
 

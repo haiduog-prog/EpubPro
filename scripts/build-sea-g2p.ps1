@@ -49,10 +49,11 @@ git -C $WorkDir checkout --quiet --detach $Commit
 Assert-NativeSuccess "git checkout"
 
 # common-page-size giúp vùng GNU_RELRO cũng kết thúc ở biên 16 KB.
+# -Wl,-soname bắt buộc phải có để lld ghi DT_NEEDED = libsea_g2p_rs.so (không ghi đường dẫn Windows tuyệt đối vào libsea_g2p_jni.so).
 $oldFlags = $env:RUSTFLAGS
 $oldLinker = $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER
 try {
-    $env:RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=$PageSize -C link-arg=-Wl,-z,common-page-size=$PageSize"
+    $env:RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=$PageSize -C link-arg=-Wl,-z,common-page-size=$PageSize -C link-arg=-Wl,-soname,libsea_g2p_rs.so"
     $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $linker
     cargo build --release --locked --no-default-features --features capi --target $Target `
         --manifest-path (Join-Path $WorkDir "Cargo.toml") --target-dir (Join-Path $WorkDir "target")
@@ -63,13 +64,17 @@ try {
 }
 
 $built = Join-Path $WorkDir "target/$Target/release/libsea_g2p_rs.so"
-$loads = @(& (Join-Path $bin "llvm-readelf.exe") -lW $built | Where-Object { $_ -match '^\s+LOAD\s' })
+$readelf = Join-Path $bin "llvm-readelf.exe"
+$loads = @(& $readelf -lW $built | Where-Object { $_ -match '^\s+LOAD\s' })
 Assert-NativeSuccess "llvm-readelf"
 if ($loads.Count -eq 0) { throw "Không đọc được segment LOAD của $built" }
 foreach ($line in $loads) {
     $align = [Convert]::ToInt64(($line.Trim() -split '\s+')[-1], 16)
     if ($align -lt $PageSize) { throw "Segment chưa căn 16 KB: $line" }
 }
+$soname = @(& $readelf -dW $built | Where-Object { $_ -match '\(SONAME\).*\[libsea_g2p_rs\.so\]' })
+Assert-NativeSuccess "llvm-readelf -dW"
+if ($soname.Count -eq 0) { throw "Thiếu DT_SONAME [libsea_g2p_rs.so] trong $built" }
 
 Copy-Item $built $output -Force
 Write-Host "Đã cập nhật $output"
