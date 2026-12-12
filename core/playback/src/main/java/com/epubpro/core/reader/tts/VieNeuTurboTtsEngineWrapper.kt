@@ -17,11 +17,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -36,7 +36,9 @@ import javax.inject.Singleton
  *   đầu bắt đầu đọc sau khoảng 0,3 giây.
  * - Khoảng nghỉ giữa các chunk theo bảng v3 (0,7/0,5/0,3 giây) trừ phần im lặng model tự sinh.
  * - Tốc độ đọc áp bằng time-stretch của `AudioTrack` vì Turbo không có tham số tốc độ.
- * - Prefetch chunk đầu của câu kế tiếp sau khi câu hiện tại tổng hợp xong.
+ * - Prefetch streaming: khi câu hiện tại đã đẩy hết audio vào `AudioTrack`, chunk đầu của câu kế tiếp được tổng hợp
+ *   và đẩy từng mảnh PCM vào một kênh; `speak` của câu kế đọc kênh này nên phát ngay khi mảnh đầu có,
+ *   không phải chờ cả chunk tổng hợp xong.
  *
  * @property runtimeManager Runtime dùng chung của Turbo.
  * @property pcmPlayer Bộ phát PCM float32 48 kHz.
@@ -56,7 +58,7 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
         messages: TtsMessageResolver,
     ) : this(
         runtimeManager = runtimeManager,
-        pcmPlayer = VieNeuPcmPlayer(sampleRate = VieNeuTurboEngine.SAMPLE_RATE),
+        pcmPlayer = VieNeuPcmPlayer(sampleRate = VieNeuTurboEngine.SAMPLE_RATE, bufferMs = TURBO_BUFFER_MS),
         ioDispatcher = Dispatchers.IO,
         messages = messages,
     )
@@ -89,14 +91,30 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
         val onError: (String) -> Unit,
     )
 
-    private class PrefetchData(val chunks: List<PreparedChunk>, val firstAudio: FloatArray?)
-
+    /**
+     * Kết quả prefetch dạng streaming.
+     *
+     * @property key Khoá văn bản + giọng + số luồng.
+     * @property cancelFlag Cờ huỷ truyền vào tổng hợp.
+     * @property job Job tổng hợp nền.
+     * @property chunks Danh sách chunk con đã tách; hoàn tất ngay sau khi tách, bị huỷ nếu tách lỗi.
+     * @property pieces Kênh mảnh PCM của chunk con đầu tiên; đóng bình thường khi xong, đóng kèm lỗi khi thất bại/huỷ.
+     */
     private class PrefetchEntry(
         val key: String,
         val cancelFlag: AtomicBoolean,
         val job: Job,
-        val result: Deferred<PrefetchData>,
-    )
+        val chunks: CompletableDeferred<List<PreparedChunk>>,
+        val pieces: Channel<FloatArray>,
+    ) {
+        /** Huỷ toàn bộ prefetch: bật cờ huỷ, huỷ job và đóng các kênh kết quả. */
+        fun cancel() {
+            cancelFlag.set(true)
+            job.cancel()
+            chunks.cancel()
+            pieces.close(CancellationException("Prefetch bị huỷ"))
+        }
+    }
 
     /**
      * Khởi tạo runtime Turbo ở nền (giải phóng Nano trước khi nạp).
@@ -187,9 +205,9 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
             try {
                 val isCancelled = { cancelFlag.get() || !isActive }
                 val voice = runtimeManager.resolveVoice(voiceId)
-                val cachedData = cached?.let {
+                val cachedChunks = cached?.let {
                     try {
-                        it.result.await()
+                        it.chunks.await()
                     } catch (cancelled: CancellationException) {
                         if (isCancelled()) throw cancelled
                         null
@@ -197,7 +215,8 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                         null
                     }
                 }
-                val prepared = cachedData?.chunks
+                val streamEntry = cached.takeIf { cachedChunks != null }
+                val prepared = cachedChunks
                     ?: runtimeManager.prepareChunks(text = chunk.text, threads = threads).filter { it.phonemes.isNotBlank() }
                 if (prepared.isEmpty()) {
                     synthGate.complete(Unit)
@@ -231,12 +250,8 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                     previousTail = pcm
                 }
 
-                for ((index, part) in prepared.withIndex()) {
-                    if (isCancelled()) throw CancellationException()
-                    if (index == 0 && cachedData?.firstAudio != null) {
-                        writePiece(cachedData.firstAudio, part.gapBefore, firstPieceOfChunk = true)
-                        continue
-                    }
+                /** Tổng hợp một chunk con và ghi từng mảnh ngay khi có. */
+                suspend fun synthesizeAndWrite(part: PreparedChunk) {
                     var first = true
                     runtimeManager.synthesizeChunk(
                         phonemes = part.phonemes,
@@ -248,6 +263,32 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                         writePiece(pcm, part.gapBefore, firstPieceOfChunk = first)
                         if (pcm.isNotEmpty()) first = false
                     }
+                }
+
+                /**
+                 * Đọc kênh prefetch và ghi từng mảnh của chunk con đầu.
+                 * Trả `true` nếu đọc xong; `false` nếu kênh lỗi khi chưa ghi mảnh nào (cần tổng hợp lại).
+                 */
+                suspend fun drainPrefetched(entry: PrefetchEntry, gap: ChunkGap): Boolean {
+                    var first = true
+                    while (true) {
+                        val result = entry.pieces.receiveCatching()
+                        val pcm = result.getOrNull()
+                        if (pcm == null) {
+                            val cause = result.exceptionOrNull() ?: return true
+                            if (isCancelled()) throw CancellationException()
+                            if (!first) throw IllegalStateException("Prefetch lỗi giữa chừng", cause)
+                            return false
+                        }
+                        writePiece(pcm, gap, firstPieceOfChunk = first)
+                        if (pcm.isNotEmpty()) first = false
+                    }
+                }
+
+                for ((index, part) in prepared.withIndex()) {
+                    if (isCancelled()) throw CancellationException()
+                    if (index == 0 && streamEntry != null && drainPrefetched(streamEntry, part.gapBefore)) continue
+                    synthesizeAndWrite(part)
                 }
                 synthGate.complete(Unit)
                 if (pcmPlayer.writeSilence(TRAILING_SILENCE_SAMPLES, epoch, isCancelled) < 0L) throw CancellationException()
@@ -264,13 +305,18 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                 if (!cancelFlag.get() && isActive) onError(messages.getString(R.string.tts_error_vieneu_synthesis_failed))
             } finally {
                 synthGate.complete(Unit)
+                // Tránh job prefetch mồ côi giữ khoá runtime khi speak bị ngắt giữa chừng; vô hại nếu đã xong.
+                cached?.let {
+                    it.cancelFlag.set(true)
+                    it.job.cancel()
+                }
             }
             if (completedNormally && !cancelFlag.get() && isActive) onChunkDone(chunk.id)
         }
     }
 
     /**
-     * Tổng hợp trước chunk đầu của câu kế tiếp, sau khi câu hiện tại tổng hợp xong.
+     * Tổng hợp trước chunk đầu của câu kế tiếp (streaming) sau khi câu hiện tại đã đẩy hết audio vào `AudioTrack`.
      *
      * @param chunk Câu kế tiếp.
      */
@@ -285,40 +331,39 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
             cancelPrefetchLocked()
             val cancelFlag = AtomicBoolean(false)
             val gate = currentSynthesisGate
-            val deferred = CompletableDeferred<PrefetchData>()
+            val chunksDeferred = CompletableDeferred<List<PreparedChunk>>()
+            val pieces = Channel<FloatArray>(Channel.UNLIMITED)
             val job = ensureScope().launch {
                 try {
                     gate?.await()
                     val isCancelled = { cancelFlag.get() || !isActive }
                     if (isCancelled()) {
-                        deferred.cancel()
+                        chunksDeferred.cancel()
+                        pieces.close(CancellationException("Prefetch bị huỷ"))
                         return@launch
                     }
                     val voice = runtimeManager.resolveVoice(voiceId)
                     val prepared = runtimeManager.prepareChunks(text = chunk.text, threads = threads)
                         .filter { it.phonemes.isNotBlank() }
+                    chunksDeferred.complete(prepared)
                     if (prepared.isEmpty()) {
-                        deferred.complete(PrefetchData(emptyList(), null))
+                        pieces.close()
                         return@launch
                     }
-                    val pieces = ArrayList<FloatArray>()
-                    runtimeManager.synthesizeChunk(prepared.first().phonemes, voice, VieNeuTurboParams(), threads, isCancelled) { pieces += it }
-                    if (isCancelled()) {
-                        deferred.cancel()
-                        return@launch
+                    // Callback chạy khi đang giữ khoá runtime nên chỉ trySend, không chặn.
+                    runtimeManager.synthesizeChunk(prepared.first().phonemes, voice, VieNeuTurboParams(), threads, isCancelled) {
+                        pieces.trySend(it)
                     }
-                    val audio = FloatArray(pieces.sumOf { it.size }).also { out ->
-                        var o = 0
-                        pieces.forEach { p -> p.copyInto(out, o); o += p.size }
-                    }
-                    deferred.complete(PrefetchData(prepared, audio))
+                    if (isCancelled()) pieces.close(CancellationException("Prefetch bị huỷ")) else pieces.close()
                 } catch (cancel: CancellationException) {
-                    deferred.cancel(cancel)
-                } catch (_: Exception) {
-                    deferred.cancel()
+                    chunksDeferred.cancel(cancel)
+                    pieces.close(cancel)
+                } catch (error: Exception) {
+                    chunksDeferred.cancel()
+                    pieces.close(error)
                 }
             }
-            prefetched = PrefetchEntry(key, cancelFlag, job, deferred)
+            prefetched = PrefetchEntry(key, cancelFlag, job, chunksDeferred, pieces)
         }
     }
 
@@ -458,9 +503,7 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
         if (current.key == key) {
             current
         } else {
-            current.cancelFlag.set(true)
-            current.job.cancel()
-            current.result.cancel()
+            current.cancel()
             null
         }
     }
@@ -468,11 +511,7 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
     private fun clearPrefetch() = synchronized(prefetchLock) { cancelPrefetchLocked() }
 
     private fun cancelPrefetchLocked() {
-        prefetched?.let {
-            it.cancelFlag.set(true)
-            it.job.cancel()
-            it.result.cancel()
-        }
+        prefetched?.cancel()
         prefetched = null
     }
 
@@ -485,6 +524,9 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
     private fun buildKey(text: String, voiceId: String?, threads: Int): String = "$voiceId|$threads|$text"
 
     companion object {
+        // Đệm AudioTrack 2 giây: thêm lead time để câu kế tiếp kịp tổng hợp; pause/tua vẫn tức thì vì pauseAndFlush xả đệm.
+        private const val TURBO_BUFFER_MS = 2_000
+
         // Đệm 160 ms im lặng cuối câu để AudioTrack không underrun khi TtsService xếp câu kế tiếp.
         private const val TRAILING_SILENCE_SAMPLES = (VieNeuTurboEngine.SAMPLE_RATE * 160) / 1_000
     }

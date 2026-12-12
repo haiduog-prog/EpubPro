@@ -22,11 +22,13 @@ import kotlin.math.min
  * đồng thời theo dõi `playbackHeadPosition` để đồng bộ highlight đúng thời điểm âm thanh kết thúc.
  *
  * @property sampleRate Tần số lấy mẫu đầu ra (Hz), mặc định 24.000 Hz.
+ * @property bufferMs Độ dài đệm [AudioTrack] tính bằng mili-giây (tối thiểu bằng đệm nhỏ nhất của phần cứng), mặc định 1.000 ms.
  * @property audioManager Dịch vụ hệ thống quản lý AudioFocus (chỉ truyền khi phát độc lập như preview).
  * @property onAudioFocusLost Callback gọi khi bị mất AudioFocus tạm thời hoặc vĩnh viễn.
  */
 open class VieNeuPcmPlayer(
     private val sampleRate: Int = VieNeuNanoEngine.SAMPLE_RATE,
+    private val bufferMs: Int = 1_000,
     private val audioManager: AudioManager? = null,
     private val onAudioFocusLost: (() -> Unit)? = null,
 ) : Closeable {
@@ -93,7 +95,7 @@ open class VieNeuPcmPlayer(
         )
         check(minBytes > 0) { "Thiết bị không hỗ trợ PCM float $sampleRate Hz (code=$minBytes)" }
 
-        val bufferBytes = max(minBytes, sampleRate * Float.SIZE_BYTES)
+        val bufferBytes = max(minBytes.toLong(), sampleRate.toLong() * Float.SIZE_BYTES * bufferMs / 1_000L).toInt()
         val format = AudioFormat.Builder()
             .setSampleRate(sampleRate)
             .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)

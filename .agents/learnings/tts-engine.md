@@ -137,6 +137,13 @@
 - **Fix**: Compile với cờ trong `try`, bắt `IllegalArgumentException` thì compile lại không cờ. Test instrumented so token id trên máy với SDK để chứng minh đường Android vẫn khớp.
 - **Files liên quan**: `core/tts/src/main/java/com/epubpro/core/tts/VieNeuTurboTokenizer.kt`, `core/tts/src/androidTest/java/com/epubpro/core/tts/VieNeuTurboEngineInstrumentedTest.kt`
 
+### Khoảng Lặng 2–3 Giây Giữa Hai Câu Khi Đọc Bằng Turbo
+- **Ngày**: 2026-12-10
+- **Vấn đề**: Turbo đọc trơn trong một câu nhưng giữa hai `TtsChunk` có khoảng lặng 2–3 giây.
+- **Root cause**: Callback `onAudio` ghi `WRITE_BLOCKING` ngay khi đang giữ `lifecycleMutex`, nên prefetch câu kế chỉ chạy được khi `synthGate` mở, tức lúc `AudioTrack` (đệm 1 giây) chỉ còn khoảng 1,2 giây audio. Prefetch lại gom đủ chunk con đầu (140 ký tự, 8–10 giây audio, mất 3,6–4,5 giây ở RTF 0,45) rồi mới trả, và `speak` phải `await` hết phần đó.
+- **Fix**: Prefetch streaming: `PrefetchEntry` gồm `chunks: CompletableDeferred` và `pieces: Channel<FloatArray>(UNLIMITED)`. `onAudio` chỉ `trySend`, còn `speak` đọc kênh và phát ngay khi có mảnh đầu. Nếu kênh lỗi trước khi có mảnh nào thì tổng hợp lại. `finally` của `speak` huỷ job prefetch đã consume. Đệm `AudioTrack` của Turbo tăng lên 2 giây (`VieNeuPcmPlayer(bufferMs = 2_000)`), Nano giữ 1 giây.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/VieNeuTurboTtsEngineWrapper.kt`, `core/tts/src/main/java/com/epubpro/core/tts/VieNeuPcmPlayer.kt`, `core/playback/src/test/java/com/epubpro/core/reader/tts/VieNeuTurboTtsEngineWrapperTest.kt`
+
 ### Time-Stretch `AudioTrack` Làm `onChunkDone` Báo Xong Sớm Khi Đọc Chậm
 - **Ngày**: 2026-11-26
 - **Vấn đề**: Với Turbo ở tốc độ 0,5x, highlight và chuyển câu chạy trước giọng đọc vài giây.
