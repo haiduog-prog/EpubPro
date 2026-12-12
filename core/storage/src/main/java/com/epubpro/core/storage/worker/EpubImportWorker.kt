@@ -14,8 +14,13 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.reader.engine.EpubEngine
+import com.epubpro.domain.model.ChapterDescriptor
 import com.epubpro.domain.model.ImportJobStatus
+import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
+import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -32,7 +37,10 @@ import java.io.File
 class EpubImportWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted workerParams: WorkerParameters,
-    private val onlineNovelRepository: OnlineNovelRepository
+    private val onlineNovelRepository: OnlineNovelRepository,
+    private val bookRepository: BookRepository,
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
+    private val epubEngine: EpubEngine
 ) : CoroutineWorker(appContext, workerParams) {
 
     private val notificationManager =
@@ -50,6 +58,7 @@ class EpubImportWorker @AssistedInject constructor(
         val autoScanCharacters = inputData.getBoolean(KEY_AUTO_SCAN_CHARACTERS, true)
         val novelId = inputData.getString(KEY_NOVEL_ID)
         val contentType = inputData.getString(KEY_CONTENT_TYPE)
+        val localBookId = inputData.getString(KEY_LOCAL_BOOK_ID)
 
         createNotificationChannel()
 
@@ -142,6 +151,10 @@ class EpubImportWorker @AssistedInject constructor(
                     updateWorkerProgress(status)
 
                     if (status.isCompleted) {
+                        linkUploadedNovelAndSyncProgress(
+                            localBookId = localBookId,
+                            remoteNovelId = status.novelId
+                        )
                         showSuccessNotification(title = bookTitle)
                         return finish(
                             Result.success(
@@ -378,6 +391,53 @@ class EpubImportWorker @AssistedInject constructor(
         return PendingIntent.getActivity(appContext, 0, launchIntent, flags)
     }
 
+    /**
+     * Sau khi upload một sách từ thư viện cục bộ lên VPS thành công, tự động gắn `onlineNovelId`
+     * vào bản ghi sách trong Room và đẩy ngay tiến độ đọc hiện tại lên server (nếu đã đọc dở).
+     *
+     * Số chương được chuẩn hóa bằng header chương của file EPUB giống trình đọc; nếu không đọc được
+     * sách/file hoặc header rỗng thì chỉ gắn `onlineNovelId`, không đẩy tiến độ để tránh đẩy số sai.
+     *
+     * @param localBookId ID sách cục bộ trong Room.
+     * @param remoteNovelId ID truyện trên server sau khi upload xong.
+     */
+    private suspend fun linkUploadedNovelAndSyncProgress(
+        localBookId: String?,
+        remoteNovelId: String?
+    ) {
+        val bookId = localBookId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val novelId = remoteNovelId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        try {
+            bookRepository.updateOnlineNovelId(bookId, novelId)
+            val progress = bookRepository.getReadingProgressDirect(bookId) ?: return
+            val book = bookRepository.getBookById(bookId) ?: return
+            val bookFile = File(book.filePath)
+            if (!bookFile.isFile) return
+            val descriptors = epubEngine.extractChapterHeaders(bookFile).map { header ->
+                ChapterDescriptor(
+                    index = header.index,
+                    title = header.title,
+                    entryName = header.entryName
+                )
+            }
+            val payload = buildUploadProgressPayload(
+                descriptors = descriptors,
+                progress = progress,
+                book = book,
+                bookId = bookId,
+                novelId = novelId
+            ) ?: return
+            readingProgressSyncCoordinator.scheduleSync(
+                syncPayload = payload,
+                trigger = ReadingProgressSyncTrigger.IMMEDIATE
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Gắn truyện/đẩy tiến độ là việc phụ, không làm hỏng kết quả upload.
+        }
+    }
+
     companion object {
         const val UNIQUE_WORK_NAME = "epub_import_work"
         const val CHANNEL_ID = "epub_import_channel"
@@ -395,6 +455,7 @@ class EpubImportWorker @AssistedInject constructor(
         const val KEY_AUTO_SCAN_CHARACTERS = "auto_scan_characters"
         const val KEY_NOVEL_ID = "novel_id"
         const val KEY_CONTENT_TYPE = "content_type"
+        const val KEY_LOCAL_BOOK_ID = "local_book_id"
 
         const val KEY_PROGRESS = "progress"
         const val KEY_CURRENT_STEP = "current_step"

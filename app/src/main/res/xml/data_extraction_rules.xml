@@ -3,15 +3,20 @@
     Quy tắc sao lưu cho Android 12+ (API 31+).
     Loại trừ phiên đăng nhập (access/refresh token) và cấu hình server có thể chứa khóa cũ dạng thô,
     để bản sao lưu đám mây hoặc chuyển dữ liệu sang máy mới không mang theo phiên đăng nhập.
+    Tiến độ đọc online và hàng đợi đồng bộ tiến độ cũng bị loại trừ vì gắn với tài khoản đăng nhập.
     Các bí mật mã hóa bằng Android Keystore nằm trong noBackupFilesDir nên vốn không được sao lưu.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="epubpro_auth_prefs.xml" />
         <exclude domain="sharedpref" path="server_settings_prefs.xml" />
+        <exclude domain="sharedpref" path="online_reading_progress_prefs.xml" />
+        <exclude domain="sharedpref" path="reading_progress_pending_sync_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="epubpro_auth_prefs.xml" />
         <exclude domain="sharedpref" path="server_settings_prefs.xml" />
+        <exclude domain="sharedpref" path="online_reading_progress_prefs.xml" />
+        <exclude domain="sharedpref" path="reading_progress_pending_sync_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

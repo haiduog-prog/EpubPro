@@ -9,12 +9,19 @@ import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.NextWebChapter
 import com.epubpro.core.storage.WebNovelNextChapterLoader
 import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.storage.network.ReadingProgressSyncManager
 import com.epubpro.domain.model.AiChapterStatus
 import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.ChapterDescriptor
+import com.epubpro.domain.model.ChapterNumberNormalizer
 import com.epubpro.domain.model.ReadingProgress
+import com.epubpro.domain.model.ReadingProgressSource
+import com.epubpro.domain.model.ReadingProgressSyncPayload
+import com.epubpro.domain.model.ReadingProgressSyncTrigger
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.repository.AiChapterRepository
 import com.epubpro.domain.repository.BookRepository
+import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,7 +60,8 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
     private val epubEngine: EpubEngine,
     private val convertStore: ConvertDictionaryStore,
     private val webNovelSources: WebNovelSourceStore,
-    private val nextChapterLoader: WebNovelNextChapterLoader
+    private val nextChapterLoader: WebNovelNextChapterLoader,
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
 ) {
     private data class Session(
         val book: Book,
@@ -135,15 +143,52 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
         progressPercentage: Float
     ) {
         val totalChapters = activeSession.headers.size.coerceAtLeast(1)
-        bookRepository.saveReadingProgress(
-            ReadingProgress(
-                bookId = activeSession.book.id,
-                currentCfi = "",
-                chapterIndex = chapterIndex,
-                pageIndex = 1,
-                progressPercentage = progressPercentage.coerceIn(0f, 1f),
-                totalChapters = totalChapters
+        val now = System.currentTimeMillis()
+        val clampedProgress = progressPercentage.coerceIn(0f, 1f)
+        val localProgress = ReadingProgress(
+            bookId = activeSession.book.id,
+            currentCfi = "",
+            chapterIndex = chapterIndex,
+            pageIndex = 1,
+            progressPercentage = clampedProgress,
+            totalChapters = totalChapters,
+            updatedAt = now
+        )
+        val descriptors = activeSession.headers.map { header ->
+            ChapterDescriptor(
+                index = header.index,
+                title = header.title,
+                entryName = header.entryName
             )
+        }
+        val canonicalChapterNumber = ChapterNumberNormalizer.toCanonicalChapterNumber(
+            chapters = descriptors,
+            epubChapterIndex = chapterIndex
+        )
+        val contentTotalChapters = ChapterNumberNormalizer.countContentChapters(descriptors)
+        val syncPayload = ReadingProgressSyncPayload(
+            syncKey = ReadingProgressSyncManager.buildSyncKey(
+                localBookId = activeSession.book.id,
+                onlineNovelId = activeSession.book.onlineNovelId
+            ),
+            localBookId = activeSession.book.id,
+            onlineNovelId = activeSession.book.onlineNovelId,
+            bookTitle = activeSession.book.title,
+            bookAuthor = activeSession.book.author,
+            chapterNumber = canonicalChapterNumber,
+            chapterProgress = if (clampedProgress >= 1f) 1f else 0f,
+            overallProgress = clampedProgress,
+            totalChapters = contentTotalChapters,
+            paragraphIndex = 0,
+            anchorText = null,
+            updatedAt = now,
+            source = ReadingProgressSource.TTS_PLAYBACK
+        )
+        // Ghi trực tiếp Room (đảm bảo tuần tự trong suspend call) và xếp lịch đồng bộ ngay lên backend.
+        bookRepository.saveReadingProgress(localProgress)
+        readingProgressSyncCoordinator.scheduleSync(
+            syncPayload = syncPayload,
+            trigger = ReadingProgressSyncTrigger.IMMEDIATE
         )
     }
     fun clear() {

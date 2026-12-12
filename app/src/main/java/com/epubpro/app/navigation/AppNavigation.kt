@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -56,7 +57,8 @@ fun AppNavHost(
     openBookRequests: Flow<TtsOpenBookRequest> = emptyFlow(),
     openLibraryRequests: Flow<Unit> = emptyFlow(),
     openComicRequests: Flow<String> = emptyFlow(),
-    openBrowserRequests: Flow<String> = emptyFlow()
+    openBrowserRequests: Flow<String> = emptyFlow(),
+    sessionExpiredEvents: Flow<Unit> = emptyFlow()
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -109,6 +111,21 @@ fun AppNavHost(
                     saveState = false
                 }
                 launchSingleTop = true
+            }
+        }
+    }
+
+    LaunchedEffect(navController, sessionExpiredEvents) {
+        sessionExpiredEvents.collect {
+            Toast.makeText(
+                appContext,
+                appContext.getString(R.string.online_download_error_session_expired),
+                Toast.LENGTH_LONG
+            ).show()
+            if (navController.currentDestination?.route != Screen.Login.route) {
+                navController.navigate(Screen.Login.route) {
+                    launchSingleTop = true
+                }
             }
         }
     }

@@ -1,7 +1,9 @@
 package com.epubpro.feature.profile.auth
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.User
 import com.epubpro.domain.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -15,22 +17,34 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Trạng thái giao diện của màn hình Xác thực Đăng nhập.
+ * Trạng thái giao diện của màn hình Xác thực Đăng nhập bằng Email và Mật khẩu (Supabase Auth).
+ *
+ * @property email Địa chỉ email người dùng đang nhập.
+ * @property password Mật khẩu người dùng đang nhập.
+ * @property isPasswordVisible Cờ bật/tắt hiển thị ký tự mật khẩu.
+ * @property isLoading Cờ đang gửi yêu cầu đăng nhập.
+ * @property errorMessage Thông báo lỗi động từ máy chủ/repository nếu có.
+ * @property errorMessageRes Mã string resource cho lỗi validation cục bộ hoặc lỗi mặc định.
+ * @property isForgotPasswordDialogOpen Trạng thái mở hộp thoại quên mật khẩu.
+ * @property forgotPasswordEmail Email nhập trong hộp thoại khôi phục mật khẩu.
+ * @property forgotPasswordSuccessMessage Email đã gửi liên kết khôi phục thành công nếu có.
+ * @property isForgotPasswordLoading Cờ đang gửi yêu cầu khôi phục mật khẩu.
  */
 data class AuthUiState(
-    val email: String = "haiduog@gmail.com",
-    val password: String = "123456",
+    val email: String = "",
+    val password: String = "",
     val isPasswordVisible: Boolean = false,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
+    @StringRes val errorMessageRes: Int? = null,
     val isForgotPasswordDialogOpen: Boolean = false,
-    val forgotPasswordEmail: String = "haiduog@gmail.com",
+    val forgotPasswordEmail: String = "",
     val forgotPasswordSuccessMessage: String? = null,
     val isForgotPasswordLoading: Boolean = false
 )
 
 /**
- * Các sự kiện điều hướng hoặc thông báo phản hồi (One-shot UI Effect) từ AuthViewModel.
+ * Các sự kiện điều hướng hoặc thông báo phản hồi (One-shot UI Effect) từ [AuthViewModel].
  */
 sealed class AuthUiEffect {
     /** Đăng nhập thành công */
@@ -41,7 +55,7 @@ sealed class AuthUiEffect {
 }
 
 /**
- * ViewModel phụ trách quản lý logic xác thực người dùng cho màn hình Đăng nhập.
+ * ViewModel phụ trách quản lý logic xác thực người dùng bằng Email và Mật khẩu qua Supabase Auth.
  *
  * @param authRepository Đối tượng Repository cung cấp các phương thức xác thực tài khoản.
  */
@@ -62,7 +76,7 @@ class AuthViewModel @Inject constructor(
      * @param email Chuỗi ký tự email mới.
      */
     fun onEmailChanged(email: String) {
-        _uiState.update { it.copy(email = email, errorMessage = null) }
+        _uiState.update { it.copy(email = email, errorMessage = null, errorMessageRes = null) }
     }
 
     /**
@@ -71,7 +85,7 @@ class AuthViewModel @Inject constructor(
      * @param password Chuỗi ký tự mật khẩu mới.
      */
     fun onPasswordChanged(password: String) {
-        _uiState.update { it.copy(password = password, errorMessage = null) }
+        _uiState.update { it.copy(password = password, errorMessage = null, errorMessageRes = null) }
     }
 
     /**
@@ -134,71 +148,56 @@ class AuthViewModel @Inject constructor(
                     it.copy(forgotPasswordSuccessMessage = targetEmail)
                 }
             }.onFailure { error ->
+                val msg = error.message?.takeIf { it.isNotBlank() }
                 _uiState.update {
-                    it.copy(errorMessage = error.message ?: "Không thể gửi yêu cầu khôi phục.")
+                    it.copy(
+                        errorMessage = msg,
+                        errorMessageRes = if (msg == null) R.string.auth_error_forgot_password_failed else null
+                    )
                 }
             }
         }
     }
 
     /**
-     * Xử lý thực hiện Đăng nhập tài khoản bằng Email và Mật khẩu.
+     * Xử lý thực hiện Đăng nhập tài khoản bằng Email và Mật khẩu trực tiếp qua Supabase Auth.
      */
     fun login() {
         val state = _uiState.value
+        if (state.isLoading) return
+
         val email = state.email.trim()
-        val password = state.password.trim()
+        val password = state.password
 
         if (email.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Vui lòng nhập địa chỉ email.") }
+            _uiState.update {
+                it.copy(errorMessage = null, errorMessageRes = R.string.auth_error_email_required)
+            }
             return
         }
-        if (password.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Vui lòng nhập mật khẩu.") }
+        if (password.isEmpty()) {
+            _uiState.update {
+                it.copy(errorMessage = null, errorMessageRes = R.string.auth_error_password_required)
+            }
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, errorMessageRes = null) }
             val result = authRepository.login(email, password)
             _uiState.update { it.copy(isLoading = false) }
 
             result.onSuccess { user ->
                 _effects.send(AuthUiEffect.LoginSuccess(user))
             }.onFailure { error ->
+                val msg = error.message?.takeIf { it.isNotBlank() }
                 _uiState.update {
-                    it.copy(errorMessage = error.message ?: "Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.")
+                    it.copy(
+                        errorMessage = msg,
+                        errorMessageRes = if (msg == null) R.string.auth_error_login_failed else null
+                    )
                 }
             }
         }
-    }
-
-    /**
-     * Hoàn tất đăng nhập bằng tài khoản Google sau khi Google Sign-In trả kết quả.
-     *
-     * @param idToken ID token Google nếu OAuth client đã cấu hình.
-     * @param email Email tài khoản Google.
-     * @param displayName Tên hiển thị tài khoản Google.
-     */
-    fun loginWithGoogle(idToken: String?, email: String?, displayName: String?) {
-        if (_uiState.value.isLoading) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val result = authRepository.loginWithGoogle(idToken, email, displayName)
-            _uiState.update { it.copy(isLoading = false) }
-            result.onSuccess { user ->
-                _effects.send(AuthUiEffect.LoginSuccess(user))
-            }.onFailure { error ->
-                _uiState.update {
-                    it.copy(errorMessage = error.message)
-                }
-            }
-        }
-    }
-    /**
-     * Hiển thị lỗi khi Google Sign-In bị hủy hoặc trả về kết quả không hợp lệ.
-     */
-    fun showGoogleSignInError(message: String) {
-        _uiState.update { it.copy(errorMessage = message) }
     }
 }

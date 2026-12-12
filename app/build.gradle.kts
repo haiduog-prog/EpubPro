@@ -19,8 +19,8 @@ android {
     defaultConfig {
         applicationId = "com.epubpro.app"
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
 
         ndk {
             abiFilters.addAll(setOf("arm64-v8a", "armeabi-v7a"))
@@ -110,6 +110,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.activity.compose)
 
     implementation(platform(libs.androidx.compose.bom))
@@ -120,6 +121,8 @@ dependencies {
     implementation(libs.androidx.media)
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.hilt.work)
+    implementation(libs.coil.compose)
+    implementation(libs.okhttp)
     kapt(libs.androidx.hilt.compiler)
 
     testImplementation(libs.junit4)

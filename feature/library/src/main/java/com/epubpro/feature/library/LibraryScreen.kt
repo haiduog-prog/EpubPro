@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
@@ -62,6 +63,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -331,13 +333,23 @@ fun LibraryScreen(
         )
     }
 
+    var pendingUploadBook by remember { mutableStateOf<com.epubpro.domain.model.Book?>(null) }
+    var pendingUploadBookAction by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
-        uploadPickerLauncher.launch("*/*")
+        val bookAction = pendingUploadBookAction
+        pendingUploadBookAction = null
+        if (bookAction != null) {
+            viewModel.uploadLibraryBookToServer(bookAction.first, bookAction.second)
+        } else {
+            uploadPickerLauncher.launch("*/*")
+        }
     }
 
     val onStartUpload = {
+        pendingUploadBookAction = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -345,6 +357,76 @@ fun LibraryScreen(
         } else {
             uploadPickerLauncher.launch("*/*")
         }
+    }
+
+    val onStartUploadLibraryBook: (String, Boolean) -> Unit = { bookId, isTranslated ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingUploadBookAction = bookId to isTranslated
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.uploadLibraryBookToServer(bookId, isTranslated)
+        }
+    }
+
+    pendingUploadBook?.let { bookToUpload ->
+        var isTranslated by remember(bookToUpload.id) { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { pendingUploadBook = null },
+            title = { Text(stringResource(R.string.library_upload_book_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.library_upload_book_dialog_desc, bookToUpload.title),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isTranslated = true }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        RadioButton(selected = isTranslated, onClick = { isTranslated = true })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.library_upload_option_translated),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isTranslated = false }
+                            .padding(vertical = 4.dp)
+                    ) {
+                        RadioButton(selected = !isTranslated, onClick = { isTranslated = false })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.library_upload_option_original),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingUploadBook = null
+                        onStartUploadLibraryBook(bookToUpload.id, isTranslated)
+                    }
+                ) {
+                    Text(stringResource(R.string.library_upload_action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUploadBook = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     if (showAddBookBottomSheet) {
@@ -516,6 +598,13 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onStartUpload) {
+                        Icon(
+                            imageVector = Icons.Default.CloudUpload,
+                            contentDescription = stringResource(R.string.add_book_upload),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(onClick = onNavigateToOnlineLibrary) {
                         Icon(
                             imageVector = Icons.Default.CloudDownload,
@@ -721,6 +810,11 @@ fun LibraryScreen(
                                 onClick = { onBookClick(item.book.id, item.book.sourceFormat) },
                                 onDelete = { pendingDeleteBookId = item.book.id },
                                 onAddShortcut = { viewModel.addHomeScreenShortcut(item.book) },
+                                onUploadToServer = if (!item.book.sourceFormat.isComic) {
+                                    { pendingUploadBook = item.book }
+                                } else {
+                                    null
+                                },
                                 onExport = { format ->
                                     pendingExportBookId = item.book.id
                                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -911,6 +1005,7 @@ private fun SyncProgressWidget(
  * @param onDelete Callback khi người dùng chọn xóa sách.
  * @param onExport Callback khi người dùng chọn xuất file sách ra ngoài, nhận định dạng xuất.
  * @param onAddShortcut Callback khi người dùng chọn ghim lối tắt sách ra màn hình chính.
+ * @param onUploadToServer Callback khi người dùng chọn tải sách EPUB lên VPS (null nếu không hỗ trợ).
  */
 @Composable
 fun BookCard(
@@ -918,7 +1013,8 @@ fun BookCard(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onExport: (BookExportFormat) -> Unit = {},
-    onAddShortcut: () -> Unit = {}
+    onAddShortcut: () -> Unit = {},
+    onUploadToServer: (() -> Unit)? = null
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val exportFormat = remember(item.book.filePath) { bookExportFormat(item.book.filePath) }
@@ -1012,6 +1108,31 @@ fun BookCard(
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false }
                             ) {
+                                onUploadToServer?.let { uploadAction ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    if (item.book.onlineNovelId.isNullOrBlank()) {
+                                                        R.string.library_upload_book_to_vps
+                                                    } else {
+                                                        R.string.library_update_book_on_vps
+                                                    }
+                                                )
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            uploadAction()
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.CloudUpload,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    )
+                                }
                                 exportFormat?.let { format ->
                                     DropdownMenuItem(
                                         text = {

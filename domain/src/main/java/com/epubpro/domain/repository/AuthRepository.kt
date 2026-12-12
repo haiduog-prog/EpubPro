@@ -15,6 +15,12 @@ interface AuthRepository {
     val authState: Flow<AuthState>
 
     /**
+     * Luồng sự kiện một lần phát ra khi phiên đăng nhập hết hạn và làm mới token thất bại (HTTP 401),
+     * dùng để điều hướng người dùng quay về màn hình đăng nhập.
+     */
+    val sessionExpiredEvents: Flow<Unit>
+
+    /**
      * Lấy thông tin tài khoản người dùng hiện tại nếu đã đăng nhập.
      *
      * @return [User] nếu đã đăng nhập, hoặc null nếu chưa xác thực.

@@ -1,5 +1,6 @@
 package com.epubpro.feature.profile.auth
 
+import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.AuthProvider
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.User
@@ -7,6 +8,7 @@ import com.epubpro.domain.repository.AuthRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -36,6 +38,7 @@ class AuthViewModelTest {
         Dispatchers.setMain(testDispatcher)
         mockAuthRepository = mock()
         whenever(mockAuthRepository.authState).thenReturn(authStateFlow)
+        whenever(mockAuthRepository.sessionExpiredEvents).thenReturn(emptyFlow())
         viewModel = AuthViewModel(mockAuthRepository)
     }
 
@@ -45,12 +48,13 @@ class AuthViewModelTest {
     }
 
     @Test
-    fun testInitialUiStateHasDefaultCredentials() {
+    fun testInitialUiStateIsEmpty() {
         val state = viewModel.uiState.value
-        assertEquals("haiduog@gmail.com", state.email)
-        assertEquals("123456", state.password)
+        assertEquals("", state.email)
+        assertEquals("", state.password)
         assertFalse(state.isLoading)
         assertNull(state.errorMessage)
+        assertNull(state.errorMessageRes)
     }
 
     @Test
@@ -66,28 +70,40 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun testLoginValidationSetsStringResources() {
+        viewModel.login()
+        assertEquals(R.string.auth_error_email_required, viewModel.uiState.value.errorMessageRes)
+
+        viewModel.onEmailChanged("ban@example.com")
+        viewModel.login()
+        assertEquals(R.string.auth_error_password_required, viewModel.uiState.value.errorMessageRes)
+    }
+
+    @Test
     fun testLoginSuccessSendsEffect() = runTest {
         val testUser = User(
             id = "u1",
-            email = "haiduog@gmail.com",
-            displayName = "Haiduog",
+            email = "ban@example.com",
+            displayName = "Ban",
             provider = AuthProvider.EMAIL
         )
-        whenever(mockAuthRepository.login(any(), any())).thenReturn(Result.success(testUser))
+        whenever(mockAuthRepository.login("ban@example.com", "secret123")).thenReturn(Result.success(testUser))
 
+        viewModel.onEmailChanged("  ban@example.com  ")
+        viewModel.onPasswordChanged("secret123")
         viewModel.login()
 
         advanceUntilIdle()
 
         val effect = viewModel.effects.first()
         assertTrue(effect is AuthUiEffect.LoginSuccess)
-        assertEquals("Haiduog", (effect as AuthUiEffect.LoginSuccess).user.displayName)
+        assertEquals("Ban", (effect as AuthUiEffect.LoginSuccess).user.displayName)
     }
 
     @Test
     fun testLoginFailureShowsErrorMessage() = runTest {
         whenever(mockAuthRepository.login(any(), any()))
-            .thenReturn(Result.failure(IllegalArgumentException("Email không đúng.")))
+            .thenReturn(Result.failure(IllegalArgumentException("Email hoặc mật khẩu không chính xác.")))
 
         viewModel.onEmailChanged("wrong@example.com")
         viewModel.onPasswordChanged("wrongpass")
@@ -96,26 +112,7 @@ class AuthViewModelTest {
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertNotNull(state.errorMessage)
-        assertEquals("Email không đúng.", state.errorMessage)
+        assertEquals("Email hoặc mật khẩu không chính xác.", state.errorMessage)
+        assertNull(state.errorMessageRes)
     }
-    @Test
-    fun testGoogleLoginSuccessSendsEffect() = runTest {
-        val testUser = User(
-            id = "google-u1",
-            email = "google@example.com",
-            displayName = "Google User",
-            provider = AuthProvider.GOOGLE
-        )
-        whenever(mockAuthRepository.loginWithGoogle("id-token", "google@example.com", "Google User"))
-            .thenReturn(Result.success(testUser))
-
-        viewModel.loginWithGoogle("id-token", "google@example.com", "Google User")
-        advanceUntilIdle()
-
-        val effect = viewModel.effects.first()
-        assertTrue(effect is AuthUiEffect.LoginSuccess)
-        assertEquals("google@example.com", (effect as AuthUiEffect.LoginSuccess).user.email)
-    }
-
 }

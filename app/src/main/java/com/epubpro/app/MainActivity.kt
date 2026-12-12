@@ -27,6 +27,7 @@ import com.epubpro.core.reader.tts.TtsWidgetContract
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.TtsBubblePreferencesManager
 import com.epubpro.domain.model.BookSourceFormat
+import com.epubpro.domain.repository.AuthRepository
 import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
@@ -50,6 +51,9 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var appLockManager: AppLockManager
+
+    @Inject
+    lateinit var authRepository: AuthRepository
 
     private val intentViewModel: MainIntentViewModel by viewModels()
     private var bubbleStartupRestored = false
@@ -82,7 +86,8 @@ class MainActivity : FragmentActivity() {
                         openBookRequests = intentViewModel.openBookRequests,
                         openLibraryRequests = intentViewModel.openLibraryRequests,
                         openComicRequests = intentViewModel.openComicRequests,
-                        openBrowserRequests = intentViewModel.openBrowserRequests
+                        openBrowserRequests = intentViewModel.openBrowserRequests,
+                        sessionExpiredEvents = authRepository.sessionExpiredEvents
                     )
                 }
             }

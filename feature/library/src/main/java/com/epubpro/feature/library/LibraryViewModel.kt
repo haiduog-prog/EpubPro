@@ -653,6 +653,79 @@ class LibraryViewModel @Inject constructor(
     }
 
     /**
+     * Tải trực tiếp một cuốn sách EPUB đã có sẵn trong thư viện cục bộ lên máy chủ VPS.
+     *
+     * Sau khi server xử lý xong, [EpubImportWorker] sẽ tự gắn `onlineNovelId` ngược vào bản ghi sách
+     * trong Room và đẩy tiến độ đọc hiện tại lên backend.
+     *
+     * @param bookId Mã định danh cuốn sách trong thư viện cục bộ.
+     * @param isTranslated `true` nếu sách đã dịch tiếng Việt, `false` nếu là bản gốc chưa dịch.
+     */
+    fun uploadLibraryBookToServer(bookId: String, isTranslated: Boolean = true) {
+        viewModelScope.launch {
+            try {
+                val book = bookRepository.getBookById(bookId)
+                if (book == null) {
+                    _events.send(UserMessage(R.string.upload_prepare_failed))
+                    return@launch
+                }
+                if (book.sourceFormat.isComic) {
+                    _events.send(UserMessage(R.string.library_upload_comic_unsupported))
+                    return@launch
+                }
+                val sourceFile = storageManager.getBookFile(book.filePath)
+                if (!sourceFile.isFile) {
+                    _events.send(UserMessage(R.string.upload_prepare_failed))
+                    return@launch
+                }
+
+                isDialogDismissedByUser = false
+                val displayFileName = "${book.title.trim().ifEmpty { "book" }}.epub"
+                _uploadJobState.value = ImportJobStatus(
+                    jobId = "",
+                    novelId = book.onlineNovelId,
+                    title = book.title,
+                    status = "pending",
+                    currentStep = context.getString(R.string.epub_import_notification_starting),
+                    currentChapter = 0,
+                    totalChapters = book.totalChapters,
+                    progressPercentage = 0,
+                    errorMessage = null,
+                    createdAt = null,
+                    completedAt = null
+                )
+
+                val enqueued = epubImportScheduler.enqueueLocalBook(
+                    sourceFile = sourceFile,
+                    localBookId = book.id,
+                    originalName = displayFileName,
+                    isTranslated = isTranslated,
+                    autoScanCharacters = true,
+                    novelId = book.onlineNovelId
+                )
+                if (enqueued) {
+                    hasActiveUploadSession = true
+                    _events.send(UserMessage(R.string.upload_started_background))
+                } else {
+                    hasActiveUploadSession = false
+                    _events.send(UserMessage(R.string.upload_already_running))
+                    _uploadJobState.value = null
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: BookFileTooLargeException) {
+                hasActiveUploadSession = false
+                _events.send(UserMessage(R.string.book_import_error_too_large, listOf(error.limitMiB)))
+                _uploadJobState.value = null
+            } catch (_: Exception) {
+                hasActiveUploadSession = false
+                _events.send(UserMessage(R.string.upload_prepare_failed))
+                _uploadJobState.value = null
+            }
+        }
+    }
+
+    /**
      * Ẩn hộp thoại tiến trình trên giao diện mà không làm hủy tác vụ Worker đang chạy ngầm.
      */
     fun dismissUploadDialog() {

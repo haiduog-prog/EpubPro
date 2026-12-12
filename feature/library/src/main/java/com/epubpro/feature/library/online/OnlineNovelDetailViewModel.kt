@@ -9,6 +9,8 @@ import com.epubpro.core.storage.worker.OnlineNovelDownloadWorker
 import com.epubpro.domain.model.OnlineNovelDetail
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
+import com.epubpro.domain.repository.OnlineReadingProgressRepository
+import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import androidx.work.WorkInfo
 import kotlinx.coroutines.Job
@@ -34,6 +36,7 @@ data class NovelDetailUiState(
     val isDownloaded: Boolean = false,
     val downloadPercent: Int? = null,
     val translatingChapterIndex: Int? = null,
+    val lastReadChapterNumber: Int? = null,
     val errorMessage: String? = null,
     val userMessage: String? = null
 )
@@ -47,7 +50,9 @@ class OnlineNovelDetailViewModel @Inject constructor(
     private val onlineNovelRepository: OnlineNovelRepository,
     private val bookRepository: BookRepository,
     private val aiPreferencesManager: AiPreferencesManager,
-    private val onlineDownloadScheduler: OnlineNovelDownloadScheduler
+    private val onlineDownloadScheduler: OnlineNovelDownloadScheduler,
+    private val onlineReadingProgressRepository: OnlineReadingProgressRepository,
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
 ) : ViewModel() {
 
     private val novelId: String = checkNotNull(savedStateHandle["novelId"])
@@ -63,6 +68,18 @@ class OnlineNovelDetailViewModel @Inject constructor(
         loadDetail()
         checkIfDownloaded()
         observeDownloadWork()
+        observeReadingProgress()
+    }
+
+    /**
+     * Quan sát tiến độ đọc của bộ truyện này (được cập nhật cả từ đọc trên máy lẫn kéo từ backend).
+     */
+    private fun observeReadingProgress() {
+        viewModelScope.launch {
+            onlineReadingProgressRepository.observeProgress(novelId).collect { progress ->
+                _uiState.update { it.copy(lastReadChapterNumber = progress?.chapterNumber) }
+            }
+        }
     }
 
     /**
@@ -150,11 +167,17 @@ class OnlineNovelDetailViewModel @Inject constructor(
     }
 
     /**
-     * Tải thông tin chi tiết và mục lục chương của bộ truyện từ server backend.
+     * Tải thông tin chi tiết và mục lục chương của bộ truyện từ server backend,
+     * đồng thời kéo tiến độ đọc mới nhất từ `/api/v1/reader/me/state`.
+     *
+     * @param forceSync `true` khi người dùng chủ động bấm nút làm mới để bỏ qua cooldown 30 giây.
      */
-    fun loadDetail() {
+    fun loadDetail(forceSync: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            launch {
+                runCatching { readingProgressSyncCoordinator.pullProgressForNovel(novelId, force = forceSync) }
+            }
             onlineNovelRepository.getNovelDetail(novelId)
                 .onSuccess { detail ->
                     _uiState.update {

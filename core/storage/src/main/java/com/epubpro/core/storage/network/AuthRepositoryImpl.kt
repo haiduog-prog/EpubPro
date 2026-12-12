@@ -40,6 +40,8 @@ class AuthRepositoryImpl @Inject constructor(
 
     override val authState: Flow<AuthState> = authPreferencesManager.authStateFlow
 
+    override val sessionExpiredEvents: Flow<Unit> = authPreferencesManager.sessionExpiredEvents
+
     private val emailPattern = "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$".toRegex()
 
     override suspend fun getCurrentUser(): User? = withContext(Dispatchers.IO) {
@@ -49,7 +51,6 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun login(email: String, password: String): Result<User> = withContext(Dispatchers.IO) {
         try {
             val trimmedEmail = email.trim()
-            val trimmedPassword = password.trim()
 
             if (trimmedEmail.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("Vui lòng nhập địa chỉ email."))
@@ -57,7 +58,10 @@ class AuthRepositoryImpl @Inject constructor(
             if (!isValidEmail(trimmedEmail)) {
                 return@withContext Result.failure(IllegalArgumentException("Định dạng email không hợp lệ."))
             }
-            if (trimmedPassword.length < 6) {
+            if (password.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Vui lòng nhập mật khẩu."))
+            }
+            if (password.length < 6) {
                 return@withContext Result.failure(IllegalArgumentException("Mật khẩu phải có ít nhất 6 ký tự."))
             }
 
@@ -81,13 +85,15 @@ class AuthRepositoryImpl @Inject constructor(
                         apiKey = authConfig.supabasePublishableKey,
                         body = SupabaseLoginRequestDto(
                             email = trimmedEmail,
-                            password = trimmedPassword
+                            password = password
                         )
                     )
 
                     val supabaseUser = tokenResponse.user
                     val existingUser = authPreferencesManager.getSavedUser()
                     val displayName = extractNameFromEmail(supabaseUser?.email ?: trimmedEmail)
+                    val expiresAt = tokenResponse.expiresAt
+                        ?: (System.currentTimeMillis() / 1000 + tokenResponse.expiresIn)
 
                     val user = User(
                         id = supabaseUser?.id ?: UUID.randomUUID().toString(),
@@ -104,11 +110,11 @@ class AuthRepositoryImpl @Inject constructor(
                         joinedDate = existingUser?.joinedDate ?: getCurrentFormattedDate()
                     )
 
-                    authPreferencesManager.saveUser(user)
-                    authPreferencesManager.saveTokens(
+                    authPreferencesManager.saveSession(
+                        user = user,
                         accessToken = tokenResponse.accessToken,
                         refreshToken = tokenResponse.refreshToken,
-                        expiresAt = tokenResponse.expiresAt ?: (System.currentTimeMillis() / 1000 + tokenResponse.expiresIn)
+                        expiresAt = expiresAt
                     )
                     logDebug("API_HTTP", "✅ [AUTH] Đăng nhập Supabase thành công!")
 
@@ -171,7 +177,6 @@ class AuthRepositoryImpl @Inject constructor(
     ): Result<User> = withContext(Dispatchers.IO) {
         try {
             val trimmedEmail = email.trim()
-            val trimmedPassword = password.trim()
             val trimmedName = displayName.trim()
 
             if (trimmedName.isBlank()) {
@@ -183,7 +188,7 @@ class AuthRepositoryImpl @Inject constructor(
             if (!isValidEmail(trimmedEmail)) {
                 return@withContext Result.failure(IllegalArgumentException("Định dạng email không hợp lệ."))
             }
-            if (trimmedPassword.length < 6) {
+            if (password.length < 6) {
                 return@withContext Result.failure(IllegalArgumentException("Mật khẩu phải có ít nhất 6 ký tự."))
             }
 
@@ -200,13 +205,15 @@ class AuthRepositoryImpl @Inject constructor(
                         apiKey = authConfig.supabasePublishableKey,
                         body = SupabaseSignupRequestDto(
                             email = trimmedEmail,
-                            password = trimmedPassword,
+                            password = password,
                             data = mapOf("display_name" to trimmedName)
                         )
                     )
 
                     val accessToken = signupResponse.accessToken ?: "jwt_${UUID.randomUUID()}"
                     val refreshToken = signupResponse.refreshToken ?: "refresh_${UUID.randomUUID()}"
+                    val expiresAt = signupResponse.expiresAt
+                        ?: (System.currentTimeMillis() / 1000 + signupResponse.expiresIn)
 
                     val user = User(
                         id = signupResponse.id ?: signupResponse.user?.id ?: UUID.randomUUID().toString(),
@@ -223,11 +230,11 @@ class AuthRepositoryImpl @Inject constructor(
                         joinedDate = getCurrentFormattedDate()
                     )
 
-                    authPreferencesManager.saveUser(user)
-                    authPreferencesManager.saveTokens(
+                    authPreferencesManager.saveSession(
+                        user = user,
                         accessToken = accessToken,
                         refreshToken = refreshToken,
-                        expiresAt = signupResponse.expiresAt ?: (System.currentTimeMillis() / 1000 + signupResponse.expiresIn)
+                        expiresAt = expiresAt
                     )
 
                     Result.success(user)
@@ -310,9 +317,10 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val accessToken = authPreferencesManager.getAuthToken()
-            val authConfig = authPreferencesManager.getAuthConfig()
+            val origin = resolveServerOrigin()
+            val authConfig = authPreferencesManager.getAuthConfig(expectedOrigin = origin) ?: fetchAuthConfig()
 
-            // Bước 4: Gọi Supabase logout nếu có token
+            // Bước 5: Gọi Supabase logout nếu có access token hợp lệ
             if (!accessToken.isNullOrBlank() && authConfig != null && authConfig.isSupabaseMode &&
                 !authConfig.supabaseUrl.isNullOrBlank() && !authConfig.supabasePublishableKey.isNullOrBlank()
             ) {
@@ -327,7 +335,7 @@ class AuthRepositoryImpl @Inject constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    // Bỏ qua lỗi mạng khi logout để luôn xóa phiên cục bộ
+                    // Bỏ qua lỗi mạng khi logout để luôn xóa phiên cục bộ trên thiết bị
                 }
             }
 
@@ -445,46 +453,72 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Lấy cấu hình xác thực từ Backend API (`GET {{BASE_URL}}/api/auth/config`), có lưu đệm trong AuthPreferencesManager.
+     * Trích xuất origin máy chủ hiện tại từ [ServerPreferencesManager] để gọi `/api/auth/config`
+     * và đối chiếu cấu hình cache theo đúng domain.
+     *
+     * @return Chuỗi origin không kết thúc bằng `/` (ví dụ: `https://truyenrpg.duckdns.org`).
      */
-    private suspend fun fetchAuthConfig(): AuthConfigDto? {
+    private fun resolveServerOrigin(): String {
         val baseUrl = serverPreferencesManager.getBaseUrl()
-        val rootHost = if (baseUrl.contains("/api/")) {
-            baseUrl.substringBefore("/api/")
+        return if (baseUrl.contains("/api/")) {
+            baseUrl.substringBefore("/api/").trimEnd('/')
         } else {
             baseUrl.trimEnd('/')
         }
+    }
+
+    /**
+     * Lấy cấu hình xác thực từ Backend API (`GET {origin}/api/auth/config`), có lưu đệm gắn theo origin
+     * trong [AuthPreferencesManager]. Khi lỗi mạng chỉ dùng lại cache cùng origin để tránh nhầm project Supabase.
+     *
+     * @return [AuthConfigDto] hoặc `null` nếu không thể kết nối và không có cache hợp lệ.
+     */
+    private suspend fun fetchAuthConfig(): AuthConfigDto? {
+        val rootHost = resolveServerOrigin()
         val configUrl = "$rootHost/api/auth/config"
 
         return try {
             logDebug("API_HTTP", "🔍 [AUTH] Đang lấy Auth Config từ: $configUrl")
             val config = backendAuthApiService.getAuthConfigFromUrl(configUrl)
             logDebug("API_HTTP", "✅ [AUTH] Lấy Auth Config thành công: mode=${config.mode}, supabaseUrl=${config.supabaseUrl}")
-            authPreferencesManager.saveAuthConfig(config)
+            authPreferencesManager.saveAuthConfig(config, backendOrigin = rootHost)
             config
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logError("API_HTTP", "❌ [AUTH] Lấy Auth Config từ $configUrl thất bại: ${e.message}", e)
-            authPreferencesManager.getAuthConfig()
+            authPreferencesManager.getAuthConfig(expectedOrigin = rootHost)
         }
     }
 
     /**
-     * Trích xuất thông điệp lỗi trả về từ Supabase HTTP response body.
+     * Trích xuất thông điệp lỗi trả về từ Supabase HTTP response body, ưu tiên nhận diện trường
+     * `error_code` (như `invalid_credentials` ở HTTP 400).
+     *
+     * @param e Ngoại lệ HTTP nhận được từ Retrofit khi gọi Supabase Auth.
+     * @return Thông báo lỗi tiếng Việt thân thiện cho người dùng.
      */
     private fun parseSupabaseError(e: HttpException): String {
         return try {
             val errorBody = e.response()?.errorBody()?.string()
             if (!errorBody.isNullOrBlank()) {
                 val errorDto = gson.fromJson(errorBody, SupabaseErrorDto::class.java)
-                val msg = errorDto.getDisplayMessage()
-                if (msg.contains("Invalid login credentials", ignoreCase = true)) {
-                    "Email hoặc mật khẩu không chính xác."
-                } else if (msg.contains("Email not confirmed", ignoreCase = true)) {
-                    "Email chưa được xác thực tài khoản."
-                } else {
-                    msg
+                val errorCode = errorDto?.errorCode?.lowercase(Locale.ROOT)
+                val msg = errorDto?.getDisplayMessage().orEmpty()
+                when {
+                    errorCode == "invalid_credentials" ||
+                        msg.contains("Invalid login credentials", ignoreCase = true) ->
+                        "Email hoặc mật khẩu không chính xác."
+                    errorCode == "email_not_confirmed" ||
+                        msg.contains("Email not confirmed", ignoreCase = true) ->
+                        "Email chưa được xác thực tài khoản."
+                    errorCode == "over_request_rate_limit" ||
+                        errorCode == "over_email_send_rate_limit" ->
+                        "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút."
+                    errorCode == "user_banned" ->
+                        "Tài khoản hiện đang bị tạm khóa."
+                    msg.isNotBlank() -> msg
+                    else -> "Lỗi xác thực (Mã lỗi ${e.code()})."
                 }
             } else {
                 "Lỗi xác thực (Mã lỗi ${e.code()})."

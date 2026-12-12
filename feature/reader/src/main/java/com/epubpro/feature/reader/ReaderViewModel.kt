@@ -9,6 +9,13 @@ import com.epubpro.core.storage.WebNovelNextChapterLoader
 import com.epubpro.core.storage.WebNovelPreferencesStore
 import com.epubpro.core.storage.WebNovelSitePaceStore
 import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.storage.network.ReadingProgressSyncManager
+import com.epubpro.domain.model.ChapterDescriptor
+import com.epubpro.domain.model.ChapterNumberNormalizer
+import com.epubpro.domain.model.ReadingProgressSource
+import com.epubpro.domain.model.ReadingProgressSyncPayload
+import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import com.epubpro.core.storage.worker.WebNovelDownloadScheduler
 import com.epubpro.core.storage.worker.WebNovelDownloadState
 import com.epubpro.core.storage.worker.WebNovelDownloadWorker
@@ -126,6 +133,17 @@ enum class ReaderContentVersion {
     AI
 }
 
+/**
+ * Gợi ý chuyển chương khi phát hiện tiến độ mới hơn từ backend/thiết bị khác (`GET /api/v1/reader/me/state`).
+ *
+ * @property chapterNumber Số chương 1-based mới hơn trên server.
+ * @property targetEpubChapterIndex Chỉ số chương 0-based tương ứng trong file EPUB hiện tại.
+ */
+data class RemoteReadingProgressPrompt(
+    val chapterNumber: Int,
+    val targetEpubChapterIndex: Int
+)
+
 data class ReaderUiState(
     val book: Book? = null,
     val chapters: List<EpubChapterHeader> = emptyList(),
@@ -180,7 +198,8 @@ data class ReaderUiState(
     val webNovelMessageArg: Int = 0,
     val webNovelFailedUrl: String? = null,
     val isLoadingNextWebChapter: Boolean = false,
-    val webVerifyUrl: String? = null
+    val webVerifyUrl: String? = null,
+    val remoteSyncPrompt: RemoteReadingProgressPrompt? = null
 ) {
     /** true khi đang hiển thị bản Convert Hán-Việt của chương hiện tại. */
     val isShowingConverted: Boolean
@@ -421,7 +440,8 @@ class ReaderViewModel @Inject constructor(
     private val webNovelScheduler: WebNovelDownloadScheduler,
     private val webNovelPreferences: WebNovelPreferencesStore,
     private val webNextChapterLoader: WebNovelNextChapterLoader,
-    private val webPaceStore: WebNovelSitePaceStore
+    private val webPaceStore: WebNovelSitePaceStore,
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
 ) : ViewModel() {
 
     val bookId: String = checkNotNull(savedStateHandle["bookId"])
@@ -437,6 +457,7 @@ class ReaderViewModel @Inject constructor(
     private var widgetProjectionJob: Job? = null
     private var resumeSnapshotJob: Job? = null
     private var progressSaveVersion: Long = 0L
+    private var lastSyncedChapterIndex: Int? = null
     private var chapterNavigationGeneration: Int = 0
     /** Chương đích của lần nạp chương gần nhất, chỉ có nghĩa khi [chapterLoadJob] còn chạy. */
     private var pendingChapterIndex: Int? = null
@@ -736,6 +757,16 @@ class ReaderViewModel @Inject constructor(
                     originalHtml = currentHtml
                 )
 
+                // Kiểm tra ngầm tiến độ mới hơn từ backend nếu EPUB gắn với truyện online
+                if (requestedChapterIndex == null && !book.onlineNovelId.isNullOrBlank()) {
+                    checkRemoteReadingProgress(
+                        onlineNovelId = book.onlineNovelId!!,
+                        headers = headers,
+                        currentEpubIndex = initialIndex,
+                        localUpdatedAt = savedProgress?.updatedAt ?: 0L
+                    )
+                }
+
                 // Asynchronously preload adjacent chapters and AI cache in background
                 adjacentPreloadJob?.cancel()
                 adjacentPreloadJob = viewModelScope.launch(Dispatchers.IO) {
@@ -923,7 +954,7 @@ class ReaderViewModel @Inject constructor(
 
                 if (preserveCommittedPosition && shouldPersistReadingProgress(_uiState.value)) {
                     // Số liệu trang có thể đã về trước khi HTML nạp xong; lưu lại để widget dùng đúng HTML chương mới.
-                    saveProgress()
+                    saveProgress(triggerOverride = ReadingProgressSyncTrigger.IMMEDIATE)
                 }
 
                 scheduleResumeSnapshot(
@@ -1193,14 +1224,14 @@ class ReaderViewModel @Inject constructor(
         saveProgress()
     }
 
-    private fun saveProgress() {
+    private fun saveProgress(triggerOverride: ReadingProgressSyncTrigger? = null) {
         val saveVersion = ++progressSaveVersion
         progressSaveJob?.cancel()
         progressSaveJob = viewModelScope.launch {
             if (!shouldPersistReadingProgress(_uiState.value, isFlush = false)) {
                 return@launch
             }
-            kotlinx.coroutines.delay(200) // 200ms debounce
+            kotlinx.coroutines.delay(200) // 200ms debounce cho ghi Room cục bộ
             if (saveVersion != progressSaveVersion) return@launch
             val state = _uiState.value
             if (!shouldPersistReadingProgress(state, isFlush = false)) {
@@ -1212,17 +1243,29 @@ class ReaderViewModel @Inject constructor(
                 return@launch
             }
 
+            val now = System.currentTimeMillis()
             val overallProgress = calculateReaderProgress(state)
+            val localProgress = ReadingProgress(
+                bookId = bookId,
+                currentCfi = state.currentCfi,
+                chapterIndex = state.currentChapterIndex,
+                pageIndex = state.currentPageInChapter,
+                progressPercentage = overallProgress,
+                totalChapters = state.chapters.size,
+                updatedAt = now
+            )
+            bookRepository.saveReadingProgress(localProgress)
 
-            bookRepository.saveReadingProgress(
-                ReadingProgress(
-                    bookId = bookId,
-                    currentCfi = state.currentCfi,
-                    chapterIndex = state.currentChapterIndex,
-                    pageIndex = state.currentPageInChapter,
-                    progressPercentage = overallProgress,
-                    totalChapters = state.chapters.size
-                )
+            val chapterChanged = lastSyncedChapterIndex != state.currentChapterIndex
+            lastSyncedChapterIndex = state.currentChapterIndex
+            val effectiveTrigger = triggerOverride ?: if (chapterChanged) {
+                ReadingProgressSyncTrigger.IMMEDIATE
+            } else {
+                ReadingProgressSyncTrigger.DEBOUNCED
+            }
+            readingProgressSyncCoordinator.scheduleSync(
+                syncPayload = buildSyncPayload(state, overallProgress, now),
+                trigger = effectiveTrigger
             )
 
             scheduleWidgetProjection(state, overallProgress, saveVersion)
@@ -1230,7 +1273,8 @@ class ReaderViewModel @Inject constructor(
     }
 
     /**
-     * Ghi ngay progress cuối cùng, bỏ qua debounce khi reader đi vào background hoặc bị dispose.
+     * Ghi ngay progress cuối cùng vào Room và đẩy đồng bộ lên backend trên scope toàn ứng dụng
+     * (bỏ qua debounce, không bị hủy khi `ViewModel.onCleared()` chạy lúc đóng màn hình đọc).
      */
     fun flushPendingProgress() {
         val state = _uiState.value
@@ -1238,20 +1282,142 @@ class ReaderViewModel @Inject constructor(
 
         progressSaveVersion++
         progressSaveJob?.cancel()
+        val now = System.currentTimeMillis()
         val overallProgress = calculateReaderProgress(state)
+        val localProgress = ReadingProgress(
+            bookId = bookId,
+            currentCfi = state.currentCfi,
+            chapterIndex = state.currentChapterIndex,
+            pageIndex = state.currentPageInChapter,
+            progressPercentage = overallProgress,
+            totalChapters = state.chapters.size,
+            updatedAt = now
+        )
+        lastSyncedChapterIndex = state.currentChapterIndex
+        readingProgressSyncCoordinator.persistLocalAndScheduleSync(
+            localProgress = localProgress,
+            syncPayload = buildSyncPayload(state, overallProgress, now),
+            trigger = ReadingProgressSyncTrigger.IMMEDIATE
+        )
+    }
 
-        viewModelScope.launch(Dispatchers.IO) {
-            bookRepository.saveReadingProgress(
-                ReadingProgress(
-                    bookId = bookId,
-                    currentCfi = state.currentCfi,
-                    chapterIndex = state.currentChapterIndex,
-                    pageIndex = state.currentPageInChapter,
-                    progressPercentage = overallProgress,
-                    totalChapters = state.chapters.size
-                )
+    /**
+     * Tạo payload đồng bộ tiến độ đọc với số chương 1-based chuẩn (đã khử lệch bìa/mục lục của EPUB),
+     * tỷ lệ tiến độ trong chương và đoạn text neo để đồng bộ chính xác với web/app khác.
+     *
+     * @param state Trạng thái reader hiện tại.
+     * @param overallProgress Tỷ lệ tiến độ tổng thể của cuốn sách (`0f..1f`).
+     * @param updatedAt Thời điểm ghi nhận (UTC epoch millis).
+     * @return [ReadingProgressSyncPayload] đã chuẩn hóa.
+     */
+    private fun buildSyncPayload(
+        state: ReaderUiState,
+        overallProgress: Float,
+        updatedAt: Long
+    ): ReadingProgressSyncPayload {
+        val descriptors = state.chapters.map { header ->
+            ChapterDescriptor(
+                index = header.index,
+                title = header.title,
+                entryName = header.entryName
             )
         }
+        val canonicalChapterNumber = ChapterNumberNormalizer.toCanonicalChapterNumber(
+            chapters = descriptors,
+            epubChapterIndex = state.currentChapterIndex
+        )
+        val contentTotalChapters = ChapterNumberNormalizer.countContentChapters(descriptors)
+        val chapterProgress = if (state.totalPagesInChapter > 0) {
+            ((state.currentPageInChapter - 1).coerceAtLeast(0).toFloat() / state.totalPagesInChapter.toFloat())
+                .coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val paragraphIndex = state.firstVisibleParagraphIndex.takeIf { it >= 0 }
+        val anchorText = resolveAnchorText(state, paragraphIndex)
+
+        return ReadingProgressSyncPayload(
+            syncKey = ReadingProgressSyncManager.buildSyncKey(bookId, state.book?.onlineNovelId),
+            localBookId = bookId,
+            onlineNovelId = state.book?.onlineNovelId,
+            bookTitle = state.book?.title,
+            bookAuthor = state.book?.author,
+            chapterNumber = canonicalChapterNumber,
+            chapterProgress = chapterProgress,
+            overallProgress = overallProgress.coerceIn(0f, 1f),
+            totalChapters = contentTotalChapters,
+            paragraphIndex = paragraphIndex,
+            anchorText = anchorText,
+            updatedAt = updatedAt,
+            source = ReadingProgressSource.EPUB_READER
+        )
+    }
+
+    /**
+     * Kiểm tra ngầm tiến độ đọc trên server (`/api/v1/reader/me/state`) cho sách có `onlineNovelId`.
+     * Nếu server có tiến độ mới hơn ở chương khác, hiển thị hộp thoại gợi ý chuyển chương.
+     */
+    private fun checkRemoteReadingProgress(
+        onlineNovelId: String,
+        headers: List<EpubChapterHeader>,
+        currentEpubIndex: Int,
+        localUpdatedAt: Long
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val remote = runCatching {
+                readingProgressSyncCoordinator.pullProgressForNovel(onlineNovelId)
+            }.getOrNull() ?: return@launch
+
+            if (remote.updatedAt <= localUpdatedAt) return@launch
+
+            val descriptors = headers.map { header ->
+                ChapterDescriptor(
+                    index = header.index,
+                    title = header.title,
+                    entryName = header.entryName
+                )
+            }
+            val currentCanonical = ChapterNumberNormalizer.toCanonicalChapterNumber(descriptors, currentEpubIndex)
+            if (remote.chapterNumber == currentCanonical) return@launch
+
+            val targetEpubIndex = ChapterNumberNormalizer.toEpubChapterIndex(descriptors, remote.chapterNumber)
+            if (targetEpubIndex == currentEpubIndex || targetEpubIndex !in headers.indices) return@launch
+
+            _uiState.update {
+                it.copy(
+                    remoteSyncPrompt = RemoteReadingProgressPrompt(
+                        chapterNumber = remote.chapterNumber,
+                        targetEpubChapterIndex = targetEpubIndex
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Đồng ý chuyển sang chương mới hơn từ gợi ý đồng bộ máy chủ.
+     */
+    fun acceptRemoteSyncPrompt() {
+        val prompt = _uiState.value.remoteSyncPrompt ?: return
+        _uiState.update { it.copy(remoteSyncPrompt = null) }
+        onChapterSelected(prompt.targetEpubChapterIndex)
+    }
+
+    /**
+     * Bỏ qua gợi ý đồng bộ tiến độ từ máy chủ và giữ nguyên vị trí đọc hiện tại.
+     */
+    fun dismissRemoteSyncPrompt() {
+        _uiState.update { it.copy(remoteSyncPrompt = null) }
+    }
+
+    /**
+     * Trích xuất đoạn text ngắn từ cache chunk TTS (nếu đã phân tích cho HTML hiện tại) làm điểm neo đồng bộ.
+     */
+    private fun resolveAnchorText(state: ReaderUiState, paragraphIndex: Int?): String? {
+        if (paragraphIndex == null) return null
+        val cached = cachedTtsChunks?.takeIf { it.first == state.displayedChapterHtml }?.second ?: return null
+        val rawText = cached.getOrNull(paragraphIndex)?.text ?: return null
+        return ChapterNumberNormalizer.buildAnchorText(rawText)
     }
 
     private fun scheduleWidgetProjection(state: ReaderUiState, overallProgress: Float, saveVersion: Long) {

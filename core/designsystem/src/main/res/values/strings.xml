@@ -30,6 +30,14 @@
     <string name="library_empty_title">Kệ sách chưa có tác phẩm nào</string>
     <string name="library_empty_subtitle">Nhấn nút bên dưới để nạp file sách từ thiết bị</string>
     <string name="library_delete_book">Xóa sách</string>
+    <string name="library_upload_book_to_vps">Tải lên VPS</string>
+    <string name="library_update_book_on_vps">Cập nhật lên VPS</string>
+    <string name="library_upload_book_dialog_title">Tải truyện lên VPS</string>
+    <string name="library_upload_book_dialog_desc">Chọn trạng thái ngôn ngữ cho \"%1$s\" trước khi tải lên máy chủ:</string>
+    <string name="library_upload_option_translated">Bản đã dịch (Tiếng Việt)</string>
+    <string name="library_upload_option_original">Bản gốc (Chưa dịch)</string>
+    <string name="library_upload_comic_unsupported">Hiện chỉ hỗ trợ tải truyện chữ (EPUB) lên VPS.</string>
+    <string name="library_upload_action_confirm">Tải lên</string>
     <string name="library_export_book">Xuất %1$s</string>
     <string name="library_export_success">Đã xuất “%1$s”</string>
     <string name="library_export_failed">Không xuất được “%1$s”</string>
@@ -452,6 +460,10 @@
     <string name="online_upload_failed_msg">Upload thất bại: %1$s</string>
     <string name="online_file_process_error">Lỗi xử lý file: %1$s</string>
     <string name="online_chapter_load_error">Không thể tải nội dung chương</string>
+    <string name="online_novel_continue_reading_format">Tiếp tục đọc • Chương %1$d</string>
+    <string name="reader_sync_prompt_title">Đồng bộ tiến độ đọc</string>
+    <string name="reader_sync_prompt_message">Phát hiện tiến độ mới hơn trên thiết bị khác ở Chương %1$d. Bạn có muốn chuyển tới chương này không?</string>
+    <string name="reader_sync_prompt_confirm">Chuyển tới</string>
     <string name="online_detail_load_error">Không thể tải chi tiết truyện</string>
     <string name="online_download_fail_http">Tải sách thất bại (HTTP %1$d): %2$s</string>
     <string name="online_download_error">Lỗi khi tải file EPUB từ server</string>
@@ -464,7 +476,7 @@
     <string name="online_download_error_processing">Lỗi khi xử lý truyện offline</string>
     <string name="server_checking_status">Đang kiểm tra...</string>
     <string name="server_preset_label">Chọn nhanh:</string>
-    <string name="server_preset_cloud_render">Cloud Server (Render)</string>
+    <string name="server_preset_cloud_vps">Cloud Server (VPS)</string>
 
     <!-- Book Bible -->
     <string name="book_bible_title">Book Bible</string>
@@ -675,6 +687,10 @@
     <string name="auth_google_configuration_error">Chưa cấu hình đúng đăng nhập Google cho bản cài đặt này (mã 10). Cần đăng ký package name và SHA-1 của chứng chỉ ký APK trong Google Cloud Console.</string>
     <string name="auth_google_network_error">Không thể kết nối Google. Vui lòng kiểm tra mạng và thử lại.</string>
     <string name="auth_google_sign_in_error_code">Đăng nhập Google thất bại (mã %1$d). Vui lòng thử lại.</string>
+    <string name="auth_error_email_required">Vui lòng nhập địa chỉ email.</string>
+    <string name="auth_error_password_required">Vui lòng nhập mật khẩu.</string>
+    <string name="auth_error_login_failed">Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.</string>
+    <string name="auth_error_forgot_password_failed">Không thể gửi yêu cầu khôi phục.</string>
     <string name="library_duplicate_epub_title">Truyện đã có trong thư viện</string>
     <string name="library_duplicate_epub_message">EPUB có cùng ID với truyện bên dưới. Bạn có thể thêm bản mới hoặc cập nhật truyện đã có. Vị trí đọc và đánh dấu được giữ lại, nhưng có thể lệch nếu nội dung chương thay đổi.</string>
     <string name="library_duplicate_epub_update">Cập nhật: %1$s</string>

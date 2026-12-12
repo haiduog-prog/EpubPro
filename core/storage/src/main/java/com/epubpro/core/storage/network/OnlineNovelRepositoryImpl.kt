@@ -31,6 +31,7 @@ import javax.inject.Singleton
 class OnlineNovelRepositoryImpl @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val apiService: OnlineNovelApiService,
+    private val backendAuthApiService: BackendAuthApiService,
     private val storageManager: EpubStorageManager,
     private val serverPreferencesManager: ServerPreferencesManager
 ) : OnlineNovelRepository {
@@ -361,12 +362,28 @@ class OnlineNovelRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Kiểm tra ping kết nối tới server.
+     * Kiểm tra kết nối tới server ứng viên bằng endpoint công khai `/api/auth/config` để không yêu cầu
+     * gắn Bearer token sang máy chủ lạ và không bị HTTP 401 khi backend bật `auth_required`.
+     * Nếu server cũ không có `/api/auth/config` (HTTP 404), thử lại bằng danh sách truyện.
+     *
+     * @param baseUrl Địa chỉ Base URL ứng viên cần kiểm tra.
+     * @return [Result] chứa `true` nếu kết nối thành công, hoặc lỗi nếu thất bại.
      */
     override suspend fun testServerConnection(baseUrl: String): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
-            apiService.getNovelsFromBaseUrl(serverPreferencesManager.normalizeUrl(baseUrl))
-            true
+            val normalizedUrl = serverPreferencesManager.normalizeUrl(baseUrl)
+            val origin = serverPreferencesManager.getServerOrigin(normalizedUrl)
+            try {
+                backendAuthApiService.getAuthConfigFromUrl("$origin/api/auth/config")
+                true
+            } catch (httpError: retrofit2.HttpException) {
+                if (httpError.code() == 404) {
+                    apiService.getNovelsFromBaseUrl(normalizedUrl)
+                    true
+                } else {
+                    throw httpError
+                }
+            }
         }
     }
 

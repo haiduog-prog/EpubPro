@@ -65,7 +65,7 @@ internal fun isLocalDevelopmentHost(addressWithoutScheme: String): Boolean {
  * Trình quản lý lưu trữ cài đặt cấu hình địa chỉ Server Backend vào SharedPreferences.
  *
  * Cho phép người dùng chuyển đổi địa chỉ máy chủ API linh hoạt giữa các môi trường:
- * Cloud Server (Render), Máy ảo (10.0.2.2), Localhost (127.0.0.1) hoặc IP mạng LAN.
+ * Cloud Server VPS (`truyenrpg.duckdns.org`), Máy ảo (`10.0.2.2`), Localhost (`127.0.0.1`) hoặc IP mạng LAN.
  */
 @Singleton
 class ServerPreferencesManager @Inject constructor(
@@ -80,9 +80,25 @@ class ServerPreferencesManager @Inject constructor(
     /**
      * Lấy giá trị Base URL hiện tại đang được cấu hình.
      *
-     * @return Chuỗi URL API đang hoạt động (ví dụ: `https://epubbackend.onrender.com/api/v1/`).
+     * @return Chuỗi URL API đang hoạt động (ví dụ: `https://truyenrpg.duckdns.org/api/v1/`).
      */
     fun getBaseUrl(): String = _baseUrl.value
+
+    /**
+     * Trích xuất phần origin (`scheme://host[:port]`) từ một địa chỉ Base URL để gọi các endpoint ở gốc
+     * như `/api/auth/config` hoặc đối chiếu tên miền máy chủ backend hiện tại.
+     *
+     * @param url Địa chỉ URL nguồn; mặc định lấy Base URL đang lưu.
+     * @return Chuỗi origin không kết thúc bằng `/` (ví dụ: `https://truyenrpg.duckdns.org`).
+     */
+    fun getServerOrigin(url: String = getBaseUrl()): String {
+        val normalized = normalizeUrl(url)
+        return if (normalized.contains("/api/")) {
+            normalized.substringBefore("/api/").trimEnd('/')
+        } else {
+            normalized.trimEnd('/')
+        }
+    }
 
     /**
      * Lưu trữ và phát ra địa chỉ Base URL mới cho toàn ứng dụng.
@@ -96,17 +112,32 @@ class ServerPreferencesManager @Inject constructor(
     }
 
     /**
-     * Đọc giá trị Base URL đã lưu từ bộ nhớ SharedPreferences, tự động làm sạch các URL cũ không còn hợp lệ.
+     * Đọc giá trị Base URL đã lưu từ bộ nhớ SharedPreferences, tự động chuyển các domain cũ không còn dùng
+     * sang [DEFAULT_BASE_URL].
      *
      * @return Chuỗi Base URL đã được chuẩn hóa.
      */
     private fun readBaseUrl(): String {
         val stored = preferences.getString(KEY_BASE_URL, null)
-        if (stored == null || stored.contains("r2.dev") || stored.contains("trycloudflare.com") || stored.contains("workers.dev")) {
+        if (stored == null || isDeprecatedBackendUrl(stored)) {
             preferences.edit().putString(KEY_BASE_URL, DEFAULT_BASE_URL).apply()
             return DEFAULT_BASE_URL
         }
         return normalizeUrl(stored)
+    }
+
+    /**
+     * Kiểm tra địa chỉ URL đã lưu có thuộc các domain backend cũ cần tự động di chuyển sang tên miền mới không.
+     *
+     * @param url Chuỗi URL đang lưu trong SharedPreferences.
+     * @return `true` nếu cần thay bằng [DEFAULT_BASE_URL].
+     */
+    private fun isDeprecatedBackendUrl(url: String): Boolean {
+        return url.contains("r2.dev", ignoreCase = true) ||
+            url.contains("trycloudflare.com", ignoreCase = true) ||
+            url.contains("workers.dev", ignoreCase = true) ||
+            url.contains("epubbackend.onrender.com", ignoreCase = true) ||
+            url.contains("onrender.com", ignoreCase = true)
     }
 
     /**
@@ -216,10 +247,10 @@ class ServerPreferencesManager @Inject constructor(
 
     companion object {
         /** Địa chỉ máy chủ Cloud Production mặc định */
-        const val DEFAULT_BASE_URL = "https://epubbackend.onrender.com/api/v1/"
+        const val DEFAULT_BASE_URL = "https://truyenrpg.duckdns.org/api/v1/"
 
-        /** Preset cấu hình cho Cloud Server (Render) */
-        const val PRESET_RENDER = "https://epubbackend.onrender.com/api/v1/"
+        /** Preset cấu hình cho Cloud Server VPS */
+        const val PRESET_CLOUD = "https://truyenrpg.duckdns.org/api/v1/"
 
         /** Preset cấu hình cho Android Emulator trỏ về máy tính host */
         const val PRESET_EMULATOR = "http://10.0.2.2:8000/api/v1/"

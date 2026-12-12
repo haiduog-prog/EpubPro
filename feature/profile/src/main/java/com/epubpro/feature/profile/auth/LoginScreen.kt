@@ -1,8 +1,6 @@
 package com.epubpro.feature.profile.auth
 
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,15 +35,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.CommonStatusCodes
-import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
 
 /**
- * Màn hình Đăng nhập tài khoản người dùng của ứng dụng EpubPro.
+ * Màn hình Đăng nhập tài khoản người dùng của ứng dụng EpubPro bằng Email và Mật khẩu (Supabase Auth).
  *
  * @param onNavigateBack Callback khi người dùng nhấn nút quay lại màn hình trước.
  * @param onLoginSuccess Callback khi người dùng xác thực thành công.
@@ -58,44 +52,14 @@ fun LoginScreen(
     onLoginSuccess: () -> Unit = {},
     viewModel: AuthViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
-    val googleSignInClient = remember(context) {
-        GoogleSignIn.getClient(
-            context,
-            GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                .requestEmail()
-                .requestProfile()
-                .build()
-        )
-    }
-    val googleSignInLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        runCatching {
-            GoogleSignIn.getSignedInAccountFromIntent(result.data)
-                .getResult(ApiException::class.java)
-        }.onSuccess { account ->
-            viewModel.loginWithGoogle(account.idToken, account.email, account.displayName)
-        }.onFailure { error ->
-            val statusCode = (error as? ApiException)?.statusCode
-            val message = when (statusCode) {
-                GoogleSignInStatusCodes.SIGN_IN_CANCELLED ->
-                    context.getString(R.string.auth_google_sign_in_cancelled)
-                CommonStatusCodes.DEVELOPER_ERROR ->
-                    context.getString(R.string.auth_google_configuration_error)
-                CommonStatusCodes.NETWORK_ERROR ->
-                    context.getString(R.string.auth_google_network_error)
-                null -> context.getString(R.string.auth_google_sign_in_failed)
-                else -> context.getString(R.string.auth_google_sign_in_error_code, statusCode)
-            }
-            viewModel.showGoogleSignInError(message)
-        }
-    }
+    val latestOnLoginSuccess by rememberUpdatedState(onLoginSuccess)
+    val resolvedErrorMessage = uiState.errorMessageRes?.let { stringResource(it) } ?: uiState.errorMessage
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 is AuthUiEffect.LoginSuccess -> {
@@ -104,7 +68,7 @@ fun LoginScreen(
                         context.getString(R.string.auth_login_success, effect.user.displayName),
                         Toast.LENGTH_SHORT
                     ).show()
-                    onLoginSuccess()
+                    latestOnLoginSuccess()
                 }
                 is AuthUiEffect.ShowMessage -> {
                     Toast.makeText(context, effect.message, Toast.LENGTH_SHORT).show()
@@ -186,7 +150,7 @@ fun LoginScreen(
 
             // Thông báo lỗi nếu có
             AnimatedVisibility(
-                visible = uiState.errorMessage != null,
+                visible = resolvedErrorMessage != null,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -209,7 +173,7 @@ fun LoginScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = uiState.errorMessage ?: "",
+                            text = resolvedErrorMessage.orEmpty(),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -231,6 +195,7 @@ fun LoginScreen(
                     )
                 },
                 singleLine = true,
+                enabled = !uiState.isLoading,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next
@@ -270,6 +235,7 @@ fun LoginScreen(
                 },
                 visualTransformation = if (uiState.isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 singleLine = true,
+                enabled = !uiState.isLoading,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done
@@ -296,7 +262,7 @@ fun LoginScreen(
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .clickable(onClick = viewModel::openForgotPasswordDialog)
+                        .clickable(enabled = !uiState.isLoading, onClick = viewModel::openForgotPasswordDialog)
                         .padding(4.dp)
                 )
             }
@@ -328,17 +294,6 @@ fun LoginScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            OutlinedButton(
-                onClick = { googleSignInLauncher.launch(googleSignInClient.signInIntent) },
-                enabled = !uiState.isLoading,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.AccountCircle, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.auth_btn_google), fontWeight = FontWeight.SemiBold)
             }
         }
     }

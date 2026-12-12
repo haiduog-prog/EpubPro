@@ -32,6 +32,11 @@
     @com.google.gson.annotations.SerializedName <fields>;
 }
 
+# Gson TypeToken: R8 full mode xoa generic signature cua lop vo danh `object : TypeToken<...>() {}`,
+# lam Gson nem IllegalStateException luc khoi tao (Gson 2.10 chua kem consumer rules).
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
+
 # Keep data classes in domain if reflection/serialization is used
 -keep class com.epubpro.domain.model.** { *; }
 

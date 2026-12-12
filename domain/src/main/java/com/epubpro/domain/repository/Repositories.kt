@@ -20,6 +20,16 @@ interface BookRepository {
      */
     suspend fun updateCoverPathIfMissing(id: String, filePath: String, coverPath: String): Boolean
 
+    /**
+     * Liên kết một sách cục bộ trong thư viện với `novel_id` trên máy chủ VPS sau khi tải lên thành công,
+     * để các lần đọc/TTS tiếp theo tự động đồng bộ tiến độ với web và thiết bị khác.
+     *
+     * @param id Định danh sách cục bộ trong Room.
+     * @param onlineNovelId Mã định danh bộ truyện trả về từ backend.
+     * @return `true` nếu đã cập nhật bản ghi sách tương ứng.
+     */
+    suspend fun updateOnlineNovelId(id: String, onlineNovelId: String): Boolean
+
     fun getReadingProgress(bookId: String): Flow<ReadingProgress?>
     fun getAllReadingProgress(): Flow<List<ReadingProgress>>
     suspend fun saveReadingProgress(progress: ReadingProgress)

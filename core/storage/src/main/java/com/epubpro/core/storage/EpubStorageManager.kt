@@ -55,6 +55,39 @@ class EpubStorageManager @Inject constructor(
     }
 
     /**
+     * Sao một file EPUB đã có sẵn trong thư viện nội bộ vào thư mục chờ upload riêng, giới hạn [MAX_UPLOAD_EPUB_BYTES].
+     *
+     * Việc tạo bản sao tách biệt đảm bảo [EpubImportWorker] có thể tự do xóa file staging sau khi hoàn tất
+     * mà không ảnh hưởng tới file sách gốc người dùng đang đọc.
+     *
+     * @param sourceFile File sách EPUB nguồn đang lưu trong thư viện ứng dụng.
+     * @param originalFileName Tên file hiển thị dùng để giữ phần mở rộng an toàn.
+     * @return File đã sao vào thư mục chờ upload.
+     * @throws BookFileTooLargeException Nếu file vượt giới hạn upload.
+     * @throws IllegalStateException Nếu file nguồn không tồn tại hoặc không đọc được.
+     */
+    fun stageLocalFileForUpload(sourceFile: File, originalFileName: String?): File {
+        if (!sourceFile.isFile) {
+            throw IllegalStateException("File sách nguồn không tồn tại: ${sourceFile.name}")
+        }
+        uploadStagingDir.mkdirs()
+        val extension = safeExtension(originalFileName ?: sourceFile.name, "epub")
+        val targetFile = File(uploadStagingDir, "${UUID.randomUUID()}.$extension")
+        try {
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(targetFile).use { output ->
+                    copyWithLimit(input, output, MAX_UPLOAD_EPUB_BYTES)
+                    output.fd.sync()
+                }
+            }
+            return targetFile
+        } catch (error: Throwable) {
+            targetFile.delete()
+            throw error
+        }
+    }
+
+    /**
      * Xóa mọi file trong thư mục chờ upload. Chỉ gọi khi chắc chắn không còn tác vụ upload nào đang chạy hoặc chờ
      * chạy lại, để dọn file còn sót của lần upload đã bị hủy.
      */

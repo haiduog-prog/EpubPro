@@ -91,12 +91,12 @@ fun ServerSettingsDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     FilterChip(
-                        selected = urlText.contains("onrender.com"),
+                        selected = urlText.contains("truyenrpg.duckdns.org", ignoreCase = true),
                         onClick = {
-                            urlText = ServerPreferencesManager.PRESET_RENDER
+                            urlText = ServerPreferencesManager.PRESET_CLOUD
                             testResult = null
                         },
-                        label = { Text(stringResource(R.string.server_preset_cloud_render), fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.server_preset_cloud_vps), fontSize = 11.sp) },
                         enabled = !testInProgress,
                         shape = RoundedCornerShape(8.dp)
                     )

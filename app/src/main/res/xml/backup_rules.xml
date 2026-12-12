@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Quy tắc sao lưu cho Android 11 trở xuống (fullBackupContent).
-    Loại trừ phiên đăng nhập và cấu hình server; xem data_extraction_rules.xml cho Android 12+.
+    Loại trừ phiên đăng nhập, cấu hình server và tiến độ đọc gắn với tài khoản; xem data_extraction_rules.xml cho Android 12+.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="epubpro_auth_prefs.xml" />
     <exclude domain="sharedpref" path="server_settings_prefs.xml" />
+    <exclude domain="sharedpref" path="online_reading_progress_prefs.xml" />
+    <exclude domain="sharedpref" path="reading_progress_pending_sync_prefs.xml" />
 </full-backup-content>

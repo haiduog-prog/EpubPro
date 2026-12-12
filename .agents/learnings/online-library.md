@@ -1,7 +1,7 @@
 # Online Backend & Library Integration
 
-> Tổng hợp kiến thức về hệ thống kết nối Backend API, Kho Truyện Online, Retrofit, Dynamic Base URL, Cloudflare Workers/R2/Render, quản lý Coroutine/Flow, WorkManager ngầm và chuẩn hóa quy định dự án theo AGENTS.md.
-> Cập nhật lần cuối: 2026-11-25
+> Tổng hợp kiến thức về hệ thống kết nối Backend API, Kho Truyện Online, đồng bộ tiến độ đọc 2 chiều, upload EPUB lên VPS, Retrofit, Dynamic Base URL, quản lý Coroutine/Flow và WorkManager ngầm.
+> Cập nhật lần cuối: 2026-12-09
 
 ---
 
@@ -22,10 +22,10 @@
 - **Chi tiết**: Phân tách rõ giữa Client Local Source Key (`LOCAL_EPUB:<id>`, `ONLINE_NOVEL:<slug>`) và Backend Cloud ID (`backendBookId`, `backendEditionId`). Sách offline được resolve qua `POST /books/resolve` để lấy ID máy chủ trước khi submit, tránh nhầm lẫn ID giữa các thiết bị.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/bookbible/BookBibleWorker.kt`, `core/storage/src/main/java/com/epubpro/core/storage/bookbible/BookBibleRepositoryImpl.kt`
 
-### Production Render Cloud Deployment Integration
-- **Ngày**: 2026-08-18
-- **Chi tiết**: Cấu hình `DEFAULT_BASE_URL` sang máy chủ cố định `https://epubbackend.onrender.com/api/v1/` và tự động làm sạch các URL thử nghiệm tạm thời (`trycloudflare.com`, `workers.dev`, `r2.dev`) trong `readBaseUrl()` để người dùng cập nhật phiên bản mới luôn kết nối tới backend chính thức mà không bị dính cache SharedPreferences cũ.
-- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/ServerPreferencesManager.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/ServerSettingsDialog.kt`
+### Production VPS Domain Migration (`truyenrpg.duckdns.org`)
+- **Ngày**: 2026-12-09
+- **Chi tiết**: Chuyển `DEFAULT_BASE_URL` và `PRESET_CLOUD` sang `https://truyenrpg.duckdns.org/api/v1/`, thêm `getServerOrigin()` và mở rộng `isDeprecatedBackendUrl()` trong `readBaseUrl()` để tự động migrate mọi domain cũ (`onrender.com`, `epubbackend.onrender.com`, `trycloudflare.com`, `workers.dev`, `r2.dev`) sang domain VPS mới. `testServerConnection()` ping endpoint công khai `GET {origin}/api/auth/config` (fallback sang `getNovelsFromBaseUrl` khi 404) để tránh lỗi 401 khi backend bật `auth_required`.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/ServerPreferencesManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/OnlineNovelRepositoryImpl.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/ServerSettingsDialog.kt`
 
 ### 1-Touch Stream & Offline Storage Pipeline
 - **Ngày**: 2026-08-17
@@ -52,10 +52,15 @@
 - **Chi tiết**: Với Render Free, polling trạng thái import mỗi 10 giây giảm tải xuống khoảng 6 request/phút nhưng vẫn đủ để hiển thị tiến độ. Không nhầm HTTP 200 của endpoint status với trạng thái job thành công; phải đọc trường `status` trong JSON.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/worker/EpubImportWorker.kt`
 
-### Persistent Online Novel ID Mapping in Local Database
-- **Ngày**: 2026-08-21
-- **Chi tiết**: Để đồng bộ và nhận diện chính xác trạng thái đã tải về giữa Kho Truyện Online và Tủ Sách Local (tránh so khớp lỏng lẻo bằng title), bổ sung trường nullable `onlineNovelId: String?` vào `BookEntity` thông qua Room `MIGRATION_5_6`. Khi download từ kho truyện, book metadata được copy gắn kèm `onlineNovelId = novel.novelId`, giúp truy vấn và hiển thị badge "Đã tải" tức thì.
-- **Files liên quan**: `core/database/src/main/java/com/epubpro/core/database/Migrations.kt`, `core/database/src/main/java/com/epubpro/core/database/entity/Entities.kt`, `feature/library/src/main/java/com/epubpro/feature/library/online/OnlineLibraryViewModel.kt`
+### Persistent Online Novel ID Mapping & Direct Library Upload
+- **Ngày**: 2026-12-09
+- **Chi tiết**: Bổ sung `onlineNovelId: String?` vào `BookEntity` (`MIGRATION_5_6`) và `updateOnlineNovelId()` trong `BookDao`/`BookRepository`. Ngoài tải từ Kho truyện Online, người dùng có thể upload trực tiếp file từ TopAppBar hoặc đẩy từng sách EPUB có sẵn trong Tủ sách (`LibraryScreen` -> `EpubImportScheduler.enqueueLocalBook()` -> `EpubStorageManager.stageLocalFileForUpload()`). Khi `EpubImportWorker` hoàn tất và server trả `novel_id`, worker tự gắn `onlineNovelId` vào sách local và đẩy ngay tiến độ đọc hiện tại lên server.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/worker/EpubImportWorker.kt`, `core/storage/src/main/java/com/epubpro/core/storage/worker/EpubImportScheduler.kt`, `feature/library/src/main/java/com/epubpro/feature/library/LibraryScreen.kt`, `feature/library/src/main/java/com/epubpro/feature/library/LibraryViewModel.kt`
+
+### Offline-First Two-Way Reading Progress Sync Architecture
+- **Ngày**: 2026-12-09
+- **Chi tiết**: Tập trung toàn bộ lưu + đồng bộ tiến độ từ 3 nguồn (EPUB Reader, TTS nền, Online Chapter Reader) vào `ReadingProgressSyncManager` (`@Singleton`, chạy trên `ApplicationScope` `SupervisorJob() + Dispatchers.IO`). Kết nối backend qua `ReaderStateApiService` (`GET /api/v1/reader/me/state`, `PUT /api/v1/reader/me/progress/{novel_id}` gửi `chapter_index` 1-based + `scroll_top`). Dùng `ChapterNumberNormalizer` chuẩn hóa hai chiều 0-based EPUB (khử lệch bìa/mục lục) ↔ 1-based backend, `OnlineReadingProgressStore` cho truyện đọc trực tuyến, `ReadingProgressPendingSyncStore` cho hàng đợi offline, debounce 6s khi lật trang, đẩy ngay khi đổi chương/thoát màn/TTS, và cooldown 30s cho Pull kết hợp `ProcessLifecycleOwner.ON_START` + pull-to-refresh `force = true`.
+- **Files liên quan**: `domain/src/main/java/com/epubpro/domain/model/ChapterNumberNormalizer.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/ReaderStateApiService.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/RemoteReadingProgressDataSourceImpl.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/ReadingProgressSyncManager.kt`, `app/src/main/java/com/epubpro/app/EpubApplication.kt`
 
 ---
 
@@ -161,6 +166,13 @@
 - **Fix**: Chỉ xóa file ở kết quả cuối; lưu `jobId` vào file đánh dấu; file chờ upload nằm trong `files/epub_upload_staging/` với giới hạn 100 MiB và tự xóa file dở khi lỗi; UI báo `BookFileTooLargeException` bằng thông báo riêng.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/worker/EpubImportWorker.kt`, `core/storage/src/main/java/com/epubpro/core/storage/EpubStorageManager.kt`
 
+### Mất lưu/sync tiến độ đọc khi thoát màn hình và lệch số chương giữa EPUB với Web
+- **Ngày**: 2026-12-09
+- **Vấn đề**: `flushPendingProgress()` dùng `viewModelScope` bị hủy ngay khi `ViewModel.onCleared()`; `OnlineChapterReaderViewModel` không lưu tiến độ; EPUB 0-based có trang bìa/mục lục làm lệch `chapter_index` 1-based của backend; HTTP 404/422 hoặc `flushPendingSync()` có thể retry vô tận hoặc phá vỡ cửa sổ debounce.
+- **Root cause**: Lưu/đồng bộ gắn vào vòng đời ngắn của ViewModel, chưa chuẩn hóa front-matter EPUB và chưa phân tách lỗi vĩnh viễn (404/422) với lỗi mạng tạm thời.
+- **Fix**: Đẩy flush qua `ReadingProgressSyncCoordinator` trên `ApplicationScope`; dùng `ChapterNumberNormalizer` khử bìa/mục lục và parse tiêu đề chương; thêm `OnlineReadingProgressStore` + khôi phục `scrollTop`; map 404/422 sang `ReadingProgressPermanentRejectionException` để loại khỏi hàng đợi pending; `flushPendingSync()` bỏ qua key đang trong cửa sổ debounce; chỉ merge bản server mới hơn vào kho cục bộ.
+- **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/ReaderViewModel.kt`, `feature/library/src/main/java/com/epubpro/feature/library/online/OnlineChapterReaderViewModel.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/ReadingProgressSyncManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/RemoteReadingProgressDataSourceImpl.kt`
+
 ## How-To
 
 ### Cách tích hợp WorkManager kèm Foreground Notification cho tác vụ upload dài
@@ -242,4 +254,9 @@
 - **Ngày**: 2026-08-21
 - **Chi tiết**: Khi import truyện online đã tải về vào Room và FTS5, bọc thao tác trong try-catch bắt riêng `CancellationException` để rethrow, đồng thời thực hiện xóa file tạm trong khối catch và hủy bỏ bằng `withContext(NonCancellable + Dispatchers.IO) { file.delete() }`. Đảm bảo không rò rỉ dung lượng bộ nhớ tạm khi user thoát màn hình giữa chừng hoặc lỗi phân tích metadata.
 - **Files liên quan**: `feature/library/src/main/java/com/epubpro/feature/library/online/OnlineLibraryViewModel.kt`
+
+### Reading Progress Sync Trigger Matrix & Coalescing Queue Pattern
+- **Ngày**: 2026-12-09
+- **Chi tiết**: Push: `IMMEDIATE` khi đổi chương, rời màn (`ON_STOP`/`onDispose`), TTS chuyển chương/hoàn thành; `DEBOUNCED` (6s) khi lật trang/cuộn trong chương. Pull (`GET /api/v1/reader/me/state`): khi đăng nhập (`force = true`), quay lại foreground (`ProcessLifecycleOwner.ON_START`, cooldown 30s), mở chi tiết/đọc sách (dùng cache trong 30s), và kéo làm mới (`force = true`). `ReadingProgressPendingSyncStore` giữ duy nhất bản mới nhất mỗi `syncKey` và chỉ xóa sau khi push thành công bằng `removeIfNotNewer(syncKey, pushedUpdatedAt)` để chống race condition với cập nhật mới phát sinh lúc đang chờ mạng.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/ReadingProgressSyncManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/ReadingProgressPendingSyncStore.kt`, `app/src/main/java/com/epubpro/app/EpubApplication.kt`
 

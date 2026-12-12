@@ -95,15 +95,30 @@ data class SupabaseUserDto(
 
 /**
  * Cấu trúc thông báo lỗi trả về từ Supabase Auth khi xác thực thất bại.
+ *
+ * Ví dụ khi sai mật khẩu (HTTP 400): `{"code":400,"error_code":"invalid_credentials","msg":"Invalid login credentials"}`.
+ *
+ * @property code Mã trạng thái HTTP trong body JSON nếu có.
+ * @property errorCode Mã lỗi chuẩn của Supabase GoTrue (ví dụ `invalid_credentials`).
+ * @property error Mã lỗi OAuth2 cũ (ví dụ `invalid_grant`).
+ * @property errorDescription Mô tả chi tiết lỗi theo chuẩn OAuth2.
+ * @property msg Thông điệp lỗi ngắn gọn từ GoTrue.
+ * @property message Thông điệp lỗi bổ sung nếu có.
  */
 data class SupabaseErrorDto(
+    @SerializedName("code") val code: Int? = null,
+    @SerializedName("error_code") val errorCode: String? = null,
     @SerializedName("error") val error: String? = null,
     @SerializedName("error_description") val errorDescription: String? = null,
     @SerializedName("msg") val msg: String? = null,
     @SerializedName("message") val message: String? = null
 ) {
-    /** Lấy thông báo lỗi thân thiện nhất */
+    /**
+     * Lấy thông báo lỗi thân thiện nhất có sẵn trong phản hồi.
+     *
+     * @return Chuỗi thông báo lỗi không rỗng.
+     */
     fun getDisplayMessage(): String {
-        return errorDescription ?: message ?: msg ?: error ?: "Đăng nhập thất bại."
+        return errorDescription ?: message ?: msg ?: errorCode ?: error ?: "Đăng nhập thất bại."
     }
 }

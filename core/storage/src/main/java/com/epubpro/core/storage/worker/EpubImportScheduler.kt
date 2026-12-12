@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -65,28 +66,15 @@ class EpubImportScheduler @Inject constructor(
             storageManager.clearUploadStaging()
             val tempFile = storageManager.stageEpubForUpload(uri, originalName)
             try {
-                val request = OneTimeWorkRequestBuilder<EpubImportWorker>()
-                    .setInputData(
-                        workDataOf(
-                            EpubImportWorker.KEY_FILE_PATH to tempFile.absolutePath,
-                            EpubImportWorker.KEY_ORIGINAL_NAME to (originalName ?: "book.epub"),
-                            EpubImportWorker.KEY_IS_TRANSLATED to isTranslated,
-                            EpubImportWorker.KEY_AUTO_SCAN_CHARACTERS to autoScanCharacters,
-                            EpubImportWorker.KEY_NOVEL_ID to novelId,
-                            EpubImportWorker.KEY_CONTENT_TYPE to contentType
-                        )
-                    )
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiredNetworkType(NetworkType.CONNECTED)
-                            .build()
-                    )
-                        .build()
-
-                workManager.enqueueUniqueWork(
-                    EpubImportWorker.UNIQUE_WORK_NAME,
-                    ExistingWorkPolicy.KEEP,
-                    request
+                enqueueStagedFile(
+                    workManager = workManager,
+                    stagedFile = tempFile,
+                    originalName = originalName,
+                    isTranslated = isTranslated,
+                    autoScanCharacters = autoScanCharacters,
+                    novelId = novelId,
+                    contentType = contentType,
+                    localBookId = null
                 )
                 true
             } catch (e: Exception) {
@@ -94,5 +82,96 @@ class EpubImportScheduler @Inject constructor(
                 throw e
             }
         }
+    }
+
+    /**
+     * Sao lưu một cuốn sách EPUB đã có sẵn trong thư viện cục bộ và lập lịch tải lên VPS bằng [EpubImportWorker].
+     *
+     * Truyền kèm [localBookId] để khi server xử lý xong và trả về `novel_id`, worker tự gắn liên kết vào
+     * sách cục bộ phục vụ đồng bộ tiến độ đọc 2 chiều với web.
+     *
+     * @param sourceFile File EPUB gốc trong thư viện nội bộ.
+     * @param localBookId ID bản ghi sách cục bộ trong Room.
+     * @param originalName Tên file hiển thị gửi lên server (ví dụ `Tên truyện.epub`).
+     * @param isTranslated Đánh dấu sách đã dịch tiếng Việt hay bản gốc.
+     * @param autoScanCharacters Cho phép server tự quét nhân vật.
+     * @param novelId ID truyện trên VPS nếu cập nhật đè truyện cũ, hoặc `null` để tạo mới.
+     * @param contentType MIME type gửi lên server (mặc định `application/epub+zip`).
+     * @return `true` nếu đã lập lịch thành công, `false` nếu đang có một tác vụ upload khác chạy.
+     * @throws com.epubpro.core.storage.BookFileTooLargeException Nếu file vượt giới hạn upload.
+     */
+    suspend fun enqueueLocalBook(
+        sourceFile: File,
+        localBookId: String,
+        originalName: String?,
+        isTranslated: Boolean,
+        autoScanCharacters: Boolean,
+        novelId: String? = null,
+        contentType: String? = "application/epub+zip"
+    ): Boolean = withContext(Dispatchers.IO) {
+        enqueueMutex.withLock {
+            val workManager = WorkManager.getInstance(context)
+            val hasActiveWork = workManager
+                .getWorkInfosForUniqueWork(EpubImportWorker.UNIQUE_WORK_NAME)
+                .get()
+                .any { !it.state.isFinished }
+
+            if (hasActiveWork) return@withLock false
+
+            storageManager.clearUploadStaging()
+            val tempFile = storageManager.stageLocalFileForUpload(sourceFile, originalName)
+            try {
+                enqueueStagedFile(
+                    workManager = workManager,
+                    stagedFile = tempFile,
+                    originalName = originalName,
+                    isTranslated = isTranslated,
+                    autoScanCharacters = autoScanCharacters,
+                    novelId = novelId,
+                    contentType = contentType,
+                    localBookId = localBookId
+                )
+                true
+            } catch (e: Exception) {
+                tempFile.delete()
+                throw e
+            }
+        }
+    }
+
+    private fun enqueueStagedFile(
+        workManager: WorkManager,
+        stagedFile: File,
+        originalName: String?,
+        isTranslated: Boolean,
+        autoScanCharacters: Boolean,
+        novelId: String?,
+        contentType: String?,
+        localBookId: String?
+    ) {
+        val request = OneTimeWorkRequestBuilder<EpubImportWorker>()
+            .setInputData(
+                workDataOf(
+                    EpubImportWorker.KEY_FILE_PATH to stagedFile.absolutePath,
+                    EpubImportWorker.KEY_ORIGINAL_NAME to (originalName ?: "book.epub"),
+                    EpubImportWorker.KEY_IS_TRANSLATED to isTranslated,
+                    EpubImportWorker.KEY_AUTO_SCAN_CHARACTERS to autoScanCharacters,
+                    EpubImportWorker.KEY_NOVEL_ID to novelId,
+                    EpubImportWorker.KEY_CONTENT_TYPE to contentType,
+                    EpubImportWorker.KEY_LOCAL_BOOK_ID to localBookId
+                )
+            )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .build()
+
+        workManager.enqueueUniqueWork(
+            EpubImportWorker.UNIQUE_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            request
+        )
     }
 }

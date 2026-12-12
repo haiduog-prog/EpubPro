@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.OnlineChapterSummary
@@ -45,7 +46,7 @@ fun OnlineNovelDetailScreen(
     onReadChapter: (novelId: String, chapterIndex: Int) -> Unit,
     viewModel: OnlineNovelDetailViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -99,7 +100,7 @@ fun OnlineNovelDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.loadDetail() }) {
+                    IconButton(onClick = { viewModel.loadDetail(forceSync = true) }) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.online_library_retry))
                     }
                 },
@@ -134,6 +135,10 @@ fun OnlineNovelDetailScreen(
                             detail = detail,
                             isDownloaded = uiState.isDownloaded,
                             downloadPercent = uiState.downloadPercent,
+                            lastReadChapterNumber = uiState.lastReadChapterNumber,
+                            onContinueReadingClick = { chapter ->
+                                onReadChapter(detail.novelId, chapter)
+                            },
                             onDownloadClick = { onDownloadClick(false) },
                             onUpdateClick = { onDownloadClick(true) }
                         )
@@ -214,6 +219,8 @@ private fun NovelDetailHeader(
     detail: OnlineNovelDetail,
     isDownloaded: Boolean,
     downloadPercent: Int?,
+    lastReadChapterNumber: Int?,
+    onContinueReadingClick: (Int) -> Unit,
     onDownloadClick: () -> Unit,
     onUpdateClick: () -> Unit
 ) {
@@ -281,6 +288,33 @@ private fun NovelDetailHeader(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
+
+                    if (lastReadChapterNumber != null && lastReadChapterNumber >= 1) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FilledTonalButton(
+                            onClick = { onContinueReadingClick(lastReadChapterNumber) },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.online_novel_continue_reading_format,
+                                    lastReadChapterNumber
+                                ),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
 

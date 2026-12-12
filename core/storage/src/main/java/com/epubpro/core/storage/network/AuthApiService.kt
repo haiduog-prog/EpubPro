@@ -10,7 +10,7 @@ import retrofit2.http.*
 interface BackendAuthApiService {
 
     /**
-     * Lấy cấu hình xác thực từ Backend API qua URL trực tiếp (ví dụ: `https://epubbackend.onrender.com/api/auth/config`).
+     * Lấy cấu hình xác thực từ Backend API qua URL trực tiếp (ví dụ: `https://truyenrpg.duckdns.org/api/auth/config`).
      */
     @GET
     suspend fun getAuthConfigFromUrl(

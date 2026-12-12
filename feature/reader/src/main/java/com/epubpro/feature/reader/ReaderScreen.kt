@@ -806,6 +806,30 @@ fun ReaderScreen(
                 }
             )
         }
+        uiState.remoteSyncPrompt?.let { prompt ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissRemoteSyncPrompt,
+                title = { Text(stringResource(R.string.reader_sync_prompt_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            R.string.reader_sync_prompt_message,
+                            prompt.chapterNumber
+                        )
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = viewModel::acceptRemoteSyncPrompt) {
+                        Text(stringResource(R.string.reader_sync_prompt_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissRemoteSyncPrompt) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            )
+        }
         LaunchedEffect(viewModel) { viewModel.onReaderShown() }
         LaunchedEffect(uiState.webNovelMessageRes) {
             uiState.webNovelMessageRes?.let { messageRes ->

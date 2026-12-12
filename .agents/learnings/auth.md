@@ -1,28 +1,28 @@
 # Authentication & Supabase Integration
 
-> Tổng hợp kiến thức về hệ thống xác thực tài khoản, tích hợp Supabase Auth, Dynamic URL routing và quản lý phiên trong dự án EpubPro.
-> Cập nhật lần cuối: 2026-11-25
+> Tổng hợp kiến thức về hệ thống xác thực tài khoản, tích hợp Supabase Auth, mã hóa token bằng Android Keystore, Dynamic URL routing và quản lý phiên trong dự án EpubPro.
+> Cập nhật lần cuối: 2026-12-09
 
 ---
 
 ## Architecture
 
-### Backend Config kết hợp Supabase Direct Auth
-- **Ngày**: 2026-08-24
-- **Chi tiết**: Hệ thống áp dụng mô hình 2 tầng: (1) Client gọi `GET /api/auth/config` từ Backend để lấy thông số môi trường động (`supabase_url`, `supabase_publishable_key`, `mode`, `auth_required`); (2) Client gọi trực tiếp các endpoint Supabase Auth (`/auth/v1/token`, `/auth/v1/logout`, `/auth/v1/recover`) bằng Supabase anon key; (3) Access Token (JWT) nhận được từ Supabase sẽ được lưu vào SharedPreferences và tự động gắn vào header `Authorization: Bearer <token>` cho tất cả các API backend nghiệp vụ (`/api/v1/library/...`).
-- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`
+### Backend Config kết hợp Supabase Direct Auth & Keystore Token Storage
+- **Ngày**: 2026-12-09
+- **Chi tiết**: Hệ thống áp dụng mô hình 2 tầng: (1) Client gọi `GET https://truyenrpg.duckdns.org/api/auth/config` lấy `supabase_url`, `supabase_publishable_key`, `mode`, `auth_required` (lưu cache gắn kèm `backendOrigin` để đổi domain không dùng nhầm project Supabase); (2) Client gọi trực tiếp Supabase Auth (`/auth/v1/token?grant_type=password`, `/auth/v1/token?grant_type=refresh_token`, `/auth/v1/logout`, `/auth/v1/recover`) với header `apikey`; (3) `access_token` và `refresh_token` được mã hóa AES-GCM bằng `KeystoreSecretStore` (trong `noBackupFilesDir`, không ghi thô vào `SharedPreferences` hay `auth_user_data_json`) và chỉ gắn `Authorization: Bearer` cho request khớp `isSameBackendOrigin`.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/AuthPreferencesManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`
 
-### Hai tầng Token Refresh (Proactive Interceptor + Reactive Authenticator)
-- **Ngày**: 2026-08-24
-- **Chi tiết**: Xử lý vòng đời JWT token (thời hạn 1 giờ của Supabase) bằng 2 tầng phòng thủ: (1) `AuthInterceptor` kiểm tra `expiresAt`, nếu token đã hết hạn hoặc sắp hết hạn (< 60s) thì chủ động gọi API `refresh_token` trước khi gửi request; (2) `okhttp3.Authenticator` bắt mã lỗi HTTP 401 khi backend từ chối, tự động làm mới token và retry request liền mạch (Seamless Retry).
-- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/TokenRefreshManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`
+### Hai tầng Token Refresh, FallbackDns & Redirect khi 401 không khôi phục được
+- **Ngày**: 2026-12-09
+- **Chi tiết**: Xử lý vòng đời JWT 1 giờ của Supabase bằng 2 tầng: (1) `authInterceptor` chủ động làm mới trước hạn 60s; (2) `okhttp3.Authenticator` bắt HTTP 401 từ backend, đồng bộ hóa `refreshOn401` (dùng `rawHttpClient` có `FallbackDns` và tự tải lại `/api/auth/config` nếu cache trống), lưu cả `refresh_token` mới (single-use) và thử lại tối đa 1 lần. Phân loại `TokenRefreshResult` (`Success`, `AuthFailed`, `TransientFailure`): chỉ xóa phiên (`clearSessionIfTokenMatches`) và phát `sessionExpiredEvents` đưa về `Screen.Login` khi `AuthFailed` (400/401/403) hoặc retry vẫn 401; không xóa phiên khi mất mạng tạm thời (`IOException`/5xx).
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/TokenRefreshManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`, `app/src/main/java/com/epubpro/app/navigation/AppNavigation.kt`
+
+### Backend-Scoped Coil ImageLoader cho ảnh cần xác thực
+- **Ngày**: 2026-12-09
+- **Chi tiết**: `EpubApplication` triển khai `ImageLoaderFactory` dùng `@BackendImageOkHttpClient` (gắn `FallbackDns`, `authInterceptor` giới hạn đúng origin backend và `tokenAuthenticator`, KHÔNG gắn `DynamicBaseUrlInterceptor`). Ảnh lưu trên VPS tự động gửi `Authorization: Bearer` qua header (tránh lộ `?access_token=` trong log URL) trong khi ảnh từ domain ngoài (webnovel/truyện tranh) không bị rewrite hay lộ token.
+- **Files liên quan**: `app/src/main/java/com/epubpro/app/EpubApplication.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`
 
 ---
-
-### Google Sign-In kết hợp quyền Google Drive tối thiểu
-- **Ngày**: 2026-09-04
-- **Chi tiết**: Màn hình đăng nhập dùng `rememberLauncherForActivityResult` để mở Google Sign-In, nhận `GoogleSignInAccount` rồi chuyển kết quả vào ViewModel. Flow yêu cầu `email`, `profile` và scope `drive.file`; scope được khai báo tập trung trong `GoogleDriveAuthManager` để đồng nhất với `AccountManager` lấy access token Drive.
-- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/auth/LoginScreen.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/auth/AuthViewModel.kt`, `core/storage/src/main/java/com/epubpro/core/storage/sync/GoogleDriveAuthManager.kt`
 
 ## Bugs & Solutions
 
@@ -33,12 +33,26 @@
 - **Fix**: Xây dựng `TokenRefreshManager` an toàn đa luồng (`synchronized`) kết nối trực tiếp endpoint `{supabase_url}/auth/v1/token?grant_type=refresh_token`, tích hợp vào `authInterceptor` và `tokenAuthenticator` trong `NetworkModule`.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/TokenRefreshManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`
 
-### Lỗi 404 do DynamicBaseUrlInterceptor tự động chèn /v1/ vào /api/auth/config
-- **Ngày**: 2026-08-24
-- **Vấn đề**: Request `GET /api/auth/config` bị biến đổi thành `GET /api/v1/auth/config` và trả về lỗi HTTP 404.
-- **Root cause**: `DynamicBaseUrlInterceptor` bóc tách `api` và ghép nối với pathSegments của base URL mặc định (`["api", "v1"]`).
-- **Fix**: Thêm bộ lọc trong interceptor: nếu path bắt đầu bằng `/api/auth/` hoặc có header `SKIP_DYNAMIC_BASE_URL_HEADER`, chỉ tái cấu trúc scheme/host/port và giữ nguyên toàn bộ path gốc.
-- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/DynamicBaseUrlInterceptor.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/AuthApiService.kt`
+### Lỗi 404 và ghi đè host sai trong DynamicBaseUrlInterceptor
+- **Ngày**: 2026-12-09
+- **Vấn đề**: Request `GET /api/auth/config` từng bị chèn `/v1/` thành 404; ngoài ra nhánh cũ kiểm tra `SKIP_DYNAMIC_BASE_URL_HEADER` vẫn ghi đè `scheme/host/port` theo `serverPreferencesManager.getBaseUrl()`, làm hỏng request kiểm tra URL ứng viên hoặc custom Supabase domain.
+- **Root cause**: Gộp chung điều kiện `SKIP_DYNAMIC_BASE_URL_HEADER` với nhánh `/api/auth/` có rewrite host.
+- **Fix**: Tách riêng: nếu là `isSupabaseHost` hoặc có `SKIP_DYNAMIC_BASE_URL_HEADER` thì giữ nguyên hoàn toàn URL gốc và chỉ gỡ header nội bộ; nhánh `/api/auth/` không có skip header mới đổi origin theo `overrideBaseUrl ?: getBaseUrl()` và giữ nguyên path.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/DynamicBaseUrlInterceptor.kt`, `core/storage/src/test/java/com/epubpro/core/storage/network/DynamicBaseUrlInterceptorTest.kt`
+
+### Không nhận diện lỗi HTTP 400 `error_code: "invalid_credentials"` từ Supabase GoTrue
+- **Ngày**: 2026-12-09
+- **Vấn đề**: Supabase GoTrue mới trả về `{"code":400,"error_code":"invalid_credentials","msg":"..."}` nhưng `SupabaseErrorDto` thiếu trường `error_code`, đồng thời `login()` từng `.trim()` mật khẩu làm sai mật khẩu có khoảng trắng.
+- **Root cause**: DTO chỉ parse `error`/`error_description`/`msg`/`message` theo OAuth2 cũ.
+- **Fix**: Bổ sung `code` và `error_code` vào `SupabaseErrorDto`, ưu tiên map theo `error_code` (`invalid_credentials`, `email_not_confirmed`, `over_request_rate_limit`, `user_banned`), bỏ `.trim()` mật khẩu, và gỡ nút Google Sign-In sinh token giả cùng tài khoản dev hardcode khỏi `LoginScreen`/`AuthViewModel`.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthDtos.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/auth/AuthViewModel.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/auth/LoginScreen.kt`
+
+### Lỗi rơi sự kiện phiên hết hạn khi Activity recreate
+- **Ngày**: 2026-12-09
+- **Vấn đề**: Khi dùng `MutableSharedFlow(replay = 0, extraBufferCapacity = 1)` cho `sessionExpiredEvents`, nếu HTTP 401 xảy ra lúc chưa có collector đang gắn (ví dụ Activity đang recreate), sự kiện điều hướng về `Screen.Login` bị mất.
+- **Root cause**: `SharedFlow` không buffer cho collector chưa subscribe.
+- **Fix**: Chuyển sang `Channel<Unit>(Channel.CONFLATED)` phát qua `receiveAsFlow()` để vừa gom gọn nhiều 401 đồng thời thành 1 sự kiện, vừa giữ lại cho đến khi `AppNavHost` thu thập.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/AuthPreferencesManager.kt`, `app/src/main/java/com/epubpro/app/navigation/AppNavigation.kt`
 
 ### Lỗi 401 Unauthorized do Fallback ngầm tài khoản Local Dev
 - **Ngày**: 2026-08-24
@@ -47,77 +61,50 @@
 - **Fix**: Loại bỏ hoàn toàn fallback ngầm. Nếu không lấy được cấu hình hoặc Supabase từ chối (sai mật khẩu, lỗi mạng), ném `Result.failure` và hiển thị thông báo lỗi cụ thể lên UI.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`
 
----
-
-### Google Sign-In chưa thể xác thực production nếu thiếu OAuth client ID
-- **Ngày**: 2026-09-04
-- **Vấn đề**: Có thể mở account chooser nhưng không nhận được ID token/backend session hợp lệ khi project chưa có OAuth Web Client ID và `google-services.json`.
-- **Root cause**: `GoogleSignInOptions` chỉ có thể gọi `requestIdToken` khi đã có client ID hợp lệ; repository hiện còn fallback token cục bộ cho Google.
-- **Fix**: Đã nối UI, ViewModel và scope Drive tối thiểu; cần bổ sung OAuth client ID, SHA-1/SHA-256 đúng application ID và endpoint exchange ID token trước khi bật production.
-- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/auth/LoginScreen.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`
-
 ### Token "sống lại" sau khi đăng xuất hoặc đổi tài khoản
 - **Ngày**: 2026-11-25
 - **Vấn đề**: Đăng xuất đúng lúc `TokenRefreshManager` đang làm mới token thì token cũ được ghi lại vào prefs; interceptor tiếp tục gắn Bearer của người dùng cũ.
-- **Root cause**: `saveTokens()` ghi thẳng `KEY_AUTH_TOKEN`/`KEY_REFRESH_TOKEN` từ luồng OkHttp, không đồng bộ với `clearSession()` và không kiểm tra phiên còn đúng.
-- **Fix**: Mọi thao tác phiên trong `AuthPreferencesManager` dùng chung `sessionLock`; `saveTokens()` bỏ qua khi đã đăng xuất; kết quả refresh ghi qua `replaceTokensIfCurrent(expectedRefreshToken, ...)`, chỉ nhận nếu phiên vẫn dùng đúng refresh token đã gửi.
+- **Root cause**: `saveTokens()` ghi thẳng từ luồng OkHttp, không đồng bộ với `clearSession()` và không kiểm tra phiên còn đúng.
+- **Fix**: Mọi thao tác phiên trong `AuthPreferencesManager` dùng chung `sessionLock`; kết quả refresh ghi qua `replaceTokensIfCurrent(expectedRefreshToken, ...)`; xóa phiên sau 401 dùng `clearSessionIfTokenMatches(failedToken)`.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/AuthPreferencesManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/TokenRefreshManager.kt`
 
 ### Email và tiền tố token lọt vào Logcat bản release
 - **Ngày**: 2026-11-25
 - **Vấn đề**: Log đăng nhập ghi email, interceptor ghi `token.take(8)` và đường dẫn mọi request bằng `Log.d` ở cả release.
-- **Fix**: Bỏ email/token khỏi message; log chẩn đoán xác thực chỉ ghi khi `BuildConfig.DEBUG`.
-- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`
+- **Fix**: Bỏ email/token khỏi message; log chẩn đoán xác thực chỉ ghi khi `BuildConfig.DEBUG` và bọc an toàn cho JVM unit test.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/TokenRefreshManager.kt`
+
+---
 
 ## How-To
 
 ### Quy trình tích hợp và kiểm tra luồng xác thực Supabase
-- **Ngày**: 2026-08-24
+- **Ngày**: 2026-12-09
 - **Bước thực hiện**:
-  1. Lấy root URL từ `ServerPreferencesManager.getBaseUrl()` và tạo endpoint tuyệt đối `$rootUrl/api/auth/config`.
-  2. Định nghĩa Retrofit interface với `@GET suspend fun getAuthConfigFromUrl(@Url url: String, @Header(...) skipDynamic: String)` để tránh bị rewrite URL.
-  3. Gửi payload đăng nhập tới `{supabase_url}/auth/v1/token?grant_type=password` kèm header `apikey: {supabase_publishable_key}`.
-  4. Lưu `accessToken`, `refreshToken` và `expiresAt` vào `AuthPreferencesManager`.
-  5. Đăng ký `TokenRefreshManager` trong `NetworkModule` để chủ động làm mới token và retry tự động khi gặp 401.
+  1. Lấy origin từ `ServerPreferencesManager.getServerOrigin()` và gọi `GET {origin}/api/auth/config` kèm `SKIP_DYNAMIC_BASE_URL_HEADER`; lưu cache gắn kèm origin.
+  2. Gửi `POST {supabase_url}/auth/v1/token?grant_type=password` kèm header `apikey: {supabase_publishable_key}`.
+  3. Lưu phiên nguyên tử bằng `AuthPreferencesManager.saveSession(...)` (mã hóa `access_token` và `refresh_token` bằng `KeystoreSecretStore`, không lưu token thô vào SharedPreferences).
+  4. `NetworkModule` tự động gắn `Authorization: Bearer` cho đúng origin backend, làm mới khi sắp hết hạn hoặc gặp 401 qua `TokenRefreshManager`, và phát `sessionExpiredEvents` về `AppNavHost` nếu không thể khôi phục.
+  5. Khi đăng xuất: gọi `POST {supabase_url}/auth/v1/logout` kèm `apikey` + `Authorization: Bearer` rồi luôn gọi `clearSession()`.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthApiService.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/NetworkModule.kt`, `core/storage/src/main/java/com/epubpro/core/storage/AuthPreferencesManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/TokenRefreshManager.kt`
 
 ---
 
-### Quy trình thêm Google Sign-In vào Compose
-- **Ngày**: 2026-09-04
-- **Bước thực hiện**:
-  1. Thêm `play-services-auth` qua version catalog.
-  2. Tạo `GoogleSignInOptions` với `requestEmail`, `requestProfile` và scope cần thiết.
-  3. Dùng `rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult())`.
-  4. Bỏ qua cancel; với kết quả thành công, đọc account qua `ApiException` và gọi ViewModel.
-  5. Hiển thị lỗi bằng string resource, không hardcode trong Compose.
-  6. Chạy unit test ViewModel, assemble APK và cài lên thiết bị có Google Play Services.
-- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/auth/LoginScreen.kt`, `feature/profile/src/test/java/com/epubpro/feature/profile/auth/AuthViewModelTest.kt`
-
 ## Patterns
 
-### Không lưu OAuth token Drive vào DataStore
-- **Ngày**: 2026-09-04
-- **Chi tiết**: `GoogleDriveAuthManager` chỉ lấy access token ngắn hạn từ `AccountManager` trong lúc gọi Drive, không ghi token vào DataStore, manifest hoặc log. Khi API trả 401, token cần được invalidate và phiên sync chuyển sang `AUTH_REQUIRED`.
-- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/GoogleDriveAuthManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/sync/GoogleDriveDataSource.kt`
+### Tách TokenSecretStore để vừa mã hóa Keystore trên Android vừa test thuần JVM
+- **Ngày**: 2026-12-09
+- **Chi tiết**: Định nghĩa `internal interface TokenSecretStore` (bản production bọc `KeystoreSecretStore` bằng `by lazy`, bản unit test inject `FakeTokenSecretStore` trong bộ nhớ qua `internal constructor`). Khi lưu `User` vào `SharedPreferences`, luôn xóa `token = null, refreshToken = null` khỏi JSON; lần đọc đầu tự migrate bản thô cũ sang kho mã hóa rồi xóa khóa cũ.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/AuthPreferencesManager.kt`, `core/storage/src/test/java/com/epubpro/core/storage/AuthRepositoryImplTest.kt`
+
 ### Safe Logging trong Android Module thuần JVM Unit Tests
 - **Ngày**: 2026-08-24
-- **Chi tiết**: Trong module Android library (như `:core:storage`), gọi trực tiếp `android.util.Log` trong các class được test bằng JUnit 4 thuần JVM sẽ ném `RuntimeException: Method d in android.util.Log not mocked`.
-- **Ví dụ code**:
-  ```kotlin
-  private fun logDebug(tag: String, msg: String) {
-      try {
-          android.util.Log.d(tag, msg)
-      } catch (_: Throwable) {
-          println("[$tag] $msg")
-      }
-  }
-  ```
-- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`
+- **Chi tiết**: Trong module Android library (như `:core:storage`), gọi trực tiếp `android.util.Log` trong các class được test bằng JUnit 4 thuần JVM sẽ ném `RuntimeException: Method d in android.util.Log not mocked`. Luôn kiểm tra `BuildConfig.DEBUG` và bọc `try { android.util.Log.d(...) } catch (_: Throwable) { }`.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/TokenRefreshManager.kt`
 
 ### Bí mật dùng Keystore, phiên đăng nhập không vào bản sao lưu
 - **Ngày**: 2026-11-25
-- **Chi tiết**: API key/client key lưu qua `KeystoreSecretStore` (AES-GCM, khóa trong Android Keystore, file trong `noBackupFilesDir`); lần đọc đầu chuyển giá trị thô cũ trong SharedPreferences sang kho mã hóa rồi xóa bản thô (chỉ xóa khi mã hóa thành công). `epubpro_auth_prefs` và `server_settings_prefs` bị loại khỏi sao lưu qua `data_extraction_rules.xml` (API 31+) và `backup_rules.xml`. Khi thêm file prefs chứa token/key mới phải bổ sung vào cả hai file rule.
+- **Chi tiết**: API key/client key và auth tokens lưu qua `KeystoreSecretStore` (AES-GCM, khóa trong Android Keystore, file trong `noBackupFilesDir`); `epubpro_auth_prefs` và `server_settings_prefs` bị loại khỏi sao lưu qua `data_extraction_rules.xml` (API 31+) và `backup_rules.xml`. Khi thêm file prefs chứa token/key mới phải bổ sung vào cả hai file rule.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/KeystoreSecretStore.kt`, `core/storage/src/main/java/com/epubpro/core/storage/ServerPreferencesManager.kt`, `app/src/main/res/xml/data_extraction_rules.xml`
 
 ### Base URL thiếu scheme mặc định HTTPS

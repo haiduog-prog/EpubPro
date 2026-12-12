@@ -13,6 +13,7 @@ import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.OnlineNovelSummary
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
+import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import com.epubpro.feature.library.UserMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import androidx.work.WorkInfo
@@ -99,7 +100,8 @@ class OnlineLibraryViewModel @Inject constructor(
     private val onlineNovelRepository: OnlineNovelRepository,
     private val bookRepository: BookRepository,
     private val epubImportScheduler: EpubImportScheduler,
-    private val onlineDownloadScheduler: OnlineNovelDownloadScheduler
+    private val onlineDownloadScheduler: OnlineNovelDownloadScheduler,
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(OnlineLibraryUiState(isLoading = true))
@@ -245,6 +247,11 @@ class OnlineLibraryViewModel @Inject constructor(
                     isRefreshing = isRefresh,
                     loadErrorRes = null
                 )
+            }
+
+            // Khi kéo làm mới (isRefresh = true) thì bỏ qua cooldown 30s để kéo tiến độ mới nhất từ server
+            launch {
+                runCatching { readingProgressSyncCoordinator.pullAllProgress(force = isRefresh) }
             }
 
             val result = onlineNovelRepository.getNovels()

@@ -87,6 +87,16 @@ interface BookDao {
     @Query("UPDATE books SET coverPath = :coverPath WHERE id = :id AND filePath = :filePath AND (coverPath IS NULL OR coverPath = '')")
     suspend fun updateCoverPathIfMissing(id: String, filePath: String, coverPath: String): Int
 
+    /**
+     * Cập nhật `onlineNovelId` cho sách cục bộ sau khi upload lên VPS thành công.
+     *
+     * @param id Định danh sách cục bộ.
+     * @param onlineNovelId Mã định danh truyện trên backend.
+     * @return Số bản ghi đã được cập nhật.
+     */
+    @Query("UPDATE books SET onlineNovelId = :onlineNovelId WHERE id = :id")
+    suspend fun updateOnlineNovelId(id: String, onlineNovelId: String): Int
+
     @Query("SELECT * FROM reading_progress WHERE bookId = :bookId")
     fun getReadingProgress(bookId: String): Flow<ReadingProgressEntity?>
 

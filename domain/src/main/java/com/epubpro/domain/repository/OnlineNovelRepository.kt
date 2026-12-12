@@ -106,7 +106,7 @@ interface OnlineNovelRepository {
     /**
      * Cập nhật địa chỉ Base URL mới cho backend server.
      *
-     * @param url Chuỗi URL API mới (ví dụ: `https://epubbackend.onrender.com/api/v1/`).
+     * @param url Chuỗi URL API mới (ví dụ: `https://truyenrpg.duckdns.org/api/v1/`).
      */
     suspend fun setBaseUrl(url: String)
 

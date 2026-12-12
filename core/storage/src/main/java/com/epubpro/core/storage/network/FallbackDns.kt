@@ -30,7 +30,7 @@ class FallbackDns @Inject constructor() : Dns {
     /**
      * Tra cứu địa chỉ IP của một hostname cụ thể.
      *
-     * @param hostname Tên miền cần phân giải (ví dụ: `epubbackend.onrender.com`).
+     * @param hostname Tên miền cần phân giải (ví dụ: `truyenrpg.duckdns.org`).
      * @return Danh sách các địa chỉ `InetAddress` đã được phân giải, ưu tiên địa chỉ IPv4.
      * @throws UnknownHostException Ném ra khi cả DNS hệ thống và DNS-over-HTTPS đều không tìm thấy địa chỉ IP.
      */

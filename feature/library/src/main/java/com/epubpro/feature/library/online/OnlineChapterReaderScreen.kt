@@ -6,26 +6,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-
+/**
+ * Màn hình đọc chương truyện online, tự động khôi phục vị trí cuộn đã lưu và đẩy tiến độ đọc
+ * khi người dùng cuộn hoặc rời khỏi màn hình.
+ *
+ * @param onNavigateBack Callback quay lại màn hình chi tiết truyện.
+ * @param onOpenBookBible Callback mở hồ sơ Book Bible tại chương hiện tại.
+ * @param viewModel ViewModel quản lý nội dung và tiến độ đọc chương online.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineChapterReaderScreen(
@@ -33,9 +41,56 @@ fun OnlineChapterReaderScreen(
     onOpenBookBible: (novelId: String, chapterNumber: Int) -> Unit = { _, _ -> },
     viewModel: OnlineChapterReaderViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var showMenu by remember { mutableStateOf(false) }
+    var restoredInitialScroll by remember(uiState.novelId, uiState.chapterIndex) { mutableStateOf(false) }
+
+    // Flush tiến độ ngay khi app vào nền hoặc người dùng thoát màn hình đọc
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushProgress()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.flushProgress()
+        }
+    }
+
+    // Khôi phục vị trí cuộn đã lưu (ưu tiên scrollTop chính xác từ backend/local, fallback theo tỷ lệ %)
+    LaunchedEffect(uiState.isLoading, uiState.initialScrollTop, uiState.initialScrollProgress, scrollState.maxValue) {
+        val hasTarget = uiState.initialScrollTop > 0 || uiState.initialScrollProgress > 0f
+        if (!uiState.isLoading && !restoredInitialScroll && hasTarget && scrollState.maxValue > 0) {
+            val targetPx = if (uiState.initialScrollTop > 0) {
+                uiState.initialScrollTop.coerceIn(0, scrollState.maxValue)
+            } else {
+                (scrollState.maxValue * uiState.initialScrollProgress).toInt()
+                    .coerceIn(0, scrollState.maxValue)
+            }
+            scrollState.scrollTo(targetPx)
+            restoredInitialScroll = true
+        }
+    }
+
+    // Theo dõi cả vị trí pixel scrollTop lẫn tỷ lệ cuộn trong chương và chuyển về ViewModel lưu/đồng bộ
+    LaunchedEffect(scrollState, uiState.isLoading) {
+        if (uiState.isLoading) return@LaunchedEffect
+        snapshotFlow {
+            val max = scrollState.maxValue
+            val current = scrollState.value
+            val ratio = if (max <= 0) 0f else (current.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+            current to ratio
+        }
+            .filter { scrollState.maxValue > 0 }
+            .distinctUntilChanged()
+            .collect { (scrollTopPx, ratio) ->
+                viewModel.onScrollChanged(scrollTopPx, ratio)
+            }
+    }
 
     Scaffold(
         topBar = {
@@ -49,7 +104,10 @@ fun OnlineChapterReaderScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
                     }
                 },
                 actions = {
@@ -134,7 +192,7 @@ fun OnlineChapterReaderScreen(
                         modifier = Modifier.padding(24.dp)
                     ) {
                         Text(
-                            text = uiState.errorMessage ?: "Không thể tải nội dung chương",
+                            text = uiState.errorMessage ?: stringResource(R.string.online_chapter_load_error),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -146,6 +204,9 @@ fun OnlineChapterReaderScreen(
                 }
             }
             else -> {
+                val paragraphs = remember(uiState.content) {
+                    uiState.content.split("\n\n", "\n").filter { it.isNotBlank() }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -153,7 +214,6 @@ fun OnlineChapterReaderScreen(
                         .verticalScroll(scrollState)
                         .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
-                    val paragraphs = uiState.content.split("\n\n", "\n").filter { it.isNotBlank() }
                     paragraphs.forEach { paragraph ->
                         Text(
                             text = paragraph.trim(),
