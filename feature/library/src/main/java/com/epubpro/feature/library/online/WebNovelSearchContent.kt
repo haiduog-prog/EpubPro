@@ -111,7 +111,14 @@ fun WebNovelSearchContent(
             OutlinedTextField(
                 value = uiState.query,
                 onValueChange = viewModel::onQueryChanged,
-                placeholder = { Text(stringResource(R.string.web_search_hint)) },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.web_search_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (uiState.query.isNotEmpty()) {
@@ -137,7 +144,10 @@ fun WebNovelSearchContent(
         }
         val googleQuery = stringResource(R.string.web_search_google_query, uiState.query.trim())
         val ebookQuery = stringResource(R.string.ebook_search_query_suffix, uiState.query.trim())
-        FlowRow {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
             TextButton(
                 onClick = {
                     focusManager.clearFocus()
@@ -370,7 +380,8 @@ private fun SearchSitesDialog(
         title = { Text(stringResource(R.string.web_search_sites_title)) },
         text = {
             Column {
-                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                // Đo ô địa chỉ trước để bàn phím chỉ thu hẹp phần danh sách có thể cuộn.
+                LazyColumn(modifier = Modifier.weight(1f, fill = false).heightIn(max = 280.dp)) {
                     items(uiState.sites, key = { it.host }) { site ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -491,11 +502,11 @@ private fun RenameSiteDialog(host: String, onConfirm: (String) -> Unit, onDismis
  */
 @Composable
 private fun CenteredText(text: String) {
-    Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
         Text(
             text,
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

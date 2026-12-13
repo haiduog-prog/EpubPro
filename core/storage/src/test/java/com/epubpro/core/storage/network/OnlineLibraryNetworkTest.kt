@@ -1,0 +1,79 @@
+package com.epubpro.core.storage.network
+
+import com.epubpro.core.designsystem.R
+import com.epubpro.core.storage.ServerPreferencesManager
+import com.epubpro.domain.model.OnlineNovelKind
+import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import retrofit2.HttpException
+import retrofit2.Response
+import java.io.IOException
+
+class OnlineLibraryNetworkTest {
+    /** Kiểm tra ba loại truyện và tránh gắn nhãn sai khi máy chủ cũ thiếu dữ liệu. */
+    @Test
+    fun mapsKnownKindsAndSkipsMissingOrUnknownKinds() = runTest {
+        val api = mock<OnlineNovelApiService>()
+        val kinds = listOf("translated", "convert", "AI-Convert", "ai_convert", null, "unknown")
+        whenever(api.getNovels()).thenReturn(kinds.mapIndexed { index, kind ->
+            NovelSummaryDto(index.toString(), "A", author = "", kind = kind)
+        })
+        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), mock())
+        assertEquals(
+            listOf(OnlineNovelKind.TRANSLATED, OnlineNovelKind.CONVERT, OnlineNovelKind.AI_CONVERT,
+                OnlineNovelKind.AI_CONVERT, null, null),
+            repository.getNovels().getOrThrow().map { it.kind }
+        )
+    }
+
+    /**
+     * Kiểm tra lỗi HTTP có hướng xử lý riêng, kể cả khi làm mới danh sách đang hiển thị.
+     */
+    @Test
+    fun libraryHttpFailuresAreDistinctFromOfflineErrors() {
+        val cases = mapOf(
+            401 to R.string.online_library_login_required,
+            403 to R.string.online_library_access_denied,
+            404 to R.string.online_library_not_found,
+            503 to R.string.online_library_server_unavailable
+        )
+        cases.forEach { (code, expected) ->
+            val error = HttpException(Response.error<Unit>(code, "".toResponseBody()))
+            assertEquals(expected, onlineLibraryLoadErrorRes(error, hasContent = false))
+            assertEquals(expected, onlineLibraryLoadErrorRes(error, hasContent = true))
+        }
+        assertEquals(R.string.online_library_load_failed, onlineLibraryLoadErrorRes(IOException(), false))
+        assertEquals(R.string.online_library_refresh_failed, onlineLibraryLoadErrorRes(IOException(), true))
+    }
+
+    /**
+     * Kiểm tra URL ảnh bìa riêng của Reader dùng máy chủ hiện tại và giữ tham số phiên bản.
+     */
+    @Test
+    fun readerCoversUseServerOriginForListAndDetail() = runTest {
+        val api = mock<OnlineNovelApiService>()
+        val server = mock<ServerPreferencesManager>()
+        whenever(server.getBaseUrl()).thenReturn("https://reader.example/api/v1/")
+        whenever(server.getServerOrigin("https://reader.example/api/v1/")).thenReturn("https://reader.example")
+        val path = "/api/v1/reader/books/gdrive-test/cover?v=99"
+        val external = "https://covers.example/book.jpg"
+        whenever(api.getNovels()).thenReturn(
+            listOf(
+                NovelSummaryDto("gdrive-test", "A", author = "", coverUrl = path),
+                NovelSummaryDto("other", "B", author = "", coverUrl = external)
+            )
+        )
+        whenever(api.getNovelDetail("gdrive-test")).thenReturn(
+            NovelDetailDto("gdrive-test", "A", author = "", coverUrl = path)
+        )
+        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), server)
+        val novels = repository.getNovels().getOrThrow()
+        assertEquals("https://reader.example$path", novels.first().coverUrl)
+        assertEquals(external, novels.last().coverUrl)
+        assertEquals(novels.first().coverUrl, repository.getNovelDetail("gdrive-test").getOrThrow().coverUrl)
+    }
+}

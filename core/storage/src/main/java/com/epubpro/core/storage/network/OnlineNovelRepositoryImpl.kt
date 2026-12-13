@@ -1,6 +1,7 @@
 package com.epubpro.core.storage.network
 
 import android.content.Context
+import androidx.annotation.StringRes
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ServerPreferencesManager
@@ -24,6 +25,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * Chọn thông báo dựa trên phản hồi cuối cùng sau khi cơ chế xác thực đã thử làm mới phiên.
+ *
+ * @param error Lỗi do yêu cầu tải danh mục trả về.
+ * @param hasContent Cho biết có thể giữ lại danh sách đã tải hay không.
+ * @return Tài nguyên hướng dẫn người dùng xử lý lỗi tương ứng.
+ */
+@StringRes
+fun onlineLibraryLoadErrorRes(error: Throwable?, hasContent: Boolean): Int =
+    when ((error as? retrofit2.HttpException)?.code()) {
+        401 -> R.string.online_library_login_required
+        403 -> R.string.online_library_access_denied
+        404 -> R.string.online_library_not_found
+        in 500..599 -> R.string.online_library_server_unavailable
+        else -> if (hasContent) R.string.online_library_refresh_failed else R.string.online_library_load_failed
+    }
+
+/**
  * Triển khai interface [OnlineNovelRepository], xử lý giao tiếp mạng qua Retrofit, bóc tách DTO sang Domain Model
  * và lưu trữ trực tiếp file EPUB vào bộ nhớ ứng dụng.
  */
@@ -37,6 +55,15 @@ class OnlineNovelRepositoryImpl @Inject constructor(
 ) : OnlineNovelRepository {
 
     /**
+     * Ghép đường dẫn ảnh riêng của Reader với máy chủ đang cấu hình để Coil có thể tải có xác thực.
+     *
+     * @param url Đường dẫn ảnh do API trả về.
+     * @return URL đủ cho ảnh Reader hoặc giá trị gốc với các nguồn khác.
+     */
+    private fun resolveCoverUrl(url: String?): String? =
+        if (url?.startsWith("/api/v1/reader/books/") == true) serverPreferencesManager.getServerOrigin() + url else url
+
+    /**
      * Lấy danh sách tóm tắt tất cả các bộ truyện online từ server.
      */
     override suspend fun getNovels(): Result<List<OnlineNovelSummary>> = withContext(Dispatchers.IO) {
@@ -48,11 +75,17 @@ class OnlineNovelRepositoryImpl @Inject constructor(
                     originalTitle = dto.originalTitle,
                     author = dto.author,
                     genres = dto.genre ?: emptyList(),
-                    coverUrl = dto.coverUrl,
+                    coverUrl = resolveCoverUrl(dto.coverUrl),
                     totalChapters = dto.totalChapters,
                     translatedChapters = dto.translatedChapters,
                     status = dto.status ?: "ongoing",
-                    updatedAt = dto.updatedAt
+                    updatedAt = dto.updatedAt,
+                    kind = when (dto.kind?.trim()?.lowercase()) {
+                        "translated" -> OnlineNovelKind.TRANSLATED
+                        "convert" -> OnlineNovelKind.CONVERT
+                        "ai-convert", "ai_convert" -> OnlineNovelKind.AI_CONVERT
+                        else -> null
+                    }
                 )
             }
         }
@@ -69,7 +102,7 @@ class OnlineNovelRepositoryImpl @Inject constructor(
                 title = dto.title,
                 author = dto.author,
                 description = dto.description,
-                coverUrl = dto.coverUrl,
+                coverUrl = resolveCoverUrl(dto.coverUrl),
                 totalChapters = dto.totalChapters,
                 translatedChapters = dto.translatedChapters,
                 chapters = dto.chapters?.map { chapterDto ->

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.BookFileTooLargeException
+import com.epubpro.core.storage.network.onlineLibraryLoadErrorRes
 import com.epubpro.core.storage.worker.EpubImportScheduler
 import com.epubpro.core.storage.worker.OnlineNovelDownloadScheduler
 import com.epubpro.core.storage.worker.OnlineNovelDownloadWorker
@@ -280,15 +281,16 @@ class OnlineLibraryViewModel @Inject constructor(
                 }
             } else {
                 val hasContent = _uiState.value.novels.isNotEmpty()
+                val errorRes = onlineLibraryLoadErrorRes(result.exceptionOrNull(), hasContent)
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
                         isRefreshing = false,
-                        loadErrorRes = if (hasContent) null else R.string.online_library_load_failed
+                        loadErrorRes = if (hasContent) null else errorRes
                     )
                 }
                 if (hasContent) {
-                    _events.send(UserMessage(R.string.online_library_refresh_failed))
+                    _events.send(UserMessage(errorRes))
                 }
             }
         }

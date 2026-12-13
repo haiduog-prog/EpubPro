@@ -20,7 +20,8 @@ data class NovelSummaryDto(
     @SerializedName("total_chapters") val totalChapters: Int = 0,
     @SerializedName("translated_chapters") val translatedChapters: Int = 0,
     @SerializedName("status") val status: String? = "ongoing",
-    @SerializedName("updated_at") val updatedAt: String? = null
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("kind") val kind: String? = null
 )
 
 /**

@@ -1,5 +1,8 @@
 package com.epubpro.domain.model
 
+/** Loại bản đọc do kho truyện cung cấp, độc lập với trạng thái hoàn thành. */
+enum class OnlineNovelKind { TRANSLATED, CONVERT, AI_CONVERT }
+
 data class OnlineNovelSummary(
     val novelId: String,
     val title: String,
@@ -10,7 +13,8 @@ data class OnlineNovelSummary(
     val totalChapters: Int = 0,
     val translatedChapters: Int = 0,
     val status: String = "ongoing",
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val kind: OnlineNovelKind? = null
 ) {
     val isCompleted: Boolean get() = status.equals("completed", ignoreCase = true)
     val translationProgress: Float

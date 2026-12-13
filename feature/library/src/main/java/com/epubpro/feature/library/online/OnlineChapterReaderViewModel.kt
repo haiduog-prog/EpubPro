@@ -48,7 +48,10 @@ data class ChapterReaderUiState(
     val errorMessage: String? = null,
     val initialScrollTop: Int = 0,
     val initialScrollProgress: Float = 0f
-)
+) {
+    /** Kho Drive dùng tiền tố gdrive- của Web Reader và chỉ cung cấp văn bản trong EPUB. */
+    val supportsOriginalVersion: Boolean get() = !novelId.startsWith("gdrive-")
+}
 
 /**
  * ViewModel quản lý đọc chương truyện online, lưu và khôi phục tiến độ đọc (`chapter_index`, `scroll_top`)
@@ -138,6 +141,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
      * Chuyển đổi qua lại giữa bản dịch tiếng Việt và bản gốc.
      */
     fun toggleVersion() {
+        if (!_uiState.value.supportsOriginalVersion) return
         val nextVersion = if (_uiState.value.version == "translated") "original" else "translated"
         loadContent(nextVersion)
     }
@@ -299,6 +303,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
                         ?: detailRes.chapters.size.takeIf { it > 0 }
                         ?: chapterIndex
                 }
+                if (!_uiState.value.supportsOriginalVersion) return@launch
                 val originalRes = onlineNovelRepository.getChapterContent(novelId, chapterIndex, "original").getOrNull()
 
                 if (detailRes != null && originalRes != null && originalRes.content.isNotBlank()) {

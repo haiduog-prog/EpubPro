@@ -111,30 +111,32 @@ fun OnlineChapterReaderScreen(
                     }
                 },
                 actions = {
-                    FilterChip(
-                        selected = uiState.version == "translated",
-                        onClick = { viewModel.toggleVersion() },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Translate,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                if (uiState.version == "translated") {
-                                    stringResource(R.string.online_novel_version_vietnamese)
-                                } else {
-                                    stringResource(R.string.online_novel_version_original_btn)
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.padding(end = 4.dp)
-                    )
+                    if (uiState.supportsOriginalVersion) {
+                        FilterChip(
+                            selected = uiState.version == "translated",
+                            onClick = { viewModel.toggleVersion() },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.Translate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    if (uiState.version == "translated") {
+                                        stringResource(R.string.online_novel_version_vietnamese)
+                                    } else {
+                                        stringResource(R.string.online_novel_version_original_btn)
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.padding(end = 4.dp)
+                        )
+                    }
 
                     Box {
                         IconButton(onClick = { showMenu = true }) {

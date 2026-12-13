@@ -37,6 +37,13 @@ import org.mockito.kotlin.whenever
 @OptIn(ExperimentalCoroutinesApi::class)
 class OnlineChapterReaderViewModelTest {
 
+    /** EPUB từ Drive chỉ có một bản đọc, nguồn thư viện cũ vẫn cho đổi phiên bản. */
+    @Test
+    fun originalVersionIsUnavailableOnlyForDriveBooks() {
+        assertEquals(false, ChapterReaderUiState(novelId = "gdrive-sample-12345678").supportsOriginalVersion)
+        assertEquals(true, ChapterReaderUiState(novelId = "novel-42").supportsOriginalVersion)
+    }
+
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var mockOnlineNovelRepository: OnlineNovelRepository
     private lateinit var mockBookBibleRepository: BookBibleRepository
