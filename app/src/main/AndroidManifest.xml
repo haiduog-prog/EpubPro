@@ -12,6 +12,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Android 11+ (targetSdk >= 30) ẩn các package khác với app. Thiếu khai báo này thì
+         TextToSpeech không thấy và không bind được bộ đọc TTS của máy, nên giọng hệ thống
+         không bao giờ sẵn sàng. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".EpubApplication"
         android:allowBackup="true"

@@ -53,6 +53,7 @@ import java.util.Locale
  * @param onNavigateToLogin Callback mở màn hình Đăng nhập / Đăng ký.
  * @param onNavigateToAudioSettings Callback mở cài đặt âm thanh TTS.
  * @param onNavigateToReadingDefaults Callback mở cài đặt mặc định đọc.
+ * @param onNavigateToPageTurnControl Callback mở thẳng màn Điều khiển chuyển trang (cử chỉ vuốt, vùng chạm, nút âm lượng).
  * @param onNavigateToContentFilter Callback mở màn hình lọc nội dung.
  * @param viewModel ViewModel quản lý dữ liệu cấu hình và trạng thái tài khoản.
  */
@@ -61,6 +62,7 @@ fun ProfileScreen(
     onNavigateToLogin: () -> Unit = {},
     onNavigateToAudioSettings: () -> Unit = {},
     onNavigateToReadingDefaults: () -> Unit = {},
+    onNavigateToPageTurnControl: () -> Unit = {},
     onNavigateToContentFilter: () -> Unit = {},
     onNavigateToConvertDictionaries: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
@@ -144,7 +146,7 @@ fun ProfileScreen(
                 title = stringResource(R.string.profile_page_turn_gesture_title),
                 subtitle = stringResource(R.string.profile_page_turn_gesture_subtitle),
                 icon = Icons.Default.TouchApp,
-                onClick = onNavigateToReadingDefaults
+                onClick = onNavigateToPageTurnControl
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             ProfileCardItem(

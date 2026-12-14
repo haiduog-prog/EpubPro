@@ -288,6 +288,7 @@ fun AppNavHost(
                     onNavigateToLogin = { navController.navigate(Screen.Login.route) },
                     onNavigateToAudioSettings = { navController.navigate(Screen.AudioSettings.route) },
                     onNavigateToReadingDefaults = { navController.navigate(Screen.ReadingDefaults.route) },
+                    onNavigateToPageTurnControl = { navController.navigate(Screen.PageTurnControl.route) },
                     onNavigateToContentFilter = { navController.navigate(Screen.ContentFilter.route) },
                     onNavigateToConvertDictionaries = { navController.navigate(Screen.ConvertDictionaries.route) }
                 )
