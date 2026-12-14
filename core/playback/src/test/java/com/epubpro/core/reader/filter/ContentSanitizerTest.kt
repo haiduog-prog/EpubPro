@@ -1,11 +1,47 @@
 package com.epubpro.core.reader.filter
 
+import com.epubpro.core.reader.tts.TtsSentenceSegmenter
+import com.epubpro.core.reader.tts.TtsTextParser
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ContentSanitizerTest {
+
+    /** Kiểm tra hai dòng nguồn trong EPUB bị bỏ qua trước khi phát, giữ nguyên chỉ số đoạn kế tiếp. */
+    @Test
+    fun sourceLinksWithHtmlSpaces_areSkippedBeforeSpeech() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(
+                ContentFilterRule(pattern = "Nguồn: http://truyenfull.xyz"),
+                ContentFilterRule(pattern = "Nguồn: read.st")
+            )
+        )
+        val html = """
+            <p><b>Nguồn:</b>&nbsp;<a>http://truyenfull.xyz</a></p>
+            <p>Nguồn:&#8239;<i>READ.ST</i></p>
+            <p>Câu chuyện bắt đầu.</p>
+            <p>Nguồn: readXst</p>
+        """.trimIndent()
+        val chunks = TtsSentenceSegmenter.segment(TtsTextParser.parseHtmlToChunks(html))
+        val audible = chunks.map { it.paragraphIndex to ContentSanitizer.sanitize(it.text, prefs) }
+            .filter { it.second.isNotBlank() }
+
+        assertEquals(listOf(2 to "Câu chuyện bắt đầu.", 3 to "Nguồn: readXst"), audible)
+    }
+
+    /** Quy tắc thường khớp khoảng trắng hiển thị trong sách và giữ nguyên nội dung thay thế. */
+    @Test
+    fun literalPhrase_matchesNonBreakingAndRepeatedSpacesInEitherDirection() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(ContentFilterRule(pattern = "tu\u00a0sĩ", replacement = "pháp $1"))
+        )
+        val text = "Tu sĩ, tu \n  sĩ, TU\u202fSĨ, tusi, tu sĩquan."
+        assertEquals("pháp $1, pháp $1, pháp $1, tusi, tu sĩquan.", ContentSanitizer.sanitize(text, prefs))
+    }
 
     @Test
     fun sanitize_disabledFilter_returnsOriginalText() {
@@ -99,5 +135,66 @@ class ContentSanitizerTest {
         val input = "Sách có giá tiền và kí hiệu đặc biệt."
         val result = ContentSanitizer.sanitize(input, prefs)
         assertEquals("Sách có $100 USD và $& hoặc $1 đặc biệt.", result)
+    }
+
+    /** Giữ nguyên từ dài có chứa mẫu thay thế bên trong. */
+    @Test
+    fun sanitize_plainRule_doesNotMatchInsideAnotherWord() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(ContentFilterRule(pattern = "hạc", replacement = "sếu"))
+        )
+        val input = "Giá vé là 500 linh thạch, gặp một con Hạc trắng."
+        val result = ContentSanitizer.sanitize(input, prefs)
+        assertEquals("Giá vé là 500 linh thạch, gặp một con sếu trắng.", result)
+    }
+
+    /** Cho phép xóa nhãn sát văn bản khi mẫu đã có dấu phân cách. */
+    @Test
+    fun sanitize_plainRuleEndingWithPunctuation_stillMatchesNextToLetters() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(ContentFilterRule(pattern = "[quảng cáo]"))
+        )
+        val input = "Chương mới[QUẢNG CÁO]đọc tiếp."
+        val result = ContentSanitizer.sanitize(input, prefs)
+        assertEquals("Chương mớiđọc tiếp.", result)
+    }
+
+    /** Giữ nguyên chữ có dấu tổ hợp khi mẫu chỉ khớp phần chữ cái. */
+    @Test
+    fun sanitize_plainRule_doesNotSplitDecomposedVietnameseLetter() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(ContentFilterRule(pattern = "ha", replacement = "X"))
+        )
+        // "hạ" ở dạng NFD: chữ "a" theo sau là dấu nặng tổ hợp U+0323, không được coi là hết từ.
+        val decomposed = "ha\u0323 ha"
+        val result = ContentSanitizer.sanitize(decomposed, prefs)
+        assertEquals("ha\u0323 X", result)
+    }
+
+    /** Kiểm tra ràng buộc ở đầu và cuối mẫu có chữ hoặc dấu câu. */
+    @Test
+    fun literalWordPattern_onlyGuardsSidesThatAreWordCharacters() {
+        assertEquals(
+            "(?<![\\p{L}\\p{M}\\p{N}_])\\Qhạc\\E(?![\\p{L}\\p{M}\\p{N}_])",
+            ContentSanitizer.literalWordPattern("hạc")
+        )
+        assertEquals("\\Q[x]\\E", ContentSanitizer.literalWordPattern("[x]"))
+        assertEquals("\\Q\\E", ContentSanitizer.literalWordPattern(""))
+    }
+
+    /** Không thay một phần từ khi mẫu là số La Mã hoặc chữ Hán ngoài BMP. */
+    @Test
+    fun sanitize_unicodeWordBoundaries() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(
+                ContentFilterRule(pattern = "Ⅳ", replacement = "4"),
+                ContentFilterRule(pattern = "𠀀", replacement = "X")
+            )
+        )
+        assertEquals("aⅣ 4 𠀀b X", ContentSanitizer.sanitize("aⅣ Ⅳ 𠀀b 𠀀", prefs))
     }
 }

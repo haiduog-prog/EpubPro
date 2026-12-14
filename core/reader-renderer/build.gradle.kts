@@ -5,6 +5,10 @@ plugins {
 android {
     namespace = "com.epubpro.core.reader.renderer"
 
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
     }
@@ -20,4 +24,6 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.json)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

@@ -28,7 +28,7 @@ object ContentSanitizer {
                     "(?:${rule.pattern})"
                 }.getOrNull()
             } else {
-                "(?:${Regex.escape(rule.pattern)})"
+                "(?:${literalWordPattern(rule.pattern)})"
             }
         }
 
@@ -59,7 +59,7 @@ object ContentSanitizer {
             val regex = if (rule.isRegex) {
                 runCatching { Regex(rule.pattern, RegexOption.IGNORE_CASE) }.getOrNull()
             } else {
-                runCatching { Regex(Regex.escape(rule.pattern), RegexOption.IGNORE_CASE) }.getOrNull()
+                runCatching { Regex(literalWordPattern(rule.pattern), RegexOption.IGNORE_CASE) }.getOrNull()
             }
             if (regex != null) {
                 result = result.replace(regex) { rule.replacement }
@@ -67,6 +67,32 @@ object ContentSanitizer {
         }
 
         // Chuẩn hóa khoảng trắng thừa (ví dụ: "anh  em" -> "anh em")
-        return result.replace(Regex("\\s+"), " ").trim()
+        return result.replace(WHITESPACE, " ").trim()
     }
+
+    /**
+     * Tạo mẫu Regex cho quy tắc thường (không phải Regex): khớp nguyên văn và chỉ khớp trọn từ.
+     *
+     * Phía nào của mẫu bắt đầu/kết thúc bằng chữ hoặc số thì phía đó không được dính liền với chữ,
+     * dấu thanh (dạng tổ hợp NFD) hoặc số khác. Nhờ vậy "hạc" không khớp bên trong "thạch".
+     * Không dùng `\b` vì `\b` của JavaScript không coi chữ có dấu tiếng Việt là ký tự của từ;
+     * phía WebView (`CssInjector`) dùng cùng quy tắc này để Reader và TTS lọc giống nhau.
+     *
+     * @param pattern Chuỗi nguyên văn người dùng nhập.
+     * @return Mẫu Regex đã escape kèm ràng buộc ranh giới từ ở hai đầu khi cần.
+     */
+    internal fun literalWordPattern(pattern: String): String {
+        val prefix = if (STARTS_WITH_WORD_CHAR.containsMatchIn(pattern)) WORD_START_GUARD else ""
+        val suffix = if (ENDS_WITH_WORD_CHAR.containsMatchIn(pattern)) WORD_END_GUARD else ""
+        // Khoảng trắng lấy từ EPUB có thể là &nbsp;, khoảng hẹp hoặc nhiều ký tự xuống dòng.
+        val literal = pattern.split(WHITESPACE).joinToString(WHITESPACE.pattern) { Regex.escape(it) }
+        return prefix + literal + suffix
+    }
+
+    private val WHITESPACE = Regex("""[\s\p{Z}\u200B\uFEFF]+""")
+    private const val WORD_CHAR_CLASS = "[\\p{L}\\p{M}\\p{N}_]"
+    private val STARTS_WITH_WORD_CHAR = Regex("^$WORD_CHAR_CLASS")
+    private val ENDS_WITH_WORD_CHAR = Regex("${WORD_CHAR_CLASS}\\z")
+    private const val WORD_START_GUARD = "(?<!$WORD_CHAR_CLASS)"
+    private const val WORD_END_GUARD = "(?!$WORD_CHAR_CLASS)"
 }

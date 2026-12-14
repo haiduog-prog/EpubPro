@@ -225,4 +225,26 @@ class CssInjectorTest {
         assertTrue(script.contains("FILTER_DETECT_REGEX_ERR"))
         assertTrue(script.contains("return activeRules[k].replacement;"))
     }
+
+    /**
+     * Quy tắc thường phải khớp trọn từ bằng lookaround Unicode (giống ContentSanitizer của TTS),
+     * có đường lui khi WebView cũ không hỗ trợ, và regex phát hiện phải bật cờ 'u'.
+     */
+    @Test
+    fun generateJsBridgeScriptMatchesPlainRulesAsWholeWords() {
+        val script = CssInjector.generateJsBridgeScript(
+            isHorizontalPagination = false,
+            filterPreferences = ContentFilterPreferences(
+                isFilterEnabled = true,
+                rules = listOf(ContentFilterRule(pattern = "hạc", replacement = "sếu"))
+            )
+        )
+
+        assertTrue(script.contains("var FILTER_WORD_CHAR_CLASS = '[\\\\p{L}\\\\p{M}\\\\p{N}_]';"))
+        assertTrue(script.contains("var FILTER_WORD_START = '(?<!' + FILTER_WORD_CHAR_CLASS + ')';"))
+        assertTrue(script.contains("var FILTER_WORD_END = '(?!' + FILTER_WORD_CHAR_CLASS + ')';"))
+        assertTrue(script.contains("regex = new RegExp(wordPattern, 'giu');"))
+        assertTrue(script.contains("FILTER_WORD_REGEX_ERR"))
+        assertTrue(script.contains("detectRegex = new RegExp(detectPatterns.join('|'), 'iu');"))
+    }
 }

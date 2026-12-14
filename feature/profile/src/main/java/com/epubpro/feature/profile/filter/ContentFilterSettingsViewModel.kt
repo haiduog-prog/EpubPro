@@ -153,7 +153,8 @@ class ContentFilterSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Thêm quy tắc lọc & thay thế mới từ thông tin người dùng đã nhập.
+     * Thêm quy tắc lọc & thay thế mới từ thông tin người dùng đã nhập và bật công tắc lọc tổng
+     * để quy tắc có tác dụng ngay trong Reader và TTS.
      */
     fun onAddRule() {
         val currentState = _uiState.value
@@ -173,8 +174,10 @@ class ContentFilterSettingsViewModel @Inject constructor(
             isEnabled = true
         )
 
+        // Thêm quy tắc là người dùng muốn lọc ngay: bật luôn công tắc tổng, giống luồng "Thay thế"
+        // trong Reader (withEnabledReplaceRule). Nếu không, quy tắc mới không có tác dụng gì.
         preferencesManager.updateFilterPreferences { prefs ->
-            prefs.copy(rules = prefs.rules + newRule)
+            prefs.copy(isFilterEnabled = true, rules = prefs.rules + newRule)
         }
 
         _uiState.update {

@@ -290,57 +290,51 @@ object CssInjector {
                     } catch(e) {}
                 }
 
-                function getEpubproTtsParagraphs() {
-                    try {
-                        var blockTags = ['body', 'section', 'article', 'main', 'center', 'td', 'th', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'div'];
-                        var isBlock = function(el) {
-                            return el && el.tagName && blockTags.indexOf(el.tagName.toLowerCase()) !== -1;
-                        };
-                        var getClosestBlock = function(node) {
-                            var p = node.parentNode;
-                            while (p && !isBlock(p)) {
-                                p = p.parentNode;
-                            }
-                            return p;
-                        };
+                var filteredTtsParagraphs = null;
+                var originalChapterHtml = null;
 
-                        var paragraphs = [];
-                        var currentBlock = null;
-                        var currentText = '';
-
-                        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
-                        var node;
-                        while (node = walker.nextNode()) {
-                            var txt = node.nodeValue;
-                            if (txt.trim().length > 0) {
-                                var block = getClosestBlock(node);
-                                if (block) {
-                                    if (block !== currentBlock) {
-                                        if (currentBlock && currentText.trim().length > 1) {
-                                            paragraphs.push(currentBlock);
-                                        }
-                                        currentBlock = block;
-                                        currentText = '';
-                                    }
-                                    currentText += txt;
-                                }
-                            } else {
-                                // If it's pure whitespace, but we are inside a block, we still append it to preserve spaces between words!
-                                // Wait, in Kotlin we only checked `isNotBlank()` before processing.
-                                // If Kotlin skips blank nodes entirely, we MUST skip them here too!
-                                // Wait, if Kotlin skips blank nodes, then spaces between words separated by a blank TextNode are LOST in Kotlin!
-                                // Ah! Let's check Kotlin code: `if (txt.isNotBlank()) { ... currentText.append(node.wholeText) }`
-                                // So Kotlin IGNORES blank text nodes! JS MUST DO THE SAME to match perfectly!
-                            }
-                        }
-                        if (currentBlock && currentText.trim().length > 1) {
-                            paragraphs.push(currentBlock);
-                        }
-                        
-                        return paragraphs;
-                    } catch (e) {
-                        return [];
+                // Tách đoạn như TtsTextParser: thẻ định dạng và liên kết không chia đôi cụm từ.
+                function walkParagraphs(root, filter) {
+                    var blockTags = ['body', 'section', 'article', 'main', 'center', 'td', 'th', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'div'];
+                    var paragraphs = [];
+                    var block = null;
+                    var text = '';
+                    var nodes = [];
+                    function finishParagraph() {
+                        // Lưu vị trí trước khi xóa chữ để chỉ số đoạn vẫn trùng với TTS.
+                        if (block && text.trim().length > 1) paragraphs.push(block);
+                        if (filter && text.trim()) filter(nodes, text);
+                        text = '';
+                        nodes = [];
                     }
+                    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+                    var node;
+                    while (node = walker.nextNode()) {
+                        if (node.nodeType === 1) {
+                            if (node.tagName === 'BR' && block) {
+                                text += ' ';
+                                // Dấu ngắt chỉ tham gia so khớp, không thay đổi thẻ br trong sách.
+                                if (filter) nodes.push({ nodeValue: ' ' });
+                            }
+                            continue;
+                        }
+                        var parent = node.parentNode;
+                        while (parent && parent !== root && blockTags.indexOf(parent.tagName.toLowerCase()) < 0) {
+                            parent = parent.parentNode;
+                        }
+                        if (parent !== block) {
+                            finishParagraph();
+                            block = parent;
+                        }
+                        text += node.nodeValue;
+                        if (filter) nodes.push(node);
+                    }
+                    finishParagraph();
+                    return paragraphs;
+                }
+
+                function getEpubproTtsParagraphs() {
+                    return filteredTtsParagraphs || walkParagraphs(document.body, null);
                 }
 
                 function forceBodyDimensions() {
@@ -976,6 +970,7 @@ object CssInjector {
                     try {
                         var parsed = new DOMParser().parseFromString(html, 'text/html');
                         if (!parsed.body) return null;
+                        window.epubproApplyContentFilter(parsed.body);
                         return createPageLayerFromNodes(parsed.body.childNodes, pw, vh, bg);
                     } catch (error) {
                         dbg('PREVIEW_ERROR', error.message || 'Unable to parse adjacent chapter');
@@ -997,7 +992,10 @@ object CssInjector {
                         for (var m = 0; m < activeTtsInBody.length; m++) {
                             activeTtsInBody[m].classList.remove('tts-active-paragraph');
                         }
-                        var oldHtml = document.body.innerHTML;
+                        // Khi quay lại, lọc từ bản gốc thay vì áp dụng lần hai lên chữ đã thay.
+                        var oldHtml = originalChapterHtml === null ? document.body.innerHTML : originalChapterHtml;
+                        originalChapterHtml = null;
+                        filteredTtsParagraphs = null;
                         var nodes = [];
                         for (var i = 0; i < parsed.body.childNodes.length; i++) {
                             nodes.push(parsed.body.childNodes[i].cloneNode(true));
@@ -1490,8 +1488,58 @@ object CssInjector {
                     }
                 };
 
-                window.epubproApplyContentFilter = function() {
+                var FILTER_WORD_CHAR_CLASS = '[\\p{L}\\p{M}\\p{N}_]';
+                var FILTER_WORD_START = '(?<!' + FILTER_WORD_CHAR_CLASS + ')';
+                var FILTER_WORD_END = '(?!' + FILTER_WORD_CHAR_CLASS + ')';
+                function isFilterWordChar(ch) {
+                    if (!ch) return false;
                     try {
+                        return new RegExp('^' + FILTER_WORD_CHAR_CLASS + '${'$'}', 'u').test(ch);
+                    } catch (e) {
+                        return /^[A-Za-z0-9_\u00C0-\u024F\u1E00-\u1EFF]${'$'}/.test(ch);
+                    }
+                }
+
+                // Tính lại vị trí ngăn cách các nút sau mỗi quy tắc. Phần thay thế nằm ở nút
+                // đầu tiên của kết quả khớp, chữ bên ngoài vẫn giữ thẻ và định dạng ban đầu.
+                function filterParagraph(nodes, text, activeRules) {
+                    var ends = [];
+                    var length = 0;
+                    for (var i = 0; i < nodes.length; i++) {
+                        length += nodes[i].nodeValue.length;
+                        ends.push(length);
+                    }
+                    for (var k = 0; k < activeRules.length; k++) {
+                        var boundary = 0;
+                        var delta = 0;
+                        activeRules[k].regex.lastIndex = 0;
+                        text = text.replace(activeRules[k].regex, function(match) {
+                            // Nhóm bắt có tên thêm đối số groups cuối callback của String.replace.
+                            var named = typeof arguments[arguments.length - 1] === 'object';
+                            var start = arguments[arguments.length - (named ? 3 : 2)];
+                            var end = start + match.length;
+                            var replacementLength = activeRules[k].replacement.length;
+                            while (boundary < ends.length && ends[boundary] <= start) {
+                                ends[boundary++] += delta;
+                            }
+                            while (boundary < ends.length && ends[boundary] < end) {
+                                ends[boundary++] = start + delta + replacementLength;
+                            }
+                            delta += replacementLength - match.length;
+                            return activeRules[k].replacement;
+                        });
+                        while (boundary < ends.length) ends[boundary++] += delta;
+                        ends[ends.length - 1] = text.length;
+                    }
+                    for (var j = 0; j < nodes.length; j++) {
+                        var value = text.slice(j ? ends[j - 1] : 0, ends[j]);
+                        if (value !== nodes[j].nodeValue) nodes[j].nodeValue = value.replace(/\s+/g, ' ');
+                    }
+                }
+
+                window.epubproApplyContentFilter = function(root) {
+                    try {
+                        root = root || document.body;
                         // filterRulesJson là JSON string literal đã được quote an toàn cho JavaScript,
                         // nên chỉ parse một lần để lấy lại mảng rule thực tế.
                         var rules = JSON.parse($filterRulesJson);
@@ -1513,52 +1561,46 @@ object CssInjector {
                                 }
                             } else {
                                 var escaped = r.pattern.replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\${'$'}&');
-                                var regex = new RegExp(escaped, 'gi');
+                                // Quy tắc thường chỉ khớp trọn từ (giống ContentSanitizer phía TTS):
+                                // "hạc" không được khớp bên trong "thạch". \b của JS không hiểu chữ
+                                // có dấu nên dùng lookaround với \p{L}/\p{M}/\p{N} và cờ 'u'.
+                                escaped = escaped.replace(/[\s\u200B]+/g, '[\\s\\u200B]+');
+                                var chars = Array.from(r.pattern);
+                                var wordPattern = (isFilterWordChar(chars[0]) ? FILTER_WORD_START : '') +
+                                    escaped +
+                                    (isFilterWordChar(chars[chars.length - 1]) ? FILTER_WORD_END : '');
+                                var regex;
+                                try {
+                                    regex = new RegExp(wordPattern, 'giu');
+                                    detectPatterns.push('(?:' + wordPattern + ')');
+                                } catch (wordRegexError) {
+                                    // WebView quá cũ không hỗ trợ lookbehind/\p{...}: quay về khớp chuỗi như trước.
+                                    dbg('FILTER_WORD_REGEX_ERR', wordRegexError.toString());
+                                    regex = new RegExp(escaped, 'gi');
+                                    detectPatterns.push('(?:' + escaped + ')');
+                                }
                                 activeRules.push({ regex: regex, replacement: r.replacement || '' });
-                                detectPatterns.push('(?:' + escaped + ')');
                             }
                         }
                         if (activeRules.length === 0) return;
                         var detectRegex = null;
                         if (detectPatterns.length > 0) {
                             try {
-                                detectRegex = new RegExp(detectPatterns.join('|'), 'i');
+                                // Cờ 'u' để \p{...} của quy tắc thường có nghĩa. Regex người dùng nào
+                                // không hợp lệ ở chế độ 'u' sẽ rơi vào catch và dùng cách test từng rule.
+                                detectRegex = new RegExp(detectPatterns.join('|'), 'iu');
                             } catch (detectErr) {
                                 dbg('FILTER_DETECT_REGEX_ERR', detectErr.toString());
                             }
                         }
 
-                        var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
-                        var node;
-                        var nodesToProcess = [];
-                        while (node = walker.nextNode()) {
-                            var shouldProcess = false;
-                            if (detectRegex) {
-                                shouldProcess = detectRegex.test(node.nodeValue);
-                            } else {
-                                for (var r = 0; r < activeRules.length; r++) {
-                                    activeRules[r].regex.lastIndex = 0;
-                                    if (activeRules[r].regex.test(node.nodeValue)) {
-                                        shouldProcess = true;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (shouldProcess) {
-                                nodesToProcess.push(node);
-                            }
-                        }
-                        for (var j = 0; j < nodesToProcess.length; j++) {
-                            var n = nodesToProcess[j];
-                            for (var k = 0; k < activeRules.length; k++) {
-                                activeRules[k].regex.lastIndex = 0;
-                                n.nodeValue = n.nodeValue.replace(activeRules[k].regex, function() {
-                                    return activeRules[k].replacement;
-                                });
-                            }
-                            n.nodeValue = n.nodeValue.replace(/\s+/g, ' ');
-                        }
-                        document.body.normalize();
+                        if (root === document.body) originalChapterHtml = root.innerHTML;
+                        var paragraphs = walkParagraphs(root, function(nodes, text) {
+                            if (detectRegex && !detectRegex.test(text)) return;
+                            filterParagraph(nodes, text, activeRules);
+                        });
+                        if (root === document.body) filteredTtsParagraphs = paragraphs;
+                        root.normalize();
                     } catch(e) {
                         dbg('FILTER_ERROR', e ? e.toString() : 'Filter error');
                     }

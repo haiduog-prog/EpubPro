@@ -39,6 +39,19 @@
 - **Fix**: Bọc `try { detectRegex = new RegExp(...) } catch` riêng. Nếu compile detection regex thất bại, tự động fallback sang duyệt trực tiếp từng `activeRules[r].regex.test(node.nodeValue)`.
 - **Files liên quan**: `core/reader-renderer/src/main/java/com/epubpro/core/reader/style/CssInjector.kt`
 
+### Quy tắc thường thay cả bên trong từ khác ("hạc" làm hỏng "thạch")
+- **Ngày**: 2026-12-12
+- **Vấn đề**: Quy tắc "hạc" → "CRANE" biến "linh thạch" thành "linh tCRANEh", cả trong Reader lẫn TTS.
+- **Root cause**: Quy tắc thường chỉ escape chuỗi rồi so khớp, không giới hạn ranh giới từ. `\b` không dùng được vì `\b` của JavaScript coi chữ có dấu tiếng Việt là ký tự ngoài từ.
+- **Fix**: Phía nào của mẫu là chữ/số/dấu tổ hợp thì thêm lookaround `(?<![\p{L}\p{M}\p{N}_])` / `(?![\p{L}\p{M}\p{N}_])`. Kotlin: `ContentSanitizer.literalWordPattern`. JS: `FILTER_WORD_START/END` với cờ `'giu'`, regex phát hiện dùng `'iu'`; WebView không hỗ trợ lookbehind thì quay về khớp chuỗi cũ. Mẫu bắt đầu/kết thúc bằng dấu câu (ví dụ `[quảng cáo]`) vẫn khớp khi dính liền chữ.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/filter/ContentSanitizer.kt`, `core/reader-renderer/src/main/java/com/epubpro/core/reader/style/CssInjector.kt`
+
+### Thêm quy tắc từ Cài đặt không có tác dụng vì công tắc tổng còn tắt
+- **Ngày**: 2026-12-12
+- **Vấn đề**: Công tắc "Bật Lọc & Thay thế" mặc định tắt; thêm quy tắc ở màn Cài đặt xong vẫn không lọc gì, trong khi luồng "Thay thế" trong Reader tự bật.
+- **Fix**: `ContentFilterSettingsViewModel.onAddRule` bật `isFilterEnabled = true` cùng lúc thêm rule, giống `withEnabledReplaceRule`.
+- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/filter/ContentFilterSettingsViewModel.kt`
+
 ### UI Row Squishing Button Layout trong Compose
 - **Ngày**: 2026-08-27
 - **Vấn đề**: Đặt Checkbox/Switch và Button cùng một `Row` ngang khiến Button bị ép chặt chiều ngang, text nút nhảy thành nhiều dòng dọc ("T \n + hê \n m").
