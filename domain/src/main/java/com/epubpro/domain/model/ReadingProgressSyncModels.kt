@@ -38,7 +38,10 @@ enum class ReadingProgressSyncTrigger {
  * @property chapterProgress Tỷ lệ tiến độ trong chương hiện tại (`0.0` đến `1.0`).
  * @property overallProgress Tỷ lệ tiến độ toàn cuốn sách (`0.0` đến `1.0`).
  * @property totalChapters Tổng số chương nội dung của sách.
- * @property paragraphIndex Chỉ số đoạn văn bản đầu tiên đang hiển thị trong chương (nếu có).
+ * @property paragraphIndex Chỉ số đoạn văn bản đầu tiên đang hiển thị trong chương (nếu có). Chỉ được gửi lên
+ *           server làm `paragraph_index` khi có kèm [paragraphOffset] (tức đã đếm đoạn đúng như web).
+ * @property paragraphOffset Phần của đoạn [paragraphIndex] đã trôi qua dòng đọc (`0f..1f`), gửi làm
+ *           `paragraph_offset`; `null` nếu nguồn đọc không tính được mốc đoạn theo chuẩn web.
  * @property anchorText Trích đoạn văn bản ngắn đầu đoạn đang đọc giúp app khác định vị chính xác.
  * @property updatedAt Thời điểm cập nhật (UTC epoch millis).
  * @property source Nguồn phát sinh cập nhật trong ứng dụng.
@@ -56,6 +59,7 @@ data class ReadingProgressSyncPayload(
     val overallProgress: Float,
     val totalChapters: Int = 0,
     val paragraphIndex: Int? = null,
+    val paragraphOffset: Float? = null,
     val anchorText: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
     val source: ReadingProgressSource = ReadingProgressSource.EPUB_READER,
@@ -71,6 +75,8 @@ data class ReadingProgressSyncPayload(
  * @property chapterProgress Tỷ lệ cuộn trong chương hiện tại (`0.0` đến `1.0`).
  * @property totalChapters Tổng số chương của bộ truyện (nếu đã biết).
  * @property anchorText Đoạn chữ ngắn tại vị trí đọc gần nhất (nếu có).
+ * @property paragraphIndex Mốc đoạn `paragraph_index` (đếm từ 0) tại dòng đọc, `null` nếu chưa có.
+ * @property paragraphOffset Mốc `paragraph_offset` (`0f..1f`) đi cùng [paragraphIndex], `null` nếu chưa có.
  * @property updatedAt Mốc thời gian cập nhật gần nhất (UTC epoch millis).
  */
 data class OnlineReadingProgress(
@@ -80,6 +86,8 @@ data class OnlineReadingProgress(
     val chapterProgress: Float = 0f,
     val totalChapters: Int = 0,
     val anchorText: String? = null,
+    val paragraphIndex: Int? = null,
+    val paragraphOffset: Float? = null,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -92,6 +100,8 @@ data class OnlineReadingProgress(
  * @property chapterProgress Tỷ lệ tiến độ trong chương (`0.0` đến `1.0`).
  * @property overallProgress Tỷ lệ tiến độ toàn truyện (`0.0` đến `1.0`).
  * @property anchorText Trích đoạn văn bản mốc vị trí đọc nếu backend có lưu.
+ * @property paragraphIndex Mốc `paragraph_index` từ server, `null` với bản ghi lưu trước khi có mốc đoạn.
+ * @property paragraphOffset Mốc `paragraph_offset` (`0f..1f`) từ server, cùng có hoặc cùng `null` với [paragraphIndex].
  * @property updatedAt Thời điểm cập nhật trên server (UTC epoch millis).
  * @property sourceApp Tên app/client đã ghi bản tiến độ này (ví dụ `web`, `epubpro-android`).
  */
@@ -102,6 +112,8 @@ data class RemoteReadingProgress(
     val chapterProgress: Float = 0f,
     val overallProgress: Float = 0f,
     val anchorText: String? = null,
+    val paragraphIndex: Int? = null,
+    val paragraphOffset: Float? = null,
     val updatedAt: Long = 0L,
     val sourceApp: String? = null
 )

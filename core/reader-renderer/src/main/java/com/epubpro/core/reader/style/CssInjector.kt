@@ -500,7 +500,34 @@ object CssInjector {
                     return pw;
                 }
 
+                // Đoạn đầu tiên đang hiện theo lần báo gần nhất, dùng để giữ đúng chỗ đọc khi khung nhìn đổi cỡ.
+                var lastVisibleParagraphIndex = -1;
+                // Đoạn được giữ cố định sau khi khung nhìn đổi cỡ (ví dụ lúc đóng màn đọc): bố cục tạm thời
+                // không được đổi chỗ đọc đã lưu. Gỡ khi người dùng tự lật/chuyển trang.
+                var pinnedParagraphIndex = -1;
+
+                // Đoạn báo cho app: đoạn đang ghim nếu có, nếu không là đoạn đầu tiên đang hiện.
+                function getReportedParagraphIndex() {
+                    return pinnedParagraphIndex >= 0 ? pinnedParagraphIndex : getFirstVisibleParagraphIndex();
+                }
+
+                // Trang (1-based) để mở một đoạn neo ở chế độ lật trang ngang.
+                // Đoạn neo là đoạn đầu tiên còn hiện trên trang, nên có thể bắt đầu từ trang trước:
+                // giữ preferredPage nếu đoạn vẫn trải tới trang đó, nếu không thì mở trang đầu của đoạn.
+                function resolvePageForParagraph(anchor, preferredPage) {
+                    var pw = window.innerWidth || 1;
+                    var scrollX0 = window.scrollX || 0;
+                    var anchorRects = anchor.getClientRects();
+                    var anchorBounds = anchor.getBoundingClientRect();
+                    var firstRect = anchorRects.length ? anchorRects[0] : anchorBounds;
+                    var startPage = Math.floor((firstRect.left + scrollX0) / pw) + 1;
+                    var endPage = Math.max(startPage, Math.floor((anchorBounds.right - 1 + scrollX0) / pw) + 1);
+                    if (preferredPage < startPage || preferredPage > endPage) return startPage;
+                    return preferredPage;
+                }
+
                 function notifyPositionChanged(paragraphIndex) {
+                    lastVisibleParagraphIndex = paragraphIndex;
                     if (window.ReaderJsBridge && window.ReaderJsBridge.onCfiChanged) {
                         window.ReaderJsBridge.onCfiChanged('epubpro:paragraph:' + Math.max(0, paragraphIndex));
                     }
@@ -525,7 +552,7 @@ object CssInjector {
 
                     dbg('METRICS', 'pw=' + pw + ' totalPages=' + totalPages + ' currentPage=' + currentPage);
 
-                    var visibleIndex = getFirstVisibleParagraphIndex();
+                    var visibleIndex = getReportedParagraphIndex();
                     notifyPositionChanged(visibleIndex);
 
                     if (window.ReaderJsBridge && window.ReaderJsBridge.onPageChanged) {
@@ -540,7 +567,7 @@ object CssInjector {
                     }
                     pendingPageMetrics = false;
                     if (window.ReaderJsBridge && window.ReaderJsBridge.onPageChanged) {
-                        var visibleIndex = getFirstVisibleParagraphIndex();
+                        var visibleIndex = getReportedParagraphIndex();
                         notifyPositionChanged(visibleIndex);
                         window.ReaderJsBridge.onPageChanged(currentPage, totalPages, visibleIndex);
                     }
@@ -595,8 +622,9 @@ object CssInjector {
                     });
                 }
 
-                function scrollToPage(page, animate, onSettled) {
+                function scrollToPage(page, animate, onSettled, keepPinnedParagraph) {
                     if (!window.epubproIsHorizontal) return;
+                    if (keepPinnedParagraph !== true) pinnedParagraphIndex = -1;
                     var pw = window.innerWidth || document.documentElement.clientWidth || 1;
                     var targetX = (page - 1) * pw;
                     isExecutingScroll = true;
@@ -759,8 +787,16 @@ object CssInjector {
                         window.requestAnimationFrame(function() {
                             if (window.epubproIsHorizontal) {
                                 measureTotalPages();
+                                // Giữ đoạn đang đọc thay vì số trang: đổi cỡ khung nhìn làm các trang chia lại.
+                                var resizeAnchor = lastVisibleParagraphIndex > 0
+                                    ? getEpubproTtsParagraphs()[lastVisibleParagraphIndex]
+                                    : null;
+                                if (resizeAnchor) {
+                                    pageToRestore = resolvePageForParagraph(resizeAnchor, pageToRestore);
+                                    pinnedParagraphIndex = lastVisibleParagraphIndex;
+                                }
                                 isLayoutReady = true;
-                                scrollToPage(Math.min(totalPages, pageToRestore), false);
+                                scrollToPage(Math.min(totalPages, Math.max(1, pageToRestore)), false, null, true);
                             } else {
                                 updatePageMetrics();
                             }
@@ -781,9 +817,7 @@ object CssInjector {
                             var anchor = paragraphs[Math.min(paragraphs.length - 1, Math.max(0, targetInitParagraph))];
                             if (anchor && targetInitParagraph > 0) {
                                 if (window.epubproIsHorizontal) {
-                                    var pw = window.innerWidth || 1;
-                                    var anchorX = anchor.getBoundingClientRect().left + (window.scrollX || 0);
-                                    targetInitPage = Math.floor(anchorX / pw) + 1;
+                                    targetInitPage = resolvePageForParagraph(anchor, targetInitPage);
                                 } else {
                                     anchor.scrollIntoView({ block: 'start', behavior: 'auto' });
                                 }
@@ -1127,6 +1161,7 @@ object CssInjector {
                     document.documentElement.style.setProperty('touch-action', 'none', 'important');
                 }
                 document.addEventListener('touchstart', function(e) {
+                    pinnedParagraphIndex = -1;
                     if (e.touches && e.touches.length === 1) {
                         isGestureBlockedByLayout = !!window.epubproIsHorizontal && !isLayoutReady;
                         if (isGestureBlockedByLayout) {

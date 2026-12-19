@@ -292,4 +292,52 @@ class RemoteReadingProgressDataSourceImplTest {
         assertEquals(zMillis + 500L, microMillis)
         assertEquals(0L, RemoteReadingProgressDataSourceImpl.parseIsoTimestampToEpochMillis("not-a-date"))
     }
+
+    /** Gửi mốc đoạn khi có offset, bỏ mốc khi chỉ có chỉ số đoạn theo DOM EPUB, và lưu mốc server về máy. */
+    @Test
+    fun sendsParagraphAnchorOnlyWithOffsetAndStoresRemoteAnchor() = runTest {
+        val anchoredBody = ReaderProgressUpdatePayloadDto(
+            chapterIndex = 2,
+            scrollTop = 6142,
+            paragraphIndex = 30,
+            paragraphOffset = 0.25
+        )
+        whenever(mockApiService.updateReadingProgress(any(), any())).thenReturn(
+            ReaderStateResponseDto(
+                progress = listOf(
+                    ReaderProgressItemDto(
+                        novelId = "gdrive-sample",
+                        chapterIndex = 2,
+                        scrollTop = 6142,
+                        paragraphIndex = 30,
+                        paragraphOffset = 0.25,
+                        updatedAt = "2026-12-18T15:06:55.154006"
+                    )
+                )
+            )
+        )
+        val base = ReadingProgressSyncPayload(
+            syncKey = "online:gdrive-sample",
+            onlineNovelId = "gdrive-sample",
+            chapterNumber = 2,
+            scrollTop = 6142,
+            chapterProgress = 0.4f,
+            overallProgress = 0.1f,
+            paragraphIndex = 30,
+            source = ReadingProgressSource.ONLINE_CHAPTER_READER
+        )
+
+        assertTrue(dataSource.pushProgress(base.copy(paragraphOffset = 0.25f)).isSuccess)
+        verify(mockApiService).updateReadingProgress(eq("gdrive-sample"), eq(anchoredBody))
+
+        assertTrue(dataSource.pushProgress(base.copy(source = ReadingProgressSource.EPUB_READER)).isSuccess)
+        verify(mockApiService).updateReadingProgress(
+            eq("gdrive-sample"),
+            eq(ReaderProgressUpdatePayloadDto(chapterIndex = 2, scrollTop = 6142))
+        )
+
+        val stored = onlineStore.getProgress("gdrive-sample")
+        assertEquals(30, stored?.paragraphIndex)
+        assertEquals(0.25f, stored?.paragraphOffset ?: -1f, 0.0001f)
+    }
 }

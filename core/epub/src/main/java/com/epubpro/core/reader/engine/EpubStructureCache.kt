@@ -68,7 +68,8 @@ class EpubStructureCache @Inject constructor(
                     EpubChapterHeader(
                         index = item.getInt("index"),
                         title = item.getString("title"),
-                        entryName = item.getString("entryName")
+                        entryName = item.getString("entryName"),
+                        countsAsServerChapter = item.optBoolean("countsAsServerChapter", true)
                     )
                 )
             }
@@ -103,6 +104,7 @@ class EpubStructureCache @Inject constructor(
                         put("index", header.index)
                         put("title", header.title)
                         put("entryName", header.entryName)
+                        put("countsAsServerChapter", header.countsAsServerChapter)
                     }
                     headersArray.put(item)
                 }

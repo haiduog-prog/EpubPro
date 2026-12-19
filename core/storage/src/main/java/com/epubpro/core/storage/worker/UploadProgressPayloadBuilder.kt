@@ -37,12 +37,13 @@ internal fun buildUploadProgressPayload(
         bookAuthor = book?.author,
         chapterNumber = ChapterNumberNormalizer.toCanonicalChapterNumber(
             chapters = descriptors,
-            epubChapterIndex = progress.chapterIndex
+            epubChapterIndex = progress.chapterIndex,
+            onlineNovelId = novelId
         ),
         scrollTop = 0,
         chapterProgress = 0f,
         overallProgress = progress.progressPercentage.coerceIn(0f, 1f),
-        totalChapters = ChapterNumberNormalizer.countContentChapters(descriptors),
+        totalChapters = ChapterNumberNormalizer.countContentChapters(descriptors, novelId),
         updatedAt = progress.updatedAt.takeIf { it > 0L } ?: nowMs,
         source = ReadingProgressSource.EPUB_READER
     )

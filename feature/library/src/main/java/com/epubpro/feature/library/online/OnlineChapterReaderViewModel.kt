@@ -8,6 +8,8 @@ import com.epubpro.domain.model.BookBibleSource
 import com.epubpro.domain.model.BookBibleSourceType
 import com.epubpro.domain.model.ChapterNumberNormalizer
 import com.epubpro.domain.model.OnlineReadingProgress
+import com.epubpro.domain.model.ReaderParagraphSegmenter
+import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
@@ -38,6 +40,7 @@ import kotlin.math.abs
  * @property errorMessage Thông báo lỗi khi tải chương thất bại.
  * @property initialScrollTop Vị trí cuộn pixel (`>= 0`) cần khôi phục khi mở lại đúng chương đang đọc dở.
  * @property initialScrollProgress Tỷ lệ cuộn dự phòng (`0f..1f`) khi không có `initialScrollTop`.
+ * @property initialParagraphAnchor Mốc đoạn cần khôi phục (ưu tiên hơn `initialScrollTop`), `null` nếu chưa có.
  */
 data class ChapterReaderUiState(
     val novelId: String = "",
@@ -47,10 +50,21 @@ data class ChapterReaderUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val initialScrollTop: Int = 0,
-    val initialScrollProgress: Float = 0f
+    val initialScrollProgress: Float = 0f,
+    val initialParagraphAnchor: ReadingParagraphAnchor? = null
 ) {
     /** Kho Drive dùng tiền tố gdrive- của Web Reader và chỉ cung cấp văn bản trong EPUB. */
     val supportsOriginalVersion: Boolean get() = !novelId.startsWith("gdrive-")
+
+    /**
+     * Mốc đoạn chỉ có nghĩa trên bản dịch, là bản web Reader hiển thị; bản gốc có số đoạn khác
+     * nên không tính/khôi phục mốc đoạn khi đang xem bản gốc.
+     */
+    val supportsParagraphAnchor: Boolean get() = version == TRANSLATED_VERSION
+
+    private companion object {
+        const val TRANSLATED_VERSION = "translated"
+    }
 }
 
 /**
@@ -86,6 +100,8 @@ class OnlineChapterReaderViewModel @Inject constructor(
     private var latestScrollTop: Int = 0
     @Volatile
     private var latestScrollProgress: Float = 0f
+    @Volatile
+    private var latestAnchor: ReadingParagraphAnchor? = null
     @Volatile
     private var lastSavedScrollTop: Int = -1
     @Volatile
@@ -147,13 +163,15 @@ class OnlineChapterReaderViewModel @Inject constructor(
     }
 
     /**
-     * Ghi nhận vị trí cuộn mới trong chương (pixel `scrollTop` + tỷ lệ `progress`),
+     * Ghi nhận vị trí cuộn mới trong chương (pixel `scrollTop` + tỷ lệ `progress` + mốc đoạn),
      * debounce 300ms cho lưu cục bộ và 6s cho đồng bộ `PUT /api/v1/reader/me/progress/{novel_id}`.
      *
      * @param scrollTopPx Vị trí cuộn hiện tại tính theo pixel (`>= 0`).
      * @param progress Tỷ lệ cuộn trong chương từ `0f` đến `1f`.
+     * @param anchor Mốc đoạn tại dòng đọc do màn hình đo được; `null` nếu chưa đo được hoặc đang xem
+     *        bản gốc (khi đó không gửi mốc đoạn và server sẽ xóa mốc cũ).
      */
-    fun onScrollChanged(scrollTopPx: Int, progress: Float) {
+    fun onScrollChanged(scrollTopPx: Int, progress: Float, anchor: ReadingParagraphAnchor? = null) {
         if (!contentLoadedSuccessfully) return
         val safeScrollTop = scrollTopPx.coerceAtLeast(0)
         val clamped = progress.coerceIn(0f, 1f)
@@ -162,6 +180,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
         }
         latestScrollTop = safeScrollTop
         latestScrollProgress = clamped
+        latestAnchor = anchor?.takeIf { _uiState.value.supportsParagraphAnchor }
 
         val significantDelta = abs(clamped - lastSavedScrollProgress) >= MIN_SCROLL_SAVE_DELTA ||
             abs(safeScrollTop - lastSavedScrollTop) >= MIN_SCROLL_TOP_DELTA_PX ||
@@ -206,15 +225,20 @@ class OnlineChapterReaderViewModel @Inject constructor(
                 if (saved.totalChapters > 0) {
                     totalChapters = saved.totalChapters
                 }
-                if (saved.chapterNumber == chapterIndex && (saved.scrollTop > 0 || saved.chapterProgress > 0f)) {
+                val savedAnchor = ReadingParagraphAnchor.fromNullable(saved.paragraphIndex, saved.paragraphOffset)
+                if (saved.chapterNumber == chapterIndex &&
+                    (saved.scrollTop > 0 || saved.chapterProgress > 0f || savedAnchor != null)
+                ) {
                     latestScrollTop = saved.scrollTop.coerceAtLeast(0)
                     latestScrollProgress = saved.chapterProgress.coerceIn(0f, 1f)
+                    latestAnchor = savedAnchor
                     lastSavedScrollTop = latestScrollTop
                     lastSavedScrollProgress = latestScrollProgress
                     _uiState.update {
                         it.copy(
                             initialScrollTop = latestScrollTop,
-                            initialScrollProgress = latestScrollProgress
+                            initialScrollProgress = latestScrollProgress,
+                            initialParagraphAnchor = savedAnchor
                         )
                     }
                 }
@@ -222,15 +246,21 @@ class OnlineChapterReaderViewModel @Inject constructor(
 
             // Kiểm tra ngầm từ backend xem có vị trí cuộn mới hơn trên cùng chương không
             val remote = readingProgressSyncCoordinator.pullProgressForNovel(novelId)
+            val remoteAnchor = remote?.let {
+                ReadingParagraphAnchor.fromNullable(it.paragraphIndex, it.paragraphOffset)
+            }
             if (remote != null &&
                 !userHasScrolled &&
                 remote.chapterNumber == chapterIndex &&
                 remote.updatedAt > localUpdatedAt &&
-                remote.scrollTop > 0
+                (remote.scrollTop > 0 || remoteAnchor != null)
             ) {
                 latestScrollTop = remote.scrollTop
                 lastSavedScrollTop = remote.scrollTop
-                _uiState.update { it.copy(initialScrollTop = remote.scrollTop) }
+                latestAnchor = remoteAnchor
+                _uiState.update {
+                    it.copy(initialScrollTop = remote.scrollTop, initialParagraphAnchor = remoteAnchor)
+                }
             }
         }
     }
@@ -255,7 +285,9 @@ class OnlineChapterReaderViewModel @Inject constructor(
         } else {
             0f
         }
-        val anchorText = extractAnchorForScroll(_uiState.value.content, clamped)
+        val content = _uiState.value.content
+        val anchor = latestAnchor?.takeIf { _uiState.value.supportsParagraphAnchor }
+        val anchorText = extractAnchorText(content, anchor, clamped)
 
         val onlineProgress = OnlineReadingProgress(
             novelId = novelId,
@@ -264,6 +296,8 @@ class OnlineChapterReaderViewModel @Inject constructor(
             chapterProgress = clamped,
             totalChapters = totalChapters,
             anchorText = anchorText,
+            paragraphIndex = anchor?.index,
+            paragraphOffset = anchor?.offset,
             updatedAt = now
         )
         val syncPayload = ReadingProgressSyncPayload(
@@ -277,7 +311,8 @@ class OnlineChapterReaderViewModel @Inject constructor(
             chapterProgress = clamped,
             overallProgress = overallProgress,
             totalChapters = totalChapters,
-            paragraphIndex = resolveParagraphIndex(_uiState.value.content, clamped),
+            paragraphIndex = anchor?.index ?: resolveParagraphIndex(content, clamped),
+            paragraphOffset = anchor?.offset,
             anchorText = anchorText,
             updatedAt = now,
             source = ReadingProgressSource.ONLINE_CHAPTER_READER
@@ -322,21 +357,41 @@ class OnlineChapterReaderViewModel @Inject constructor(
         }
     }
 
-    private fun extractAnchorForScroll(content: String, scrollProgress: Float): String? {
-        val paragraphs = splitParagraphs(content)
+    /**
+     * Lấy trích đoạn ngắn của đoạn đang đọc: theo mốc đoạn nếu có, nếu không thì ước lượng theo tỷ lệ cuộn.
+     *
+     * @param content Nội dung chương.
+     * @param anchor Mốc đoạn hiện tại, có thể `null`.
+     * @param scrollProgress Tỷ lệ cuộn dự phòng (`0f..1f`).
+     * @return Trích đoạn văn bản, hoặc `null` nếu chương không có đoạn nào.
+     */
+    private fun extractAnchorText(
+        content: String,
+        anchor: ReadingParagraphAnchor?,
+        scrollProgress: Float
+    ): String? {
+        val paragraphs = ReaderParagraphSegmenter.splitParagraphs(content)
         if (paragraphs.isEmpty()) return null
-        val index = ((paragraphs.lastIndex) * scrollProgress).toInt().coerceIn(0, paragraphs.lastIndex)
+        val index = anchor?.index?.coerceIn(0, paragraphs.lastIndex)
+            ?: estimateParagraphIndex(paragraphs.size, scrollProgress)
         return ChapterNumberNormalizer.buildAnchorText(paragraphs[index])
     }
 
     private fun resolveParagraphIndex(content: String, scrollProgress: Float): Int? {
-        val paragraphs = splitParagraphs(content)
-        if (paragraphs.isEmpty()) return null
-        return ((paragraphs.lastIndex) * scrollProgress).toInt().coerceIn(0, paragraphs.lastIndex)
+        val count = ReaderParagraphSegmenter.splitParagraphs(content).size
+        if (count == 0) return null
+        return estimateParagraphIndex(count, scrollProgress)
     }
 
-    private fun splitParagraphs(content: String): List<String> =
-        content.split("\n\n", "\n").map { it.trim() }.filter { it.isNotEmpty() }
+    /**
+     * Ước lượng đoạn đang đọc theo tỷ lệ cuộn khi chưa đo được mốc đoạn.
+     *
+     * @param count Số đoạn trong chương (> 0).
+     * @param scrollProgress Tỷ lệ cuộn trong chương (`0f..1f`).
+     * @return Chỉ số đoạn 0-based trong `0 until count`.
+     */
+    private fun estimateParagraphIndex(count: Int, scrollProgress: Float): Int =
+        ((count - 1) * scrollProgress).toInt().coerceIn(0, count - 1)
 
     private companion object {
         const val LOCAL_SCROLL_DEBOUNCE_MS = 300L

@@ -26,13 +26,17 @@ data class ReaderPreferencesDto(
  *
  * @property novelId Mã định danh bộ truyện trên backend.
  * @property chapterIndex Số thứ tự chương đang đọc (1-based, >= 1).
- * @property scrollTop Vị trí cuộn hiện tại (>= 0).
+ * @property scrollTop Vị trí cuộn hiện tại (>= 0), chỉ dùng khi không có mốc đoạn.
+ * @property paragraphIndex Đoạn (đếm từ 0) đang nằm ở dòng đọc; `null` với bản ghi cũ chưa có mốc đoạn.
+ * @property paragraphOffset Phần đoạn đã trôi qua dòng đọc (0..1); cùng có hoặc cùng `null` với [paragraphIndex].
  * @property updatedAt Mốc thời gian cập nhật dạng chuỗi ISO-8601 UTC.
  */
 data class ReaderProgressItemDto(
     @SerializedName("novel_id") val novelId: String,
     @SerializedName("chapter_index") val chapterIndex: Int,
     @SerializedName("scroll_top") val scrollTop: Int = 0,
+    @SerializedName("paragraph_index") val paragraphIndex: Int? = null,
+    @SerializedName("paragraph_offset") val paragraphOffset: Double? = null,
     @SerializedName("updated_at") val updatedAt: String? = null
 )
 
@@ -56,10 +60,14 @@ data class ReaderStateResponseDto(
  *
  * @property chapterIndex Số thứ tự chương đang đọc (bắt buộc, >= 1).
  * @property scrollTop Vị trí cuộn hiện tại (mặc định 0, >= 0).
+ * @property paragraphIndex Mốc đoạn (0..1 000 000). Bỏ trống (`null`, Gson không serialize) thì server xóa mốc cũ.
+ * @property paragraphOffset Phần đoạn đã trôi qua dòng đọc (0..1), luôn gửi cùng [paragraphIndex].
  */
 data class ReaderProgressUpdatePayloadDto(
     @SerializedName("chapter_index") val chapterIndex: Int,
-    @SerializedName("scroll_top") val scrollTop: Int = 0
+    @SerializedName("scroll_top") val scrollTop: Int = 0,
+    @SerializedName("paragraph_index") val paragraphIndex: Int? = null,
+    @SerializedName("paragraph_offset") val paragraphOffset: Double? = null
 )
 
 /**
@@ -82,7 +90,7 @@ interface ReaderStateApiService {
      * Cập nhật (upsert) tiến độ đọc cho một bộ truyện (`PUT /api/v1/reader/me/progress/{novel_id}`).
      *
      * @param novelId ID bộ truyện trên backend.
-     * @param body Payload gồm `chapter_index` (>= 1) và `scroll_top` (>= 0).
+     * @param body Payload gồm `chapter_index` (>= 1), `scroll_top` (>= 0) và mốc đoạn nếu tính được.
      * @return [ReaderStateResponseDto] trạng thái mới nhất sau khi upsert.
      */
     @PUT("reader/me/progress/{novel_id}")

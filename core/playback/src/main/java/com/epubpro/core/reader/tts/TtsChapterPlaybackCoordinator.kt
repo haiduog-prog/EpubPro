@@ -158,14 +158,19 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
             ChapterDescriptor(
                 index = header.index,
                 title = header.title,
-                entryName = header.entryName
+                entryName = header.entryName,
+                countsAsServerChapter = header.countsAsServerChapter
             )
         }
         val canonicalChapterNumber = ChapterNumberNormalizer.toCanonicalChapterNumber(
             chapters = descriptors,
-            epubChapterIndex = chapterIndex
+            epubChapterIndex = chapterIndex,
+            onlineNovelId = activeSession.book.onlineNovelId
         )
-        val contentTotalChapters = ChapterNumberNormalizer.countContentChapters(descriptors)
+        val contentTotalChapters = ChapterNumberNormalizer.countContentChapters(
+            descriptors,
+            activeSession.book.onlineNovelId
+        )
         val syncPayload = ReadingProgressSyncPayload(
             syncKey = ReadingProgressSyncManager.buildSyncKey(
                 localBookId = activeSession.book.id,
@@ -179,7 +184,10 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
             chapterProgress = if (clampedProgress >= 1f) 1f else 0f,
             overallProgress = clampedProgress,
             totalChapters = contentTotalChapters,
+            // TTS chỉ lưu khi bắt đầu đọc một chương từ đầu: mốc web là đoạn 0, offset 0.
+            // Lúc đọc xong cả sách không biết số đoạn chương cuối nên không gửi mốc.
             paragraphIndex = 0,
+            paragraphOffset = if (clampedProgress < 1f) 0f else null,
             anchorText = null,
             updatedAt = now,
             source = ReadingProgressSource.TTS_PLAYBACK

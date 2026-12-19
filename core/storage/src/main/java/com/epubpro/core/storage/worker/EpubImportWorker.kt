@@ -417,7 +417,8 @@ class EpubImportWorker @AssistedInject constructor(
                 ChapterDescriptor(
                     index = header.index,
                     title = header.title,
-                    entryName = header.entryName
+                    entryName = header.entryName,
+                    countsAsServerChapter = header.countsAsServerChapter
                 )
             }
             val payload = buildUploadProgressPayload(

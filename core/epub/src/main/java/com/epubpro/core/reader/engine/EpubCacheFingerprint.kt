@@ -37,7 +37,7 @@ data class EpubCacheFingerprint(
         const val CURRENT_CACHE_SCHEMA_VERSION = 1
 
         /** Phiên bản thuật toán phân tích tiêu đề chương EPUB. */
-        const val CURRENT_HEADER_PARSER_VERSION = 1
+        const val CURRENT_HEADER_PARSER_VERSION = 2
 
         /**
          * Tạo đối tượng [EpubCacheFingerprint] từ một [File] EPUB cụ thể.

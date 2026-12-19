@@ -1,6 +1,7 @@
 package com.epubpro.core.storage.network
 
 import com.epubpro.domain.model.OnlineReadingProgress
+import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.RemoteReadingProgress
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
@@ -18,7 +19,8 @@ import javax.inject.Singleton
 /**
  * Triển khai [ReadingProgressRemoteDataSource] kết nối trực tiếp tới backend VPS qua Retrofit:
  * - `GET /api/v1/reader/me/state` để lấy toàn bộ tiến độ đọc (và lọc theo `novel_id` khi cần).
- * - `PUT /api/v1/reader/me/progress/{novel_id}` để cập nhật `chapter_index` (>= 1) và `scroll_top` (>= 0).
+ * - `PUT /api/v1/reader/me/progress/{novel_id}` để cập nhật `chapter_index` (>= 1), `scroll_top` (>= 0)
+ *   và mốc đoạn `paragraph_index`/`paragraph_offset` khi nguồn đọc tính được theo chuẩn web.
  *
  * Tự động phân loại lỗi 404/422 thành [ReadingProgressPermanentRejectionException] và đồng bộ ngược
  * danh sách `progress` trả về vào [OnlineReadingProgressRepository] khi bản trên server mới hơn.
@@ -49,11 +51,14 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
         }
 
         return try {
+            val anchor = resolveOutgoingAnchor(payload)
             val response = readerStateApiService.updateReadingProgress(
                 novelId = novelId,
                 body = ReaderProgressUpdatePayloadDto(
                     chapterIndex = payload.chapterNumber,
-                    scrollTop = payload.scrollTop
+                    scrollTop = payload.scrollTop,
+                    paragraphIndex = anchor?.index,
+                    paragraphOffset = anchor?.offset?.toDouble()
                 )
             )
             val remoteItems = response.progress.map(::mapProgressItem)
@@ -116,6 +121,8 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
                     chapterProgress = if (sameChapter) existing?.chapterProgress ?: 0f else 0f,
                     totalChapters = existing?.totalChapters ?: 0,
                     anchorText = if (sameChapter) existing?.anchorText else null,
+                    paragraphIndex = item.paragraphIndex,
+                    paragraphOffset = item.paragraphOffset,
                     updatedAt = item.updatedAt
                 )
             )
@@ -123,6 +130,7 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
     }
 
     private fun mapProgressItem(dto: ReaderProgressItemDto): RemoteReadingProgress {
+        val anchor = ReadingParagraphAnchor.fromNullable(dto.paragraphIndex, dto.paragraphOffset?.toFloat())
         return RemoteReadingProgress(
             onlineNovelId = dto.novelId,
             chapterNumber = dto.chapterIndex.coerceAtLeast(1),
@@ -130,12 +138,27 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
             chapterProgress = 0f,
             overallProgress = 0f,
             anchorText = null,
+            paragraphIndex = anchor?.index,
+            paragraphOffset = anchor?.offset,
             updatedAt = parseIsoTimestampToEpochMillis(dto.updatedAt),
             sourceApp = null
         )
     }
 
     companion object {
+        /**
+         * Chọn mốc đoạn để gửi kèm `PUT /me/progress`. Chỉ gửi khi payload có cả `paragraphIndex` lẫn
+         * `paragraphOffset`: nguồn đọc chỉ có chỉ số đoạn theo DOM EPUB (không đếm như web) sẽ không gửi
+         * để tránh ghi mốc sai lên server.
+         *
+         * @param payload Bản ghi tiến độ cần đẩy.
+         * @return Mốc đoạn hợp lệ đã kẹp miền giá trị, hoặc `null` nếu không gửi mốc.
+         */
+        internal fun resolveOutgoingAnchor(payload: ReadingProgressSyncPayload): ReadingParagraphAnchor? {
+            if (payload.paragraphOffset == null) return null
+            return ReadingParagraphAnchor.fromNullable(payload.paragraphIndex, payload.paragraphOffset)
+        }
+
         /**
          * Phân tích chuỗi thời gian ISO-8601 từ backend (hỗ trợ hậu tố `Z`, offset `+00:00`,
          * phần thập phân microsecond hoặc chuỗi không có múi giờ mặc định UTC) sang epoch millis.

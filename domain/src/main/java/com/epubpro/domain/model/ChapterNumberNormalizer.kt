@@ -10,11 +10,14 @@ import java.util.Locale
  * @property index Chỉ số chương 0-based trong spine/TOC của EPUB.
  * @property title Tiêu đề chương hiển thị.
  * @property entryName Đường dẫn entry XHTML/HTML bên trong gói EPUB.
+ * @property countsAsServerChapter `false` nếu Web Reader bỏ mục này khi tách chương từ EPUB (trang nav hoặc gần như
+ *           không có chữ), nên mục không chiếm số chương trên server kho Drive.
  */
 data class ChapterDescriptor(
     val index: Int,
     val title: String,
-    val entryName: String = ""
+    val entryName: String = "",
+    val countsAsServerChapter: Boolean = true
 )
 
 /**
@@ -22,6 +25,49 @@ data class ChapterDescriptor(
  * mục lục ở đầu file) và số chương 1-based chuẩn của backend/web.
  */
 object ChapterNumberNormalizer {
+
+    /** Tiền tố ID truyện thuộc kho Drive của Web Reader (server đọc thẳng file EPUB gốc). */
+    private const val DRIVE_NOVEL_ID_PREFIX = "gdrive-"
+
+    /**
+     * Cho biết server đánh số chương của truyện theo vị trí mục trong spine EPUB (1-based, tính cả
+     * Giới thiệu/Mục lục) thay vì theo số chương trong tiêu đề. Đúng với truyện kho Drive: server tách
+     * chương thẳng từ chính file EPUB mà app tải về, chỉ bỏ các mục có
+     * [ChapterDescriptor.countsAsServerChapter] bằng `false`.
+     *
+     * @param onlineNovelId ID truyện online gắn với sách, `null` nếu sách không gắn truyện online.
+     * @return `true` nếu số chương server khớp vị trí spine EPUB.
+     */
+    fun usesSpinePositionNumbering(onlineNovelId: String?): Boolean =
+        onlineNovelId?.startsWith(DRIVE_NOVEL_ID_PREFIX) == true
+
+    /**
+     * Số chương server (1-based) của mục spine [epubIndex] với truyện kho Drive: thứ tự của mục trong các mục
+     * server giữ lại. Mục bị server bỏ (bìa ảnh, nav) mang số của chương server kế tiếp.
+     *
+     * @param chapters Danh sách mục spine của EPUB.
+     * @param epubIndex Chỉ số mục 0-based (>= 0).
+     * @return Số chương server, luôn >= 1; `epubIndex + 1` nếu không có cờ nào để đếm.
+     */
+    private fun spinePositionChapterNumber(chapters: List<ChapterDescriptor>, epubIndex: Int): Int {
+        val serverChapterCount = chapters.count { it.countsAsServerChapter }
+        if (serverChapterCount == 0) return epubIndex + 1
+        val keptBefore = chapters.take(epubIndex).count { it.countsAsServerChapter }
+        return (keptBefore + 1).coerceIn(1, serverChapterCount)
+    }
+
+    /**
+     * Mục spine 0-based ứng với số chương server [chapterNumber] của truyện kho Drive.
+     *
+     * @param chapters Danh sách mục spine của EPUB (không rỗng).
+     * @param chapterNumber Số chương server (>= 1); vượt quá số chương thì lấy chương cuối.
+     * @return Chỉ số trong `chapters.indices`.
+     */
+    private fun spinePositionEpubIndex(chapters: List<ChapterDescriptor>, chapterNumber: Int): Int {
+        val kept = chapters.indices.filter { chapters[it].countsAsServerChapter }
+        if (kept.isEmpty()) return (chapterNumber - 1).coerceIn(0, chapters.lastIndex)
+        return kept[(chapterNumber - 1).coerceIn(0, kept.lastIndex)]
+    }
 
     // Khớp các mẫu tiêu đề chương phổ biến (Việt, Anh, Trung):
     // "Chương 12: ...", "Chuong 12", "Ch. 12", "Chapter 12", "Hồi 12", "第12章", "Quyển 2 - Chương 120"
@@ -73,15 +119,20 @@ object ChapterNumberNormalizer {
      * 2. Vị trí tương đối sau khi trừ số trang bìa/mục lục mở đầu (`frontMatterCount`).
      * 3. Fallback `chapterIndex + 1`.
      *
+     * Truyện kho Drive ([usesSpinePositionNumbering]) bỏ qua các bước trên: số chương là `epubChapterIndex + 1`.
+     *
      * @param chapters Danh sách mô tả chương 0-based của sách EPUB.
      * @param epubChapterIndex Chỉ số chương 0-based hiện tại trong EPUB.
+     * @param onlineNovelId ID truyện online gắn với sách, dùng để chọn cách đánh số của server.
      * @return Số chương 1-based chuẩn (luôn >= 1).
      */
     fun toCanonicalChapterNumber(
         chapters: List<ChapterDescriptor>,
-        epubChapterIndex: Int
+        epubChapterIndex: Int,
+        onlineNovelId: String? = null
     ): Int {
         val safeIndex = epubChapterIndex.coerceAtLeast(0)
+        if (usesSpinePositionNumbering(onlineNovelId)) return spinePositionChapterNumber(chapters, safeIndex)
         val current = chapters.getOrNull(safeIndex)
         if (current != null) {
             parseExplicitChapterNumber(current.title)?.let { return it }
@@ -93,11 +144,17 @@ object ChapterNumberNormalizer {
     /**
      * Tính tổng số chương nội dung thực tế (đã loại bỏ các mục bìa/mục lục ở đầu EPUB).
      *
+     * Truyện kho Drive ([usesSpinePositionNumbering]) tính cả Giới thiệu/Mục lục như server: trả về `chapters.size`.
+     *
      * @param chapters Danh sách mô tả chương của EPUB.
+     * @param onlineNovelId ID truyện online gắn với sách, dùng để chọn cách đánh số của server.
      * @return Tổng số chương nội dung (ít nhất là `chapters.size` nếu toàn bộ không phân loại được).
      */
-    fun countContentChapters(chapters: List<ChapterDescriptor>): Int {
+    fun countContentChapters(chapters: List<ChapterDescriptor>, onlineNovelId: String? = null): Int {
         if (chapters.isEmpty()) return 0
+        if (usesSpinePositionNumbering(onlineNovelId)) {
+            return chapters.count { it.countsAsServerChapter }.takeIf { it > 0 } ?: chapters.size
+        }
         val frontMatterCount = countLeadingFrontMatter(chapters)
         return (chapters.size - frontMatterCount).coerceAtLeast(1)
     }
@@ -107,14 +164,18 @@ object ChapterNumberNormalizer {
      *
      * @param chapters Danh sách mô tả chương của EPUB.
      * @param canonicalChapterNumber Số chương 1-based nhận từ backend/app khác.
+     * @param onlineNovelId ID truyện online gắn với sách; truyện kho Drive ([usesSpinePositionNumbering])
+     *        đổi thẳng theo vị trí spine (`canonicalChapterNumber - 1`).
      * @return Chỉ số 0-based hợp lệ trong `chapters.indices`, hoặc `0` nếu danh sách rỗng.
      */
     fun toEpubChapterIndex(
         chapters: List<ChapterDescriptor>,
-        canonicalChapterNumber: Int
+        canonicalChapterNumber: Int,
+        onlineNovelId: String? = null
     ): Int {
         if (chapters.isEmpty()) return 0
         val target = canonicalChapterNumber.coerceAtLeast(1)
+        if (usesSpinePositionNumbering(onlineNovelId)) return spinePositionEpubIndex(chapters, target)
 
         // Ưu tiên khớp chính xác tiêu đề có số chương tường minh
         chapters.firstOrNull { parseExplicitChapterNumber(it.title) == target }?.let {

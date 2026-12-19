@@ -23,11 +23,14 @@ import org.jsoup.Jsoup
  * @property index Thứ tự chỉ số chương trong toàn bộ cuốn sách (0-indexed).
  * @property title Tiêu đề hiển thị của chương.
  * @property entryName Đường dẫn tệp entry bên trong tệp nén Zip.
+ * @property countsAsServerChapter `false` nếu Web Reader bỏ mục này khi tách chương (trang nav hoặc gần như
+ *           không có chữ, ví dụ trang bìa chỉ có ảnh), nên mục không có số chương trên server.
  */
 data class EpubChapterHeader(
     val index: Int,
     val title: String,
-    val entryName: String
+    val entryName: String,
+    val countsAsServerChapter: Boolean = true
 )
 
 /**
@@ -294,11 +297,19 @@ class EpubEngine @Inject constructor(
                     val title = sanitizeChapterTitle(rawTitle)
                         .ifBlank { "Chương ${index + 1}" }
 
+                    val countsAsServerChapter = entry.name !in parsed.navEntryNames &&
+                        runCatching {
+                            EpubReadLimits.validateZipEntry(entry)
+                            val html = zip.getInputStream(entry).use { it.readBoundedText() }
+                            EpubServerChapterRule.countsAsServerChapter(html)
+                        }.getOrDefault(true)
+
                     headers.add(
                         EpubChapterHeader(
                             index = index,
                             title = title,
-                            entryName = entry.name
+                            entryName = entry.name,
+                            countsAsServerChapter = countsAsServerChapter
                         )
                     )
                 }

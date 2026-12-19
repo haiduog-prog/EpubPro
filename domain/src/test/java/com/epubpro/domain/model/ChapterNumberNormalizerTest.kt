@@ -77,4 +77,55 @@ class ChapterNumberNormalizerTest {
         val longText = "a".repeat(120)
         assertEquals(80, ChapterNumberNormalizer.buildAnchorText(longText)?.length)
     }
+
+    /**
+     * Truyện kho Drive: server đánh số theo vị trí spine (tính cả Giới thiệu/Mục lục), nên
+     * "Chương 1" ở mục thứ 3 là chương server số 3, không phải số trong tiêu đề.
+     */
+    @Test
+    fun driveNovelUsesSpinePositionNumbering() {
+        val chapters = listOf(
+            ChapterDescriptor(0, "Giới thiệu", "OEBPS/Text/introduction.xhtml"),
+            ChapterDescriptor(1, "Mục lục", "OEBPS/Text/toc.xhtml"),
+            ChapterDescriptor(2, "Chương 1: Thiên thần phán xét", "OEBPS/Text/C1.xhtml"),
+            ChapterDescriptor(3, "Chương 2: Trăm năm", "OEBPS/Text/C2.xhtml"),
+            ChapterDescriptor(4, "Chương 3: Thế thân táng", "OEBPS/Text/C3.xhtml")
+        )
+        val driveId = "gdrive-am-phu-than-tham-ecf27b8c"
+
+        assertEquals(3, ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, 2, driveId))
+        assertEquals(2, ChapterNumberNormalizer.toEpubChapterIndex(chapters, 3, driveId))
+        assertEquals(4, ChapterNumberNormalizer.toEpubChapterIndex(chapters, 99, driveId))
+        assertEquals(5, ChapterNumberNormalizer.countContentChapters(chapters, driveId))
+        // Truyện không thuộc Drive giữ cách khớp theo tiêu đề như cũ.
+        assertEquals(1, ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, 2, "novel-123"))
+        assertEquals(4, ChapterNumberNormalizer.toEpubChapterIndex(chapters, 3, "novel-123"))
+    }
+
+    /**
+     * Truyện kho Drive có trang bìa chỉ chứa ảnh: server bỏ trang đó khi tách chương,
+     * nên số chương bắt đầu từ mục kế tiếp; trang bìa mang số của chương server đầu tiên.
+     */
+    @Test
+    fun driveNovelSkipsEntriesServerDrops() {
+        val chapters = listOf(
+            ChapterDescriptor(0, "Bìa", "OEBPS/Text/cover.xhtml", countsAsServerChapter = false),
+            ChapterDescriptor(1, "Giới thiệu", "OEBPS/Text/introduction.xhtml"),
+            ChapterDescriptor(2, "Chương 1", "OEBPS/Text/C1.xhtml"),
+            ChapterDescriptor(3, "Minh họa", "OEBPS/Text/art.xhtml", countsAsServerChapter = false),
+            ChapterDescriptor(4, "Chương 2", "OEBPS/Text/C2.xhtml")
+        )
+        val driveId = "gdrive-sample"
+
+        assertEquals(1, ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, 0, driveId))
+        assertEquals(1, ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, 1, driveId))
+        assertEquals(2, ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, 2, driveId))
+        assertEquals(3, ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, 3, driveId))
+        assertEquals(3, ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, 4, driveId))
+        assertEquals(1, ChapterNumberNormalizer.toEpubChapterIndex(chapters, 1, driveId))
+        assertEquals(2, ChapterNumberNormalizer.toEpubChapterIndex(chapters, 2, driveId))
+        assertEquals(4, ChapterNumberNormalizer.toEpubChapterIndex(chapters, 3, driveId))
+        assertEquals(4, ChapterNumberNormalizer.toEpubChapterIndex(chapters, 99, driveId))
+        assertEquals(3, ChapterNumberNormalizer.countContentChapters(chapters, driveId))
+    }
 }

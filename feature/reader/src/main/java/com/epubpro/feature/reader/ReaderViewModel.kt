@@ -12,6 +12,7 @@ import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.core.storage.network.ReadingProgressSyncManager
 import com.epubpro.domain.model.ChapterDescriptor
 import com.epubpro.domain.model.ChapterNumberNormalizer
+import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
@@ -43,6 +44,8 @@ import com.epubpro.core.reader.filter.SanitizedEpubHtml
 import com.epubpro.core.reader.tts.TtsOpenBookContract
 import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.core.reader.tts.TtsTextParser
+import com.epubpro.core.reader.tts.WebParagraphAnchorMap
+import com.epubpro.core.reader.tts.WebParagraphAnchorMapper
 import com.epubpro.core.reader.tts.TtsWidgetContract
 import com.epubpro.core.storage.AiPreferencesManager
 import com.epubpro.core.storage.EpubStorageManager
@@ -138,10 +141,12 @@ enum class ReaderContentVersion {
  *
  * @property chapterNumber Số chương 1-based mới hơn trên server.
  * @property targetEpubChapterIndex Chỉ số chương 0-based tương ứng trong file EPUB hiện tại.
+ * @property paragraphAnchor Mốc đoạn web trong chương đích (nếu server có) để mở đúng đoạn sau khi chuyển.
  */
 data class RemoteReadingProgressPrompt(
     val chapterNumber: Int,
-    val targetEpubChapterIndex: Int
+    val targetEpubChapterIndex: Int,
+    val paragraphAnchor: ReadingParagraphAnchor? = null
 )
 
 data class ReaderUiState(
@@ -458,10 +463,23 @@ class ReaderViewModel @Inject constructor(
     private var resumeSnapshotJob: Job? = null
     private var progressSaveVersion: Long = 0L
     private var lastSyncedChapterIndex: Int? = null
+    /**
+     * Đang kiểm tra (hoặc đang hỏi người dùng về) tiến độ mới hơn trên server lúc mở sách: chỉ lưu Room,
+     * chưa đẩy lên server, để vị trí đầu sách/vị trí cũ không ghi đè tiến độ mới hơn từ web.
+     */
+    @Volatile
+    private var holdRemoteSync = false
     private var chapterNavigationGeneration: Int = 0
     /** Chương đích của lần nạp chương gần nhất, chỉ có nghĩa khi [chapterLoadJob] còn chạy. */
     private var pendingChapterIndex: Int? = null
     private var cachedTtsChunks: Pair<String, List<TtsChunk>>? = null
+    /** Bảng ánh xạ đoạn EPUB ↔ mốc đoạn web của HTML chương đang hiển thị (khóa là HTML). */
+    @Volatile
+    private var cachedWebAnchorMap: Pair<String, WebParagraphAnchorMap>? = null
+    private var webAnchorMapJob: Job? = null
+    private var webAnchorMapJobHtml: String? = null
+    /** Mốc đoạn web cần áp dụng khi chương [PendingRemoteAnchor.epubChapterIndex] nạp xong. */
+    private var pendingRemoteAnchor: PendingRemoteAnchor? = null
 
     private val sanitizedChapterCache = object : LruCache<String, SanitizedEpubHtml>(
         SANITIZED_CHAPTER_CACHE_MAX_BYTES
@@ -917,6 +935,10 @@ class ReaderViewModel @Inject constructor(
                     sanitizedChapterCacheKey(fingerprint, entryName)
                 )
                 val convertedHtml = convertChapterHtml(currentHtml)
+                val remoteParagraphIndex = consumePendingRemoteAnchor(
+                    epubChapterIndex = index,
+                    displayedHtml = if (state.convertEnabled && convertedHtml != null) convertedHtml.html else currentHtml
+                )
 
                 _uiState.update {
                     val reset = it.copy(
@@ -940,7 +962,7 @@ class ReaderViewModel @Inject constructor(
                         initialPageRequest = if (openAtLastPage) Int.MAX_VALUE else 1,
                         // Chưa đo cho tới khi JS báo số trang của document mới; tránh nhãn nháy "1 / 1".
                         totalPagesInChapter = UNKNOWN_TOTAL_PAGES,
-                        firstVisibleParagraphIndex = 0,
+                        firstVisibleParagraphIndex = remoteParagraphIndex ?: 0,
                         chapterReloadToken = if (preserveCommittedPosition) {
                             it.chapterReloadToken
                         } else {
@@ -1256,6 +1278,12 @@ class ReaderViewModel @Inject constructor(
             )
             bookRepository.saveReadingProgress(localProgress)
 
+            if (holdRemoteSync) {
+                // lastSyncedChapterIndex giữ nguyên để lần lưu đầu sau khi nhả giữ được đẩy ngay.
+                scheduleWidgetProjection(state, overallProgress, saveVersion)
+                return@launch
+            }
+
             val chapterChanged = lastSyncedChapterIndex != state.currentChapterIndex
             lastSyncedChapterIndex = state.currentChapterIndex
             val effectiveTrigger = triggerOverride ?: if (chapterChanged) {
@@ -1279,6 +1307,9 @@ class ReaderViewModel @Inject constructor(
     fun flushPendingProgress() {
         val state = _uiState.value
         if (!shouldPersistReadingProgress(state, isFlush = true)) return
+        // Chưa rõ server có tiến độ mới hơn không: không đẩy vị trí lúc mở sách đè lên server.
+        // Room đã được saveProgress() ghi theo từng lần lật trang.
+        if (holdRemoteSync) return
 
         progressSaveVersion++
         progressSaveJob?.cancel()
@@ -1319,14 +1350,19 @@ class ReaderViewModel @Inject constructor(
             ChapterDescriptor(
                 index = header.index,
                 title = header.title,
-                entryName = header.entryName
+                entryName = header.entryName,
+                countsAsServerChapter = header.countsAsServerChapter
             )
         }
         val canonicalChapterNumber = ChapterNumberNormalizer.toCanonicalChapterNumber(
             chapters = descriptors,
-            epubChapterIndex = state.currentChapterIndex
+            epubChapterIndex = state.currentChapterIndex,
+            onlineNovelId = state.book?.onlineNovelId
         )
-        val contentTotalChapters = ChapterNumberNormalizer.countContentChapters(descriptors)
+        val contentTotalChapters = ChapterNumberNormalizer.countContentChapters(
+            descriptors,
+            state.book?.onlineNovelId
+        )
         val chapterProgress = if (state.totalPagesInChapter > 0) {
             ((state.currentPageInChapter - 1).coerceAtLeast(0).toFloat() / state.totalPagesInChapter.toFloat())
                 .coerceIn(0f, 1f)
@@ -1335,6 +1371,7 @@ class ReaderViewModel @Inject constructor(
         }
         val paragraphIndex = state.firstVisibleParagraphIndex.takeIf { it >= 0 }
         val anchorText = resolveAnchorText(state, paragraphIndex)
+        val webAnchor = paragraphIndex?.let { resolveWebParagraphAnchor(state, it) }
 
         return ReadingProgressSyncPayload(
             syncKey = ReadingProgressSyncManager.buildSyncKey(bookId, state.book?.onlineNovelId),
@@ -1346,7 +1383,8 @@ class ReaderViewModel @Inject constructor(
             chapterProgress = chapterProgress,
             overallProgress = overallProgress.coerceIn(0f, 1f),
             totalChapters = contentTotalChapters,
-            paragraphIndex = paragraphIndex,
+            paragraphIndex = webAnchor?.index ?: paragraphIndex,
+            paragraphOffset = webAnchor?.offset,
             anchorText = anchorText,
             updatedAt = updatedAt,
             source = ReadingProgressSource.EPUB_READER
@@ -1363,34 +1401,76 @@ class ReaderViewModel @Inject constructor(
         currentEpubIndex: Int,
         localUpdatedAt: Long
     ) {
+        val paragraphAtOpen = _uiState.value.firstVisibleParagraphIndex
+        holdRemoteSync = true
         viewModelScope.launch(Dispatchers.IO) {
-            val remote = runCatching {
-                readingProgressSyncCoordinator.pullProgressForNovel(onlineNovelId)
-            }.getOrNull() ?: return@launch
-
-            if (remote.updatedAt <= localUpdatedAt) return@launch
-
-            val descriptors = headers.map { header ->
-                ChapterDescriptor(
-                    index = header.index,
-                    title = header.title,
-                    entryName = header.entryName
-                )
+            try {
+                checkRemoteReadingProgressLocked(onlineNovelId, headers, currentEpubIndex, localUpdatedAt, paragraphAtOpen)
+            } finally {
+                // Khi đang hiện hộp thoại, giữ tới lúc người dùng chọn (accept/dismiss).
+                if (_uiState.value.remoteSyncPrompt == null) releaseRemoteSyncHold()
             }
-            val currentCanonical = ChapterNumberNormalizer.toCanonicalChapterNumber(descriptors, currentEpubIndex)
-            if (remote.chapterNumber == currentCanonical) return@launch
+        }
+    }
 
-            val targetEpubIndex = ChapterNumberNormalizer.toEpubChapterIndex(descriptors, remote.chapterNumber)
-            if (targetEpubIndex == currentEpubIndex || targetEpubIndex !in headers.indices) return@launch
+    /**
+     * Phần thân của [checkRemoteReadingProgress], chạy trong lúc [holdRemoteSync] đang bật.
+     *
+     * @param onlineNovelId ID truyện online gắn với sách.
+     * @param headers Danh sách chương của EPUB.
+     * @param currentEpubIndex Chỉ số chương EPUB đang mở.
+     * @param localUpdatedAt Thời điểm cập nhật tiến độ cục bộ (epoch millis).
+     * @param paragraphAtOpen Đoạn đang hiển thị lúc bắt đầu kiểm tra.
+     */
+    private suspend fun checkRemoteReadingProgressLocked(
+        onlineNovelId: String,
+        headers: List<EpubChapterHeader>,
+        currentEpubIndex: Int,
+        localUpdatedAt: Long,
+        paragraphAtOpen: Int
+    ) {
+        val remote = runCatching {
+            readingProgressSyncCoordinator.pullProgressForNovel(onlineNovelId)
+        }.getOrNull() ?: return
 
-            _uiState.update {
-                it.copy(
-                    remoteSyncPrompt = RemoteReadingProgressPrompt(
-                        chapterNumber = remote.chapterNumber,
-                        targetEpubChapterIndex = targetEpubIndex
-                    )
-                )
+        if (remote.updatedAt <= localUpdatedAt) return
+
+        val descriptors = headers.map { header ->
+            ChapterDescriptor(
+                index = header.index,
+                title = header.title,
+                entryName = header.entryName,
+                countsAsServerChapter = header.countsAsServerChapter
+            )
+        }
+        val currentCanonical = ChapterNumberNormalizer.toCanonicalChapterNumber(
+            descriptors,
+            currentEpubIndex,
+            onlineNovelId
+        )
+        val remoteAnchor = ReadingParagraphAnchor.fromNullable(remote.paragraphIndex, remote.paragraphOffset)
+        if (remote.chapterNumber == currentCanonical) {
+            if (remoteAnchor != null) {
+                applyRemoteAnchorInCurrentChapter(currentEpubIndex, remoteAnchor, paragraphAtOpen)
             }
+            return
+        }
+
+        val targetEpubIndex = ChapterNumberNormalizer.toEpubChapterIndex(
+            descriptors,
+            remote.chapterNumber,
+            onlineNovelId
+        )
+        if (targetEpubIndex == currentEpubIndex || targetEpubIndex !in headers.indices) return
+
+        _uiState.update {
+            it.copy(
+                remoteSyncPrompt = RemoteReadingProgressPrompt(
+                    chapterNumber = remote.chapterNumber,
+                    targetEpubChapterIndex = targetEpubIndex,
+                    paragraphAnchor = remoteAnchor
+                )
+            )
         }
     }
 
@@ -1400,7 +1480,113 @@ class ReaderViewModel @Inject constructor(
     fun acceptRemoteSyncPrompt() {
         val prompt = _uiState.value.remoteSyncPrompt ?: return
         _uiState.update { it.copy(remoteSyncPrompt = null) }
+        releaseRemoteSyncHold()
+        pendingRemoteAnchor = prompt.paragraphAnchor?.let {
+            PendingRemoteAnchor(epubChapterIndex = prompt.targetEpubChapterIndex, anchor = it)
+        }
         onChapterSelected(prompt.targetEpubChapterIndex)
+    }
+
+    /**
+     * Mở đúng đoạn web mới hơn từ server khi người đọc đang ở cùng chương và chưa tự di chuyển.
+     * Nạp lại chương tại đoạn EPUB tương ứng (WebView ưu tiên đoạn hơn số trang).
+     *
+     * @param epubChapterIndex Chỉ số chương EPUB lúc kiểm tra server.
+     * @param anchor Mốc đoạn web từ server.
+     * @param paragraphAtOpen Đoạn đang hiển thị lúc bắt đầu kiểm tra, để biết người đọc đã cuộn hay chưa.
+     */
+    private suspend fun applyRemoteAnchorInCurrentChapter(
+        epubChapterIndex: Int,
+        anchor: ReadingParagraphAnchor,
+        paragraphAtOpen: Int
+    ) {
+        val state = _uiState.value
+        if (state.currentChapterIndex != epubChapterIndex || !supportsWebParagraphAnchor(state)) return
+        val html = state.displayedChapterHtml
+        val map = webAnchorMapFor(html)
+        val target = map.toTtsParagraphIndex(anchor) ?: return
+        _uiState.update {
+            val unchanged = it.currentChapterIndex == epubChapterIndex &&
+                it.displayedChapterHtml == html &&
+                it.firstVisibleParagraphIndex == paragraphAtOpen &&
+                it.firstVisibleParagraphIndex != target
+            if (!unchanged) {
+                it
+            } else {
+                it.copy(
+                    firstVisibleParagraphIndex = target,
+                    chapterReloadToken = it.chapterReloadToken + 1
+                )
+            }
+        }
+    }
+
+    /**
+     * Lấy mốc đoạn web đang chờ cho chương vừa nạp và đổi sang đoạn EPUB để mở đúng chỗ.
+     *
+     * @param epubChapterIndex Chỉ số chương EPUB đang nạp.
+     * @param displayedHtml HTML chương sẽ hiển thị sau khi nạp.
+     * @return Chỉ số đoạn EPUB cần mở, hoặc `null` nếu không có mốc chờ cho chương này.
+     */
+    private suspend fun consumePendingRemoteAnchor(epubChapterIndex: Int, displayedHtml: String): Int? {
+        val pending = pendingRemoteAnchor ?: return null
+        pendingRemoteAnchor = null
+        if (pending.epubChapterIndex != epubChapterIndex || displayedHtml.isBlank()) return null
+        return webAnchorMapFor(displayedHtml).toTtsParagraphIndex(pending.anchor)
+    }
+
+    /**
+     * Đổi đoạn EPUB đang hiển thị thành mốc đoạn web để gửi kèm `PUT /me/progress`.
+     *
+     * Không tính mốc với bản AI (số đoạn khác nội dung server). Nếu bảng ánh xạ của chương chưa sẵn sàng,
+     * dựng ở nền cho lần lưu sau; riêng đầu chương (đoạn 0, trang 1) luôn là mốc `0/0`.
+     *
+     * @param state Trạng thái reader hiện tại.
+     * @param paragraphIndex Chỉ số đoạn EPUB đầu tiên đang hiển thị.
+     * @return Mốc đoạn web, hoặc `null` nếu chưa tính được.
+     */
+    private fun resolveWebParagraphAnchor(state: ReaderUiState, paragraphIndex: Int): ReadingParagraphAnchor? {
+        if (state.book?.onlineNovelId.isNullOrBlank() || !supportsWebParagraphAnchor(state)) return null
+        val html = state.displayedChapterHtml
+        if (html.isBlank()) return null
+        val cached = cachedWebAnchorMap?.takeIf { it.first == html }?.second
+        if (cached != null) return cached.toWebAnchor(paragraphIndex)
+        prepareWebAnchorMap(html)
+        return if (paragraphIndex == 0 && state.currentPageInChapter <= 1) ReadingParagraphAnchor.START else null
+    }
+
+    /**
+     * Mốc đoạn web chỉ khớp khi HTML hiển thị giữ nguyên cấu trúc đoạn của EPUB gốc (bản gốc hoặc Convert).
+     *
+     * @param state Trạng thái reader hiện tại.
+     * @return `true` nếu được tính/khôi phục mốc đoạn web.
+     */
+    private fun supportsWebParagraphAnchor(state: ReaderUiState): Boolean =
+        state.contentVersion != ReaderContentVersion.AI
+
+    /**
+     * Dựng bảng ánh xạ cho [html] ở nền (bỏ qua nếu đã có hoặc đang dựng cho đúng HTML này).
+     *
+     * @param html HTML chương đang hiển thị.
+     */
+    private fun prepareWebAnchorMap(html: String) {
+        if (webAnchorMapJob?.isActive == true && webAnchorMapJobHtml == html) return
+        webAnchorMapJob?.cancel()
+        webAnchorMapJobHtml = html
+        webAnchorMapJob = viewModelScope.launch { webAnchorMapFor(html) }
+    }
+
+    /**
+     * Lấy bảng ánh xạ của [html] từ cache hoặc dựng mới trên [Dispatchers.Default].
+     *
+     * @param html HTML chương.
+     * @return Bảng ánh xạ đoạn EPUB ↔ mốc đoạn web.
+     */
+    private suspend fun webAnchorMapFor(html: String): WebParagraphAnchorMap {
+        cachedWebAnchorMap?.takeIf { it.first == html }?.let { return it.second }
+        val map = withContext(Dispatchers.Default) { WebParagraphAnchorMapper.build(html) }
+        cachedWebAnchorMap = html to map
+        return map
     }
 
     /**
@@ -1408,6 +1594,17 @@ class ReaderViewModel @Inject constructor(
      */
     fun dismissRemoteSyncPrompt() {
         _uiState.update { it.copy(remoteSyncPrompt = null) }
+        releaseRemoteSyncHold()
+        // Người đọc chọn giữ vị trí trên máy: đẩy ngay để server không còn giữ tiến độ cũ hơn.
+        saveProgress(triggerOverride = ReadingProgressSyncTrigger.IMMEDIATE)
+    }
+
+    /**
+     * Nhả cờ [holdRemoteSync] sau khi kiểm tra tiến độ server xong (hoặc người dùng đã trả lời hộp thoại),
+     * để các lần lưu tiếp theo lại được đẩy lên server.
+     */
+    private fun releaseRemoteSyncHold() {
+        holdRemoteSync = false
     }
 
     /**
@@ -2329,3 +2526,14 @@ class ReaderViewModel @Inject constructor(
         }
     }
 }
+
+/**
+ * Mốc đoạn web từ server chờ áp dụng khi chương đích nạp xong (sau khi người đọc đồng ý chuyển chương).
+ *
+ * @property epubChapterIndex Chỉ số chương EPUB đích.
+ * @property anchor Mốc đoạn web cần mở.
+ */
+private data class PendingRemoteAnchor(
+    val epubChapterIndex: Int,
+    val anchor: ReadingParagraphAnchor
+)

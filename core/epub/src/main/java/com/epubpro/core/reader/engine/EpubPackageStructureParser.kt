@@ -15,13 +15,15 @@ import java.util.zip.ZipFile
  * @property orderedEntries Danh sách các [ZipEntry] nội dung chương theo đúng thứ tự đọc (spine).
  * @property chapterTitles Bản đồ ánh xạ từ tên tệp entry chuẩn hóa sang tiêu đề chương trích xuất từ TOC.
  * @property coverEntry Entry ảnh bìa được xác định từ manifest hoặc tên file fallback.
+ * @property navEntryNames Tên các entry trong spine là Navigation Document (manifest có `properties="nav"`).
  */
 data class ParsedEpubStructure(
     val title: String,
     val author: String,
     val orderedEntries: List<ZipEntry>,
     val chapterTitles: Map<String, String>,
-    val coverEntry: ZipEntry? = null
+    val coverEntry: ZipEntry? = null,
+    val navEntryNames: Set<String> = emptySet()
 )
 
 /**
@@ -156,6 +158,7 @@ object EpubPackageStructureParser {
             }
 
             val orderedEntries = mutableListOf<ZipEntry>()
+            val navEntryNames = mutableSetOf<String>()
             for (id in spineIds) {
                 val item = manifestMap[id] ?: continue
                 val decodedHref = safeDecodeHref(item.href)
@@ -171,6 +174,9 @@ object EpubPackageStructureParser {
 
                 if (entry != null && isHtmlEntry(entry.name) && !orderedEntries.contains(entry)) {
                     orderedEntries.add(entry)
+                    if (item.properties.split(' ').any { it.equals("nav", ignoreCase = true) }) {
+                        navEntryNames.add(entry.name)
+                    }
                 }
             }
 
@@ -273,7 +279,8 @@ object EpubPackageStructureParser {
                 author = bookAuthor,
                 orderedEntries = finalEntries,
                 chapterTitles = chapterTitles,
-                coverEntry = coverEntry
+                coverEntry = coverEntry,
+                navEntryNames = navEntryNames
             )
         } catch (e: Exception) {
             e.printStackTrace()
