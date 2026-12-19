@@ -1519,6 +1519,8 @@ class ReaderViewModel @Inject constructor(
         if (targetEpubIndex == currentEpubIndex || targetEpubIndex !in headers.indices) return
 
         _uiState.update {
+            // Người đọc đã tự chuyển chương trong lúc chờ server: gợi ý dựa trên chương cũ không còn đúng.
+            if (it.currentChapterIndex != currentEpubIndex) return@update it
             it.copy(
                 remoteSyncPrompt = RemoteReadingProgressPrompt(
                     chapterNumber = remote.chapterNumber,
