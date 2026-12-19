@@ -469,6 +469,12 @@ class ReaderViewModel @Inject constructor(
      */
     @Volatile
     private var holdRemoteSync = false
+    /**
+     * Vị trí của lần gần nhất đã lưu và đẩy lên server. Lưu lại đúng vị trí này (ví dụ app vào nền khi người đọc
+     * chưa lật trang) sẽ đóng dấu thời gian mới cho vị trí cũ và đè tiến độ mới hơn đọc ở thiết bị khác, nên bỏ qua.
+     */
+    @Volatile
+    private var lastPushedPosition: PushedReaderPosition? = null
     private var chapterNavigationGeneration: Int = 0
     /** Chương đích của lần nạp chương gần nhất, chỉ có nghĩa khi [chapterLoadJob] còn chạy. */
     private var pendingChapterIndex: Int? = null
@@ -1265,6 +1271,8 @@ class ReaderViewModel @Inject constructor(
             if (TtsService.isPlaybackProjectionOwned()) {
                 return@launch
             }
+            val position = PushedReaderPosition.of(state)
+            if (triggerOverride == null && position == lastPushedPosition) return@launch
 
             val now = System.currentTimeMillis()
             val overallProgress = calculateReaderProgress(state)
@@ -1299,6 +1307,7 @@ class ReaderViewModel @Inject constructor(
                 syncPayload = buildSyncPayload(state, overallProgress, now),
                 trigger = effectiveTrigger
             )
+            lastPushedPosition = position
 
             scheduleWidgetProjection(state, overallProgress, saveVersion)
         }
@@ -1314,6 +1323,9 @@ class ReaderViewModel @Inject constructor(
         // Chưa rõ server có tiến độ mới hơn không: không đẩy vị trí lúc mở sách đè lên server.
         // Room đã được saveProgress() ghi theo từng lần lật trang.
         if (holdRemoteSync) return
+        // Chưa lật trang kể từ lần đẩy trước: không đóng dấu thời gian mới cho vị trí cũ.
+        val position = PushedReaderPosition.of(state)
+        if (position == lastPushedPosition) return
 
         progressSaveVersion++
         progressSaveJob?.cancel()
@@ -1334,6 +1346,7 @@ class ReaderViewModel @Inject constructor(
             syncPayload = buildSyncPayload(state, overallProgress, now),
             trigger = ReadingProgressSyncTrigger.IMMEDIATE
         )
+        lastPushedPosition = position
     }
 
     /**
@@ -2542,6 +2555,30 @@ class ReaderViewModel @Inject constructor(
                 }
             }
         }
+    }
+}
+
+/**
+ * Vị trí đọc EPUB đã đẩy lên server, dùng để bỏ qua lần lưu lặp lại cùng vị trí.
+ *
+ * @property chapterIndex Chỉ số chương EPUB 0-based.
+ * @property page Trang trong chương (1-based).
+ * @property cfi Mốc vị trí (`epubpro:paragraph:N`).
+ */
+private data class PushedReaderPosition(
+    val chapterIndex: Int,
+    val page: Int,
+    val cfi: String
+) {
+    companion object {
+        /**
+         * Lấy vị trí đọc dùng để so sánh với lần đẩy trước.
+         *
+         * @param state Trạng thái reader hiện tại.
+         * @return Chương, trang và mốc đoạn đang hiển thị.
+         */
+        fun of(state: ReaderUiState): PushedReaderPosition =
+            PushedReaderPosition(state.currentChapterIndex, state.currentPageInChapter, state.currentCfi)
     }
 }
 

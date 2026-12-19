@@ -205,6 +205,9 @@ class OnlineChapterReaderViewModel @Inject constructor(
     fun flushProgress() {
         if (!contentLoadedSuccessfully) return
         scrollSaveJob?.cancel()
+        // Chưa cuộn kể từ lần lưu trước: lưu lại sẽ đóng dấu thời gian mới cho vị trí cũ và đè tiến độ
+        // mới hơn đọc ở thiết bị khác.
+        if (latestScrollTop == lastSavedScrollTop && latestScrollProgress == lastSavedScrollProgress) return
         persistProgress(
             scrollTop = latestScrollTop,
             scrollProgress = latestScrollProgress,
