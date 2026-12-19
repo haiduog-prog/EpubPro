@@ -1431,6 +1431,42 @@ class ReaderViewModel @Inject constructor(
     }
 
     /**
+     * Kiểm tra lại tiến độ trên server khi màn đọc quay lại foreground (sau `ON_STOP` → `ON_START`),
+     * để tiến độ đọc thêm trên web trong lúc app ở nền được áp dụng giống lúc mở sách:
+     * cùng chương thì nhảy tới đúng đoạn, khác chương thì hiện hộp thoại gợi ý chuyển.
+     *
+     * Bỏ qua khi sách không gắn truyện online, đang nạp, đang có kiểm tra/hộp thoại khác,
+     * hoặc TTS đang giữ vị trí đọc. Kéo `/me/state` bỏ qua cooldown vì cache có thể có trước lúc đọc trên web.
+     */
+    fun recheckRemoteProgressOnForeground() {
+        val state = _uiState.value
+        val onlineNovelId = state.book?.onlineNovelId
+        if (onlineNovelId.isNullOrBlank() || state.isLoading || state.chapters.isEmpty()) return
+        if (holdRemoteSync || state.remoteSyncPrompt != null) return
+        if (TtsService.isPlaybackProjectionOwned()) return
+
+        val headers = state.chapters
+        val currentEpubIndex = state.currentChapterIndex
+        val paragraphAtCheck = state.firstVisibleParagraphIndex
+        holdRemoteSync = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val localUpdatedAt = bookRepository.getReadingProgress(bookId).firstOrNull()?.updatedAt ?: 0L
+                checkRemoteReadingProgressLocked(
+                    onlineNovelId = onlineNovelId,
+                    headers = headers,
+                    currentEpubIndex = currentEpubIndex,
+                    localUpdatedAt = localUpdatedAt,
+                    paragraphAtOpen = paragraphAtCheck,
+                    forcePull = true
+                )
+            } finally {
+                if (_uiState.value.remoteSyncPrompt == null) releaseRemoteSyncHold()
+            }
+        }
+    }
+
+    /**
      * Phần thân của [checkRemoteReadingProgress], chạy trong lúc [holdRemoteSync] đang bật.
      *
      * @param onlineNovelId ID truyện online gắn với sách.
@@ -1438,16 +1474,18 @@ class ReaderViewModel @Inject constructor(
      * @param currentEpubIndex Chỉ số chương EPUB đang mở.
      * @param localUpdatedAt Thời điểm cập nhật tiến độ cục bộ (epoch millis).
      * @param paragraphAtOpen Đoạn đang hiển thị lúc bắt đầu kiểm tra.
+     * @param forcePull `true` để bỏ qua cooldown 30 giây của `/me/state`.
      */
     private suspend fun checkRemoteReadingProgressLocked(
         onlineNovelId: String,
         headers: List<EpubChapterHeader>,
         currentEpubIndex: Int,
         localUpdatedAt: Long,
-        paragraphAtOpen: Int
+        paragraphAtOpen: Int,
+        forcePull: Boolean = false
     ) {
         val remote = runCatching {
-            readingProgressSyncCoordinator.pullProgressForNovel(onlineNovelId)
+            readingProgressSyncCoordinator.pullProgressForNovel(onlineNovelId, force = forcePull)
         }.getOrNull() ?: return
 
         if (remote.updatedAt <= localUpdatedAt) return

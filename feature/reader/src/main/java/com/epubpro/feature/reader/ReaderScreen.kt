@@ -169,9 +169,19 @@ fun ReaderScreen(
         if (lifecycleOwner == null) {
             onDispose { }
         } else {
+            // Chỉ kiểm tra lại server khi thực sự quay lại từ nền, không phải ON_START đầu tiên lúc mở sách.
+            var stoppedSinceStart = false
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) {
-                    viewModel.flushPendingProgress()
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> {
+                        stoppedSinceStart = true
+                        viewModel.flushPendingProgress()
+                    }
+                    Lifecycle.Event.ON_START -> if (stoppedSinceStart) {
+                        stoppedSinceStart = false
+                        viewModel.recheckRemoteProgressOnForeground()
+                    }
+                    else -> Unit
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
