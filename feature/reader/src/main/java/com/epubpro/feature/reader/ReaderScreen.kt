@@ -335,6 +335,7 @@ fun ReaderScreen(
                     canOpenNextChapter = { viewModel.canGoToAdjacentChapter(forward = true) },
                     initialPage = uiState.initialPageRequest,
                     initialVisibleParagraphIndex = uiState.firstVisibleParagraphIndex,
+                    initialVisibleParagraphFraction = uiState.firstVisibleParagraphFraction,
                     chapterReloadToken = uiState.chapterReloadToken,
                     settings = uiState.settings,
                     filterPreferences = uiState.filterPreferences,

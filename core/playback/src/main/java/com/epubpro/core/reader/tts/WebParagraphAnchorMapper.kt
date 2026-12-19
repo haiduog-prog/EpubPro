@@ -9,29 +9,62 @@ import org.jsoup.nodes.TextNode
 import org.jsoup.select.NodeVisitor
 
 /**
+ * Vị trí đọc trong chương theo đoạn của trình đọc EPUB/TTS.
+ *
+ * @property index Chỉ số đoạn EPUB/TTS.
+ * @property fraction Phần đoạn đã nằm trước vị trí đọc, từ `0f` (đầu đoạn) đến `1f` (cuối đoạn).
+ */
+data class EpubParagraphPosition(
+    val index: Int,
+    val fraction: Float
+)
+
+/**
  * Bảng ánh xạ hai chiều giữa chỉ số đoạn của trình đọc EPUB/TTS (cách tách của [TtsTextParser] và
  * `walkParagraphs` trong WebView) và `paragraph_index` của web Reader cho cùng một chương.
  *
+ * Một đoạn EPUB/TTS có thể chứa nhiều đoạn web (ví dụ tách bởi `<br>`); phần đoạn được quy đổi
+ * theo độ dài chữ của từng đoạn web bên trong.
+ *
  * @property ttsToWeb Phần tử `i` là `paragraph_index` web của đoạn EPUB/TTS thứ `i`.
  * @property webToTts Phần tử `w` là chỉ số đoạn EPUB/TTS chứa đoạn web thứ `w`.
+ * @property ttsWebParts Phần tử `i` là các đoạn web (theo thứ tự) nằm trong đoạn EPUB/TTS thứ `i`.
+ * @property webLengths Phần tử `w` là độ dài chữ (đã gộp khoảng trắng) của đoạn web thứ `w`.
  */
 class WebParagraphAnchorMap internal constructor(
     private val ttsToWeb: IntArray,
-    private val webToTts: IntArray
+    private val webToTts: IntArray,
+    private val ttsWebParts: List<IntArray> = emptyList(),
+    private val webLengths: IntArray = IntArray(0)
 ) {
     /** Số đoạn web tính được trong chương. */
     val webParagraphCount: Int get() = webToTts.size
 
     /**
-     * Đổi đoạn EPUB/TTS đang đọc thành mốc đoạn web, tính từ đầu đoạn (offset 0).
+     * Đổi vị trí đọc trong đoạn EPUB/TTS thành mốc đoạn web.
      *
      * @param ttsParagraphIndex Chỉ số đoạn EPUB/TTS (đoạn đầu tiên đang hiển thị).
+     * @param fraction Phần đoạn EPUB/TTS đã nằm trước vị trí đọc (`0f..1f`); `0f` là đầu đoạn.
      * @return Mốc đoạn web, hoặc `null` nếu chương không có đoạn web nào.
      */
-    fun toWebAnchor(ttsParagraphIndex: Int): ReadingParagraphAnchor? {
+    fun toWebAnchor(ttsParagraphIndex: Int, fraction: Float = 0f): ReadingParagraphAnchor? {
         if (ttsToWeb.isEmpty() || webToTts.isEmpty()) return null
-        val webIndex = ttsToWeb[ttsParagraphIndex.coerceIn(0, ttsToWeb.lastIndex)]
-        return ReadingParagraphAnchor(index = webIndex, offset = 0f)
+        val ttsIndex = ttsParagraphIndex.coerceIn(0, ttsToWeb.lastIndex)
+        val fallback = ReadingParagraphAnchor(index = ttsToWeb[ttsIndex], offset = 0f)
+        val parts = ttsWebParts.getOrNull(ttsIndex)?.takeIf { it.isNotEmpty() } ?: return fallback
+        val total = parts.sumOf { webLengths[it] }
+        if (total <= 0) return fallback
+        val target = fraction.coerceIn(0f, 1f) * total
+        var before = 0
+        parts.forEachIndexed { position, web ->
+            val length = webLengths[web]
+            if (target < before + length || position == parts.lastIndex) {
+                val offset = if (length > 0) (target - before) / length else 0f
+                return ReadingParagraphAnchor(index = web, offset = offset.coerceIn(0f, 1f))
+            }
+            before += length
+        }
+        return fallback
     }
 
     /**
@@ -41,10 +74,28 @@ class WebParagraphAnchorMap internal constructor(
      * @param anchor Mốc đoạn web từ server.
      * @return Chỉ số đoạn EPUB/TTS, hoặc `null` nếu chương không có đoạn nào.
      */
-    fun toTtsParagraphIndex(anchor: ReadingParagraphAnchor): Int? {
+    fun toTtsParagraphIndex(anchor: ReadingParagraphAnchor): Int? = toEpubPosition(anchor)?.index
+
+    /**
+     * Đổi mốc đoạn web về vị trí trong đoạn EPUB/TTS để trình đọc mở đúng trang chứa điểm đó.
+     * Đoạn web không còn tồn tại (chương bị rút ngắn) thì về cuối đoạn cuối cùng.
+     *
+     * @param anchor Mốc đoạn web từ server.
+     * @return Vị trí trong đoạn EPUB/TTS, hoặc `null` nếu chương không có đoạn nào.
+     */
+    fun toEpubPosition(anchor: ReadingParagraphAnchor): EpubParagraphPosition? {
         if (webToTts.isEmpty() || ttsToWeb.isEmpty()) return null
-        if (anchor.index > webToTts.lastIndex) return ttsToWeb.lastIndex
-        return webToTts[anchor.index.coerceAtLeast(0)]
+        if (anchor.index > webToTts.lastIndex) return EpubParagraphPosition(ttsToWeb.lastIndex, 1f)
+        val web = anchor.index.coerceAtLeast(0)
+        val ttsIndex = webToTts[web]
+        val parts = ttsWebParts.getOrNull(ttsIndex)
+        val total = parts?.sumOf { webLengths[it] } ?: 0
+        val position = parts?.indexOf(web) ?: -1
+        if (parts == null || position < 0 || total <= 0) return EpubParagraphPosition(ttsIndex, 0f)
+        var before = 0
+        for (i in 0 until position) before += webLengths[parts[i]]
+        val fraction = (before + anchor.offset.coerceIn(0f, 1f) * webLengths[web]) / total
+        return EpubParagraphPosition(ttsIndex, fraction.coerceIn(0f, 1f))
     }
 }
 
@@ -167,9 +218,11 @@ object WebParagraphAnchorMapper {
         fun toMap(): WebParagraphAnchorMap {
             // Đoạn server → paragraph_index web (-1 nếu server/web bỏ đoạn đó)
             var nextWebIndex = 0
+            val webLengthList = mutableListOf<Int>()
             val segmentToWeb = IntArray(serverSegments.size) { i ->
                 val cleaned = serverSegments[i].toString().replace(whitespace, " ").trim()
                 if (cleaned.isNotEmpty() && ReaderParagraphSegmenter.countsAsParagraph(cleaned)) {
+                    webLengthList.add(cleaned.length)
                     nextWebIndex++
                 } else {
                     -1
@@ -195,7 +248,10 @@ object WebParagraphAnchorMapper {
             for (w in webToTts.indices.reversed()) {
                 if (webToTts[w] < 0) webToTts[w] = following else following = webToTts[w]
             }
-            return WebParagraphAnchorMap(ttsToWeb, webToTts)
+            val ttsWebParts = ttsParagraphSegments.map { segments ->
+                segments.map { segmentToWeb[it] }.filter { it >= 0 }.distinct().toIntArray()
+            }
+            return WebParagraphAnchorMap(ttsToWeb, webToTts, ttsWebParts, webLengthList.toIntArray())
         }
     }
 }

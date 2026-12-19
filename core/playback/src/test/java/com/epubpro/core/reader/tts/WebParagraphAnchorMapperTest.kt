@@ -64,6 +64,26 @@ class WebParagraphAnchorMapperTest {
         assertEquals(1, map.toTtsParagraphIndex(ReadingParagraphAnchor(1, 0f)))
     }
 
+    /** Đoạn EPUB chứa nhiều đoạn web (`<br>`): phần đoạn quy đổi theo độ dài chữ của từng đoạn web. */
+    @Test
+    fun fractionInsideEpubParagraphMapsToWebOffsetAndBack() {
+        // Đoạn TTS 1 = "aaaa" (4) + "bbbbbbbbbbbb" (12): tổng 16 ký tự
+        val html = "<body><p>Mở đầu</p><p>aaaa<br/>bbbbbbbbbbbb</p><p>Kết</p></body>"
+
+        val map = WebParagraphAnchorMapper.build(html)
+
+        assertEquals(ReadingParagraphAnchor(1, 0f), map.toWebAnchor(1, 0f))
+        assertEquals(ReadingParagraphAnchor(1, 0.5f), map.toWebAnchor(1, 2f / 16f))
+        assertEquals(ReadingParagraphAnchor(2, 0.5f), map.toWebAnchor(1, 10f / 16f))
+        assertEquals(ReadingParagraphAnchor(2, 1f), map.toWebAnchor(1, 1f))
+
+        assertEquals(EpubParagraphPosition(1, 2f / 16f), map.toEpubPosition(ReadingParagraphAnchor(1, 0.5f)))
+        assertEquals(EpubParagraphPosition(1, 10f / 16f), map.toEpubPosition(ReadingParagraphAnchor(2, 0.5f)))
+        assertEquals(EpubParagraphPosition(2, 0.25f), map.toEpubPosition(ReadingParagraphAnchor(3, 0.25f)))
+        // Mốc vượt số đoạn: cuối đoạn cuối cùng
+        assertEquals(EpubParagraphPosition(2, 1f), map.toEpubPosition(ReadingParagraphAnchor(9, 0f)))
+    }
+
     private fun paragraphCount(html: String): Int =
         TtsTextParser.parseHtmlToChunks(html).maxOf { it.paragraphIndex } + 1
 }

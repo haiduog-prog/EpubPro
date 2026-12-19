@@ -236,6 +236,7 @@ private fun WebView.captureTransitionFrame(
  * @param hasNextChapter Cho biết danh sách còn chương kế tiếp hay không.
  * @param initialPage Trang bắt đầu hiển thị khi mở chương.
  * @param initialVisibleParagraphIndex Chỉ số đoạn văn bắt đầu hiển thị khi mở chương.
+ * @param initialVisibleParagraphFraction Phần của đoạn đó đã nằm ở trang trước (`0f..1f`), để mở đúng trang.
  * @param chapterReloadToken Bộ đếm tăng khi yêu cầu nạp lại chương từ bên ngoài (TOC, nút chương, fallback),
  *        đảm bảo WebView vẫn nạp lại kể cả khi quay về đúng HTML đang hiển thị.
  * @param settings Cấu hình cài đặt đọc sách [ReaderSettings].
@@ -270,6 +271,7 @@ fun EpubProWebView(
     hasNextChapter: Boolean = true,
     initialPage: Int,
     initialVisibleParagraphIndex: Int,
+    initialVisibleParagraphFraction: Float = 0f,
     chapterReloadToken: Int = 0,
     settings: ReaderSettings,
     filterPreferences: ContentFilterPreferences = ContentFilterPreferences(),
@@ -724,6 +726,7 @@ fun EpubProWebView(
                         isHorizontalPagination = settings.isHorizontalPagination,
                         initialPage = initialPage,
                         initialVisibleParagraphIndex = initialVisibleParagraphIndex,
+                        initialVisibleParagraphFraction = initialVisibleParagraphFraction,
                         settings = settings,
                         statusFooterHeightDp = statusFooterHeightDp,
                         previousChapterHtml = preSanitizedPreviousChapterHtml?.rawHtml,

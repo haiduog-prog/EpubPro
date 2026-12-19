@@ -223,6 +223,7 @@ object CssInjector {
         isHorizontalPagination: Boolean,
         initialPage: Int = 1,
         initialVisibleParagraphIndex: Int = 0,
+        initialVisibleParagraphFraction: Float = 0f,
         settings: ReaderSettings = ReaderSettings(),
         statusFooterHeightDp: Int = 0,
         previousChapterHtml: String? = null,
@@ -264,6 +265,7 @@ object CssInjector {
                 window.epubproIsHorizontal = $isHorizontalPagination;
                 var targetInitPage = $initialPage;
                 var targetInitParagraph = $initialVisibleParagraphIndex;
+                var targetInitParagraphFraction = ${initialVisibleParagraphFraction.coerceIn(0f, 1f)};
                 var marginTop = ${settings.marginTopDp};
                 var marginBottom = ${settings.marginBottomDp + statusFooterHeightDp};
                 var marginLeft = ${settings.marginLeftDp};
@@ -502,13 +504,79 @@ object CssInjector {
 
                 // Đoạn đầu tiên đang hiện theo lần báo gần nhất, dùng để giữ đúng chỗ đọc khi khung nhìn đổi cỡ.
                 var lastVisibleParagraphIndex = -1;
+                // Phần của đoạn đó đã nằm ở các trang trước (0..1), theo số ký tự.
+                var lastVisibleParagraphFraction = 0;
                 // Đoạn được giữ cố định sau khi khung nhìn đổi cỡ (ví dụ lúc đóng màn đọc): bố cục tạm thời
                 // không được đổi chỗ đọc đã lưu. Gỡ khi người dùng tự lật/chuyển trang.
                 var pinnedParagraphIndex = -1;
+                var pinnedParagraphFraction = 0;
 
                 // Đoạn báo cho app: đoạn đang ghim nếu có, nếu không là đoạn đầu tiên đang hiện.
                 function getReportedParagraphIndex() {
                     return pinnedParagraphIndex >= 0 ? pinnedParagraphIndex : getFirstVisibleParagraphIndex();
+                }
+
+                // Đếm ký tự trong đoạn như khi gộp khoảng trắng (khớp cách app/server đếm độ dài đoạn web).
+                // stopNode/stopOffset: điểm cần đếm số ký tự đứng trước; targetCount: tìm điểm ứng với số ký tự này.
+                function walkParagraphText(paragraph, stopNode, stopOffset, targetCount) {
+                    var walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT, null);
+                    var count = 0, previousSpace = true, before = -1, found = null, node;
+                    while ((node = walker.nextNode())) {
+                        var data = node.data;
+                        for (var i = 0; i < data.length; i++) {
+                            if (node === stopNode && i === stopOffset) before = count;
+                            if (found === null && targetCount >= 0 && count >= targetCount) found = { node: node, offset: i };
+                            if (/\s/.test(data.charAt(i))) {
+                                if (!previousSpace) { count++; previousSpace = true; }
+                            } else {
+                                count++; previousSpace = false;
+                            }
+                        }
+                        if (node === stopNode && stopOffset >= data.length && before < 0) before = count;
+                    }
+                    return { before: before, total: count, found: found };
+                }
+
+                // Phần đoạn (0..1) nằm trước ký tự đầu tiên ở góc trên trái vùng chữ của trang đang xem.
+                function getParagraphFractionAtPageStart(paragraphIndex) {
+                    try {
+                        var paragraph = getEpubproTtsParagraphs()[paragraphIndex];
+                        if (!paragraph || !document.caretRangeFromPoint) return 0;
+                        var range = document.caretRangeFromPoint(marginLeft + 2, marginTop + 10);
+                        if (!range || !paragraph.contains(range.startContainer)) return 0;
+                        var measured = walkParagraphText(paragraph, range.startContainer, range.startOffset, -1);
+                        if (measured.before <= 0 || measured.total <= 0) return 0;
+                        return Math.min(1, measured.before / measured.total);
+                    } catch (e) {
+                        return 0;
+                    }
+                }
+
+                // Toạ độ (viewport) của ký tự ứng với phần đoạn, hoặc null nếu không đo được.
+                function getParagraphPointRect(paragraph, fraction) {
+                    var total = walkParagraphText(paragraph, null, -1, -1).total;
+                    if (total <= 0) return null;
+                    var point = walkParagraphText(paragraph, null, -1, Math.floor(fraction * total)).found;
+                    if (!point) return null;
+                    var range = document.createRange();
+                    range.setStart(point.node, point.offset);
+                    range.setEnd(point.node, Math.min(point.node.data.length, point.offset + 1));
+                    var rects = range.getClientRects();
+                    return rects.length ? rects[0] : null;
+                }
+
+                // Trang (1-based) để mở một đoạn neo, ưu tiên trang chứa đúng ký tự ứng với phần đoạn đã đọc.
+                function resolvePageForParagraphPosition(anchor, fraction, preferredPage) {
+                    if (fraction > 0) {
+                        try {
+                            var rect = getParagraphPointRect(anchor, fraction);
+                            if (rect) {
+                                var pw = window.innerWidth || 1;
+                                return Math.floor((rect.left + (window.scrollX || 0)) / pw) + 1;
+                            }
+                        } catch (e) {}
+                    }
+                    return resolvePageForParagraph(anchor, preferredPage);
                 }
 
                 // Trang (1-based) để mở một đoạn neo ở chế độ lật trang ngang.
@@ -527,9 +595,16 @@ object CssInjector {
                 }
 
                 function notifyPositionChanged(paragraphIndex) {
+                    var fraction = paragraphIndex === pinnedParagraphIndex
+                        ? pinnedParagraphFraction
+                        : getParagraphFractionAtPageStart(paragraphIndex);
                     lastVisibleParagraphIndex = paragraphIndex;
+                    lastVisibleParagraphFraction = fraction;
                     if (window.ReaderJsBridge && window.ReaderJsBridge.onCfiChanged) {
-                        window.ReaderJsBridge.onCfiChanged('epubpro:paragraph:' + Math.max(0, paragraphIndex));
+                        // Dạng epubpro:paragraph:N hoặc epubpro:paragraph:N@phần-đoạn-đã-đọc
+                        var locator = 'epubpro:paragraph:' + Math.max(0, paragraphIndex);
+                        if (fraction > 0.0005) locator += '@' + fraction.toFixed(4);
+                        window.ReaderJsBridge.onCfiChanged(locator);
                     }
                 }
 
@@ -792,8 +867,10 @@ object CssInjector {
                                     ? getEpubproTtsParagraphs()[lastVisibleParagraphIndex]
                                     : null;
                                 if (resizeAnchor) {
-                                    pageToRestore = resolvePageForParagraph(resizeAnchor, pageToRestore);
+                                    pageToRestore = resolvePageForParagraphPosition(
+                                        resizeAnchor, lastVisibleParagraphFraction, pageToRestore);
                                     pinnedParagraphIndex = lastVisibleParagraphIndex;
+                                    pinnedParagraphFraction = lastVisibleParagraphFraction;
                                 }
                                 isLayoutReady = true;
                                 scrollToPage(Math.min(totalPages, Math.max(1, pageToRestore)), false, null, true);
@@ -815,11 +892,16 @@ object CssInjector {
                             measureTotalPages();
                             var paragraphs = getEpubproTtsParagraphs();
                             var anchor = paragraphs[Math.min(paragraphs.length - 1, Math.max(0, targetInitParagraph))];
-                            if (anchor && targetInitParagraph > 0) {
+                            if (anchor && (targetInitParagraph > 0 || targetInitParagraphFraction > 0)) {
                                 if (window.epubproIsHorizontal) {
-                                    targetInitPage = resolvePageForParagraph(anchor, targetInitPage);
+                                    targetInitPage = resolvePageForParagraphPosition(
+                                        anchor, targetInitParagraphFraction, targetInitPage);
                                 } else {
                                     anchor.scrollIntoView({ block: 'start', behavior: 'auto' });
+                                    var pointRect = targetInitParagraphFraction > 0
+                                        ? getParagraphPointRect(anchor, targetInitParagraphFraction)
+                                        : null;
+                                    if (pointRect) window.scrollBy(0, pointRect.top);
                                 }
                             }
                             targetInitPage = Math.min(totalPages, Math.max(1, targetInitPage));
@@ -1048,6 +1130,7 @@ object CssInjector {
                             targetInitPage = 1000000;
                         }
                         targetInitParagraph = 0;
+                        targetInitParagraphFraction = 0;
                         currentPage = targetInitPage;
                         totalPages = 1;
                         pendingPageMetrics = false;
