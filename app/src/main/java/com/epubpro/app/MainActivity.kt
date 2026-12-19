@@ -165,9 +165,7 @@ class MainActivity : FragmentActivity() {
 
         autoResumeJob = lifecycleScope.launch {
             val latestBook = bookRepository.getLatestReadBook() ?: return@launch
-            val progress = bookRepository.getReadingProgressDirect(latestBook.id)
             if (!isActive) return@launch
-            val chapterIndex = progress?.chapterIndex ?: 0
             hasDispatchedStartupBook = true
             if (latestBook.sourceFormat == BookSourceFormat.CBZ) {
                 intentViewModel.dispatchOpenComic(latestBook.id)
@@ -176,7 +174,9 @@ class MainActivity : FragmentActivity() {
             intentViewModel.dispatch(
                 TtsOpenBookRequest(
                     bookId = latestBook.id,
-                    chapterIndex = chapterIndex,
+                    // Không truyền chương: Reader tự khôi phục chương/trang đã lưu và vẫn kiểm tra
+                    // tiến độ mới hơn trên server (truyền chương sẽ bị coi là người dùng chọn chương).
+                    chapterIndex = TtsOpenBookContract.NO_CHAPTER_OVERRIDE,
                     openTtsPlayer = false
                 )
             )

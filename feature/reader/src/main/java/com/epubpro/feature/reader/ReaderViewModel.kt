@@ -476,6 +476,7 @@ class ReaderViewModel @Inject constructor(
     /** Bảng ánh xạ đoạn EPUB ↔ mốc đoạn web của HTML chương đang hiển thị (khóa là HTML). */
     @Volatile
     private var cachedWebAnchorMap: Pair<String, WebParagraphAnchorMap>? = null
+    /** Job dựng bảng ánh xạ ở nền; chỉ đọc/ghi trên main thread. */
     private var webAnchorMapJob: Job? = null
     private var webAnchorMapJobHtml: String? = null
     /** Mốc đoạn web cần áp dụng khi chương [PendingRemoteAnchor.epubChapterIndex] nạp xong. */
@@ -1284,6 +1285,9 @@ class ReaderViewModel @Inject constructor(
                 return@launch
             }
 
+            // Dựng sẵn bảng ánh xạ để payload luôn có mốc đoạn web: PUT thiếu mốc sẽ làm server xóa mốc cũ.
+            ensureWebAnchorMap(state)
+
             val chapterChanged = lastSyncedChapterIndex != state.currentChapterIndex
             lastSyncedChapterIndex = state.currentChapterIndex
             val effectiveTrigger = triggerOverride ?: if (chapterChanged) {
@@ -1565,7 +1569,21 @@ class ReaderViewModel @Inject constructor(
         state.contentVersion != ReaderContentVersion.AI
 
     /**
+     * Dựng (hoặc lấy từ cache) bảng ánh xạ của chương đang hiển thị trước khi tạo payload đồng bộ,
+     * để [resolveWebParagraphAnchor] không phải trả `null` vì bảng chưa sẵn sàng.
+     * Không làm gì với sách không gắn truyện online hoặc bản AI.
+     *
+     * @param state Trạng thái reader sẽ dùng để tạo payload.
+     */
+    private suspend fun ensureWebAnchorMap(state: ReaderUiState) {
+        if (state.book?.onlineNovelId.isNullOrBlank() || !supportsWebParagraphAnchor(state)) return
+        val html = state.displayedChapterHtml
+        if (html.isNotBlank()) webAnchorMapFor(html)
+    }
+
+    /**
      * Dựng bảng ánh xạ cho [html] ở nền (bỏ qua nếu đã có hoặc đang dựng cho đúng HTML này).
+     * Chỉ gọi trên main thread: [webAnchorMapJob] và [webAnchorMapJobHtml] không được đồng bộ giữa các luồng.
      *
      * @param html HTML chương đang hiển thị.
      */
