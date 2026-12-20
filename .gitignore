@@ -61,3 +61,6 @@ test.kt
 .github_token
 release-notes.txt
 
+
+# File tạm khi debug (logcat, ảnh chụp màn hình)
+tmp/
