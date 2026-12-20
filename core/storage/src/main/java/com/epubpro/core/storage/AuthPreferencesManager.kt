@@ -145,7 +145,7 @@ class AuthPreferencesManager internal constructor(
      * một cách nguyên tử và phát ra [AuthState.Authenticated].
      *
      * @param user Thông tin người dùng đã xác thực.
-     * @param accessToken Access Token JWT nhận được từ Supabase Auth.
+     * @param accessToken Access Token nhận được từ `POST /api/auth/login`.
      * @param refreshToken Refresh Token dùng để làm mới phiên, hoặc `null` nếu không có.
      * @param expiresAt Thời điểm hết hạn của Access Token (Unix timestamp giây), hoặc `null`.
      */

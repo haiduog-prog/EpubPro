@@ -1,6 +1,8 @@
 package com.epubpro.feature.profile.auth
 
 import com.epubpro.core.designsystem.R
+import com.epubpro.domain.model.AuthException
+import com.epubpro.domain.model.AuthFailureReason
 import com.epubpro.domain.model.AuthProvider
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.User
@@ -100,19 +102,51 @@ class AuthViewModelTest {
         assertEquals("Ban", (effect as AuthUiEffect.LoginSuccess).user.displayName)
     }
 
+    /**
+     * Server gửi `detail` thì hiển thị nguyên văn thông báo đó.
+     */
     @Test
-    fun testLoginFailureShowsErrorMessage() = runTest {
+    fun testLoginFailureShowsServerDetail() = runTest {
         whenever(mockAuthRepository.login(any(), any()))
-            .thenReturn(Result.failure(IllegalArgumentException("Email hoặc mật khẩu không chính xác.")))
+            .thenReturn(
+                Result.failure(AuthException(AuthFailureReason.INVALID_CREDENTIALS, "Email hoặc mật khẩu không đúng."))
+            )
 
         viewModel.onEmailChanged("wrong@example.com")
         viewModel.onPasswordChanged("wrongpass")
         viewModel.login()
-
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertEquals("Email hoặc mật khẩu không chính xác.", state.errorMessage)
+        assertEquals("Email hoặc mật khẩu không đúng.", state.errorMessage)
         assertNull(state.errorMessageRes)
+    }
+
+    /**
+     * Không có `detail` thì chọn string resource theo mã lỗi 401/429/503/mạng.
+     */
+    @Test
+    fun testLoginFailureWithoutDetailUsesStringResource() = runTest {
+        val cases = mapOf(
+            AuthFailureReason.INVALID_CREDENTIALS to R.string.auth_error_invalid_credentials,
+            AuthFailureReason.RATE_LIMITED to R.string.auth_error_rate_limited,
+            AuthFailureReason.SERVER_NOT_CONFIGURED to R.string.auth_error_server_not_configured,
+            AuthFailureReason.NETWORK to R.string.auth_error_network
+        )
+        viewModel.onEmailChanged("ban@example.com")
+        viewModel.onPasswordChanged("pw")
+        for ((reason, expectedRes) in cases) {
+            whenever(mockAuthRepository.login(any(), any())).thenReturn(Result.failure(AuthException(reason)))
+            viewModel.login()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.errorMessage)
+            assertEquals(expectedRes, viewModel.uiState.value.errorMessageRes)
+        }
+
+        whenever(mockAuthRepository.login(any(), any())).thenReturn(Result.failure(IllegalStateException("boom")))
+        viewModel.login()
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.errorMessage)
+        assertEquals(R.string.auth_error_login_failed, viewModel.uiState.value.errorMessageRes)
     }
 }

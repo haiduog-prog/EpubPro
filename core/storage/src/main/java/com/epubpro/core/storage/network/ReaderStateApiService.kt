@@ -43,7 +43,7 @@ data class ReaderProgressItemDto(
 /**
  * DTO phản hồi tổng trạng thái đọc của người dùng hiện tại (`ReaderStateResponse`).
  *
- * @property userId Định danh người dùng Supabase.
+ * @property userId Định danh người dùng (UUID trong `auth_accounts`).
  * @property preferences Tùy chọn giao diện đọc đồng bộ giữa các thiết bị.
  * @property localMigratedAt Thời điểm migrate dữ liệu local (ISO-8601) nếu có.
  * @property progress Danh sách tiến độ tất cả bộ truyện đã đọc, sắp xếp giảm dần theo `updated_at`.

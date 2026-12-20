@@ -1,124 +1,115 @@
 package com.epubpro.core.storage.network
 
+import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
 
 /**
  * Data Transfer Object biểu diễn cấu hình xác thực được trả về từ Backend API (`GET /api/auth/config`).
  *
- * @property mode Chế độ xác thực ("supabase" hoặc "local").
+ * @property mode Chế độ xác thực: `password` (tài khoản tự quản của backend) hoặc `local` (chỉ môi trường dev,
+ *                không cần đăng nhập).
  * @property authRequired Cờ báo hiệu backend có bắt buộc xác thực hay không.
- * @property supabaseUrl Địa chỉ endpoint Supabase Auth.
- * @property supabasePublishableKey Khóa public anon/publishable key của Supabase.
  */
 data class AuthConfigDto(
-    @SerializedName("mode") val mode: String = "supabase",
-    @SerializedName("auth_required") val authRequired: Boolean = true,
-    @SerializedName("supabase_url") val supabaseUrl: String? = null,
-    @SerializedName("supabase_publishable_key") val supabasePublishableKey: String? = null
+    @SerializedName("mode") val mode: String = MODE_PASSWORD,
+    @SerializedName("auth_required") val authRequired: Boolean = true
 ) {
-    val isSupabaseMode: Boolean get() = mode.equals("supabase", ignoreCase = true)
-    val isLocalMode: Boolean get() = mode.equals("local", ignoreCase = true)
+    val isLocalMode: Boolean get() = mode.equals(MODE_LOCAL, ignoreCase = true)
+
+    companion object {
+        const val MODE_PASSWORD = "password"
+        const val MODE_LOCAL = "local"
+    }
 }
 
 /**
- * Request body cho API đăng nhập Email/Password của Supabase.
+ * Request body cho `POST /api/auth/login`.
+ *
+ * @property email Email tài khoản do admin tạo.
+ * @property password Mật khẩu, giữ nguyên ký tự người dùng nhập (không trim).
  */
-data class SupabaseLoginRequestDto(
+data class AuthLoginRequestDto(
     @SerializedName("email") val email: String,
     @SerializedName("password") val password: String
 )
 
 /**
- * Request body cho API đăng ký tài khoản mới của Supabase.
+ * Request body cho `POST /api/auth/refresh` và `POST /api/auth/logout`.
+ *
+ * @property refreshToken Refresh token hiện tại của thiết bị.
  */
-data class SupabaseSignupRequestDto(
-    @SerializedName("email") val email: String,
-    @SerializedName("password") val password: String,
-    @SerializedName("data") val data: Map<String, Any>? = null
-)
-
-/**
- * Request body cho API khôi phục mật khẩu qua Email của Supabase.
- */
-data class SupabaseRecoverRequestDto(
-    @SerializedName("email") val email: String
-)
-
-/**
- * Request body cho API làm mới token bằng Refresh Token của Supabase.
- */
-data class SupabaseRefreshTokenRequestDto(
+data class AuthRefreshTokenRequestDto(
     @SerializedName("refresh_token") val refreshToken: String
 )
 
 /**
- * Phản hồi xác thực thành công từ Supabase Auth trả về bộ token và thông tin người dùng.
+ * Phiên đăng nhập do backend trả về từ `login`, `refresh` và `change-password`.
  *
- * @property accessToken Mã JWT token dùng để truy cập API backend.
- * @property tokenType Loại token (mặc định là bearer).
- * @property expiresIn Thời hạn của access token (giây).
- * @property expiresAt Mốc thời gian Unix timestamp khi access token hết hạn.
- * @property refreshToken Mã token dùng để làm mới access token khi hết hạn.
- * @property user Thông tin người dùng cơ bản từ Supabase.
+ * @property accessToken Access token Bearer, sống 60 phút.
+ * @property tokenType Loại token, luôn là `bearer`.
+ * @property expiresIn Số giây access token còn hiệu lực.
+ * @property expiresAt Mốc hết hạn của access token (Unix epoch giây).
+ * @property refreshToken Refresh token mới; mỗi lần refresh server xoay vòng và token cũ hết hiệu lực sau 30 giây.
+ * @property user Thông tin tài khoản.
  */
-data class SupabaseTokenResponseDto(
-    @SerializedName("access_token") val accessToken: String,
+data class AuthSessionResponseDto(
+    @SerializedName("access_token") val accessToken: String? = null,
     @SerializedName("token_type") val tokenType: String? = "bearer",
     @SerializedName("expires_in") val expiresIn: Long = 3600,
     @SerializedName("expires_at") val expiresAt: Long? = null,
     @SerializedName("refresh_token") val refreshToken: String? = null,
-    @SerializedName("user") val user: SupabaseUserDto? = null
-)
-
-/**
- * Phản hồi sau khi đăng ký tài khoản thành công từ Supabase.
- */
-data class SupabaseSignupResponseDto(
-    @SerializedName("id") val id: String? = null,
-    @SerializedName("email") val email: String? = null,
-    @SerializedName("access_token") val accessToken: String? = null,
-    @SerializedName("refresh_token") val refreshToken: String? = null,
-    @SerializedName("expires_in") val expiresIn: Long = 3600,
-    @SerializedName("expires_at") val expiresAt: Long? = null,
-    @SerializedName("user") val user: SupabaseUserDto? = null
-)
-
-/**
- * Thông tin định danh người dùng trả về từ Supabase Auth.
- */
-data class SupabaseUserDto(
-    @SerializedName("id") val id: String,
-    @SerializedName("email") val email: String,
-    @SerializedName("role") val role: String? = "authenticated",
-    @SerializedName("user_metadata") val userMetadata: Map<String, Any>? = null
-)
-
-/**
- * Cấu trúc thông báo lỗi trả về từ Supabase Auth khi xác thực thất bại.
- *
- * Ví dụ khi sai mật khẩu (HTTP 400): `{"code":400,"error_code":"invalid_credentials","msg":"Invalid login credentials"}`.
- *
- * @property code Mã trạng thái HTTP trong body JSON nếu có.
- * @property errorCode Mã lỗi chuẩn của Supabase GoTrue (ví dụ `invalid_credentials`).
- * @property error Mã lỗi OAuth2 cũ (ví dụ `invalid_grant`).
- * @property errorDescription Mô tả chi tiết lỗi theo chuẩn OAuth2.
- * @property msg Thông điệp lỗi ngắn gọn từ GoTrue.
- * @property message Thông điệp lỗi bổ sung nếu có.
- */
-data class SupabaseErrorDto(
-    @SerializedName("code") val code: Int? = null,
-    @SerializedName("error_code") val errorCode: String? = null,
-    @SerializedName("error") val error: String? = null,
-    @SerializedName("error_description") val errorDescription: String? = null,
-    @SerializedName("msg") val msg: String? = null,
-    @SerializedName("message") val message: String? = null
+    @SerializedName("user") val user: AuthUserDto? = null
 ) {
     /**
-     * Lấy thông báo lỗi thân thiện nhất có sẵn trong phản hồi.
+     * Tính mốc hết hạn access token, ưu tiên `expires_at` của server.
      *
-     * @return Chuỗi thông báo lỗi không rỗng.
+     * @param nowSeconds Thời điểm hiện tại (Unix epoch giây) dùng khi server không gửi `expires_at`.
+     * @return Mốc hết hạn (Unix epoch giây).
      */
-    fun getDisplayMessage(): String {
-        return errorDescription ?: message ?: msg ?: errorCode ?: error ?: "Đăng nhập thất bại."
+    fun resolveExpiresAt(nowSeconds: Long = System.currentTimeMillis() / 1000): Long {
+        return expiresAt ?: (nowSeconds + expiresIn)
+    }
+}
+
+/**
+ * Thông tin tài khoản trong bảng `auth_accounts` của backend. `id` giữ nguyên UUID cũ của Supabase.
+ *
+ * @property id UUID người dùng.
+ * @property email Email đăng nhập.
+ * @property userMetadata Metadata bổ sung (tên hiển thị).
+ */
+data class AuthUserDto(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("email") val email: String? = null,
+    @SerializedName("user_metadata") val userMetadata: AuthUserMetadataDto? = null
+)
+
+/**
+ * Metadata của tài khoản.
+ *
+ * @property fullName Họ tên hiển thị do admin đặt, có thể rỗng.
+ */
+data class AuthUserMetadataDto(
+    @SerializedName("full_name") val fullName: String? = null
+)
+
+/**
+ * Body lỗi của `/api/auth/...`: `{"detail": "<thông báo tiếng Việt>"}`.
+ * `detail` để dạng [JsonElement] vì lỗi validate của FastAPI (HTTP 422) trả `detail` là mảng.
+ *
+ * @property detail Thông báo lỗi do server gửi.
+ */
+data class AuthErrorDto(
+    @SerializedName("detail") val detail: JsonElement? = null
+) {
+    /**
+     * Lấy thông báo lỗi dạng chuỗi nếu `detail` là chuỗi không rỗng.
+     *
+     * @return Thông báo lỗi của server, hoặc `null` nếu không có hoặc không phải chuỗi.
+     */
+    fun detailText(): String? {
+        val element = detail ?: return null
+        if (!element.isJsonPrimitive || !element.asJsonPrimitive.isString) return null
+        return element.asString.trim().takeIf { it.isNotEmpty() }
     }
 }

@@ -3,12 +3,17 @@ package com.epubpro.core.storage
 import android.content.Context
 import android.content.SharedPreferences
 import com.epubpro.core.storage.network.*
+import com.epubpro.domain.model.AuthException
+import com.epubpro.domain.model.AuthFailureReason
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.User
 import com.google.gson.Gson
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
@@ -38,7 +43,7 @@ internal class FakeTokenSecretStore : TokenSecretStore {
 
 /**
  * Kiểm thử đơn vị cho [AuthRepositoryImpl] và [AuthPreferencesManager] với domain mới,
- * kho lưu trữ token mã hóa và luồng Supabase Auth.
+ * kho lưu trữ token mã hóa và luồng API auth tự quản của backend (`/api/auth/...`).
  */
 class AuthRepositoryImplTest {
 
@@ -47,7 +52,6 @@ class AuthRepositoryImplTest {
     private lateinit var mockEditor: SharedPreferences.Editor
     private lateinit var mockServerPreferencesManager: ServerPreferencesManager
     private lateinit var mockBackendAuthApiService: BackendAuthApiService
-    private lateinit var mockSupabaseAuthApiService: SupabaseAuthApiService
     private lateinit var accessTokenStore: FakeTokenSecretStore
     private lateinit var refreshTokenStore: FakeTokenSecretStore
     private val gson = Gson()
@@ -57,19 +61,12 @@ class AuthRepositoryImplTest {
     private lateinit var authPreferencesManager: AuthPreferencesManager
     private lateinit var authRepository: AuthRepositoryImpl
 
-    private val supabaseConfig = AuthConfigDto(
-        mode = "supabase",
-        authRequired = true,
-        supabaseUrl = "https://mockproject.supabase.co",
-        supabasePublishableKey = "sb_publishable_mock_key_123"
-    )
+    private val passwordConfig = AuthConfigDto(mode = "password", authRequired = true)
 
-    private val localConfig = AuthConfigDto(
-        mode = "local",
-        authRequired = false,
-        supabaseUrl = null,
-        supabasePublishableKey = null
-    )
+    private val localConfig = AuthConfigDto(mode = "local", authRequired = false)
+
+    /** Client HTTP thô giả lập cho [TokenRefreshManager]; mặc định trả 404 cho mọi request. */
+    private var rawClientHandler: (okhttp3.Request) -> okhttp3.Response = { req -> rawResponse(req, 404, "{}") }
 
     @Before
     fun setUp() {
@@ -78,13 +75,13 @@ class AuthRepositoryImplTest {
         mockEditor = mock()
         mockServerPreferencesManager = mock()
         mockBackendAuthApiService = mock()
-        mockSupabaseAuthApiService = mock()
         accessTokenStore = FakeTokenSecretStore()
         refreshTokenStore = FakeTokenSecretStore()
         storedData.clear()
 
         whenever(mockServerPreferencesManager.getBaseUrl()).thenReturn("https://truyenrpg.duckdns.org/api/v1/")
         whenever(mockServerPreferencesManager.getServerOrigin(any())).thenReturn("https://truyenrpg.duckdns.org")
+        whenever(mockServerPreferencesManager.getServerOrigin()).thenReturn("https://truyenrpg.duckdns.org")
 
         whenever(mockContext.getSharedPreferences(any(), any())).thenReturn(mockPrefs)
 
@@ -137,17 +134,19 @@ class AuthRepositoryImplTest {
             accessTokenStore = accessTokenStore,
             refreshTokenStore = refreshTokenStore
         )
+        val rawClient = OkHttpClient.Builder()
+            .addInterceptor { chain -> rawClientHandler(chain.request()) }
+            .build()
         authRepository = AuthRepositoryImpl(
             authPreferencesManager = authPreferencesManager,
             serverPreferencesManager = mockServerPreferencesManager,
             backendAuthApiService = mockBackendAuthApiService,
-            supabaseAuthApiService = mockSupabaseAuthApiService,
+            tokenRefreshManager = TokenRefreshManager(authPreferencesManager, mockServerPreferencesManager, gson, rawClient),
             gson = gson
         )
 
         runBlocking {
-            whenever(mockBackendAuthApiService.getAuthConfigFromUrl(any(), any())).thenReturn(supabaseConfig)
-            whenever(mockBackendAuthApiService.getAuthConfig()).thenReturn(supabaseConfig)
+            whenever(mockBackendAuthApiService.getAuthConfigFromUrl(any(), any())).thenReturn(passwordConfig)
         }
     }
 
@@ -158,29 +157,33 @@ class AuthRepositoryImplTest {
         assertNull("Không có user khi chưa đăng nhập", authRepository.getCurrentUser())
     }
 
+    /**
+     * Đăng nhập gọi `POST /api/auth/login`, giữ UUID cũ, lấy `full_name` làm tên hiển thị và chỉ lưu token vào kho mã hóa.
+     */
     @Test
-    fun testLoginWithSupabaseSuccessStoresTokensInEncryptedStoreOnly(): Unit = runBlocking {
-        val tokenResponse = SupabaseTokenResponseDto(
-            accessToken = "supabase_access_token_xyz",
-            refreshToken = "supabase_refresh_token_123",
+    fun testLoginSuccessStoresTokensInEncryptedStoreOnly(): Unit = runBlocking {
+        val session = AuthSessionResponseDto(
+            accessToken = "backend_access_token_xyz",
+            tokenType = "bearer",
             expiresIn = 3600,
             expiresAt = 1765190000L,
-            user = SupabaseUserDto(
-                id = "sb-user-id-001",
+            refreshToken = "backend_refresh_token_123",
+            user = AuthUserDto(
+                id = "8f2b6c1e-0000-4000-8000-000000000001",
                 email = "reader@epubpro.app",
-                role = "authenticated"
+                userMetadata = AuthUserMetadataDto(fullName = "Nguyễn Văn A")
             )
         )
         whenever(
-            mockSupabaseAuthApiService.loginWithPassword(
-                url = eq("https://mockproject.supabase.co/auth/v1/token?grant_type=password"),
-                apiKey = eq("sb_publishable_mock_key_123"),
-                body = eq(SupabaseLoginRequestDto("reader@epubpro.app", "secret123"))
+            mockBackendAuthApiService.login(
+                url = eq("https://truyenrpg.duckdns.org/api/auth/login"),
+                body = eq(AuthLoginRequestDto("reader@epubpro.app", " secret123 ")),
+                skipDynamic = eq("true")
             )
-        ).thenReturn(tokenResponse)
+        ).thenReturn(session)
 
-        val result = authRepository.login("reader@epubpro.app", "secret123")
-        assertTrue("Đăng nhập Supabase thành công", result.isSuccess)
+        val result = authRepository.login("  reader@epubpro.app ", " secret123 ")
+        assertTrue("Đăng nhập thành công", result.isSuccess)
 
         verify(mockBackendAuthApiService).getAuthConfigFromUrl(
             url = eq("https://truyenrpg.duckdns.org/api/auth/config"),
@@ -189,45 +192,65 @@ class AuthRepositoryImplTest {
 
         val user = result.getOrNull()
         assertNotNull(user)
-        assertEquals("sb-user-id-001", user?.id)
+        assertEquals("8f2b6c1e-0000-4000-8000-000000000001", user?.id)
         assertEquals("reader@epubpro.app", user?.email)
-        assertEquals("supabase_access_token_xyz", user?.token)
-        assertEquals("supabase_refresh_token_123", user?.refreshToken)
+        assertEquals("Nguyễn Văn A", user?.displayName)
 
         // Token phải nằm trong kho mã hóa, KHÔNG lưu dạng thô trong SharedPreferences
-        assertEquals("supabase_access_token_xyz", accessTokenStore.value)
-        assertEquals("supabase_refresh_token_123", refreshTokenStore.value)
+        assertEquals("backend_access_token_xyz", accessTokenStore.value)
+        assertEquals("backend_refresh_token_123", refreshTokenStore.value)
         assertNull(storedData["auth_session_token"])
         assertNull(storedData["auth_refresh_token"])
         val rawUserJson = storedData["auth_user_data_json"] as String
-        assertFalse("JSON user trong SharedPreferences không được chứa access token thô", rawUserJson.contains("supabase_access_token_xyz"))
-        assertFalse("JSON user trong SharedPreferences không được chứa refresh token thô", rawUserJson.contains("supabase_refresh_token_123"))
+        assertFalse(rawUserJson.contains("backend_access_token_xyz"))
+        assertFalse(rawUserJson.contains("backend_refresh_token_123"))
 
-        assertEquals("supabase_access_token_xyz", authPreferencesManager.getAuthToken())
-        assertEquals("supabase_refresh_token_123", authPreferencesManager.getRefreshToken())
+        assertEquals("backend_access_token_xyz", authPreferencesManager.getAuthToken())
+        assertEquals("backend_refresh_token_123", authPreferencesManager.getRefreshToken())
         assertEquals(1765190000L, authPreferencesManager.getExpiresAt())
-
-        val currentState = authRepository.authState.first()
-        assertTrue(currentState is AuthState.Authenticated)
+        assertTrue(authRepository.authState.first() is AuthState.Authenticated)
     }
 
     /**
-     * Kiểm tra mã lỗi `error_code: "invalid_credentials"` (HTTP 400) từ Supabase GoTrue được ánh xạ chính xác.
+     * HTTP 401 của login được map thành [AuthFailureReason.INVALID_CREDENTIALS] và giữ nguyên `detail` của server.
      */
     @Test
-    fun testLoginWithSupabaseErrorCodeInvalidCredentials(): Unit = runBlocking {
-        val errorJson = """{"code":400,"error_code":"invalid_credentials","msg":"Invalid login credentials"}"""
-        val errorResponseBody = errorJson.toResponseBody("application/json".toMediaTypeOrNull())
-        val httpException = HttpException(Response.error<ResponseBody>(400, errorResponseBody))
+    fun testLogin401KeepsServerDetail(): Unit = runBlocking {
+        whenever(mockBackendAuthApiService.login(any(), any(), any()))
+            .thenThrow(httpError(401, """{"detail":"Email hoặc mật khẩu không đúng."}"""))
 
-        whenever(
-            mockSupabaseAuthApiService.loginWithPassword(any(), any(), any())
-        ).thenThrow(httpException)
+        val error = authRepository.login("reader@epubpro.app", "wrong_password").exceptionOrNull() as AuthException
+        assertEquals(AuthFailureReason.INVALID_CREDENTIALS, error.reason)
+        assertEquals("Email hoặc mật khẩu không đúng.", error.serverDetail)
+        assertFalse(authPreferencesManager.isLoggedIn())
+    }
 
-        val result = authRepository.login("reader@epubpro.app", "wrong_password")
-        assertTrue("Đăng nhập phải thất bại khi sai mật khẩu", result.isFailure)
-        val errorMessage = result.exceptionOrNull()?.message
-        assertEquals("Email hoặc mật khẩu không chính xác.", errorMessage)
+    /**
+     * HTTP 429 và 503 không có `detail` dạng chuỗi vẫn được phân loại để UI chọn string resource.
+     */
+    @Test
+    fun testLogin429And503AreClassified(): Unit = runBlocking {
+        whenever(mockBackendAuthApiService.login(any(), any(), any()))
+            .thenThrow(httpError(429, "{}"))
+            .thenThrow(httpError(503, """{"detail":[{"msg":"x"}]}"""))
+
+        val rateLimited = authRepository.login("reader@epubpro.app", "pw").exceptionOrNull() as AuthException
+        assertEquals(AuthFailureReason.RATE_LIMITED, rateLimited.reason)
+        assertNull(rateLimited.serverDetail)
+
+        val notConfigured = authRepository.login("reader@epubpro.app", "pw").exceptionOrNull() as AuthException
+        assertEquals(AuthFailureReason.SERVER_NOT_CONFIGURED, notConfigured.reason)
+        assertNull(notConfigured.serverDetail)
+    }
+
+    /**
+     * Email sai định dạng bị chặn trước khi gọi mạng.
+     */
+    @Test
+    fun testLoginRejectsInvalidEmailWithoutNetwork(): Unit = runBlocking {
+        val error = authRepository.login("not-an-email", "pw").exceptionOrNull() as AuthException
+        assertEquals(AuthFailureReason.INVALID_EMAIL, error.reason)
+        verify(mockBackendAuthApiService, never()).login(any(), any(), any())
     }
 
     /**
@@ -267,7 +290,7 @@ class AuthRepositoryImplTest {
      */
     @Test
     fun testCachedAuthConfigIgnoresDifferentOrigin() {
-        authPreferencesManager.saveAuthConfig(supabaseConfig, backendOrigin = "https://epubbackend.onrender.com")
+        authPreferencesManager.saveAuthConfig(passwordConfig, backendOrigin = "https://epubbackend.onrender.com")
         assertNull(authPreferencesManager.getAuthConfig(expectedOrigin = "https://truyenrpg.duckdns.org"))
         assertNotNull(authPreferencesManager.getAuthConfig(expectedOrigin = "https://epubbackend.onrender.com"))
     }
@@ -275,51 +298,39 @@ class AuthRepositoryImplTest {
     @Test
     fun testLoginLocalModeFallback(): Unit = runBlocking {
         whenever(mockBackendAuthApiService.getAuthConfigFromUrl(any(), any())).thenReturn(localConfig)
-        whenever(mockBackendAuthApiService.getAuthConfig()).thenReturn(localConfig)
 
         val result = authRepository.login("localuser@epubpro.app", "secret123")
         assertTrue("Đăng nhập local dev thành công", result.isSuccess)
-
-        val user = result.getOrNull()
-        assertNotNull(user)
-        assertEquals("localuser@epubpro.app", user?.email)
-        assertNotNull(user?.token)
+        assertEquals("localuser@epubpro.app", result.getOrNull()?.email)
+        assertNotNull(result.getOrNull()?.token)
+        verify(mockBackendAuthApiService, never()).login(any(), any(), any())
     }
 
+    /**
+     * `refreshToken()` của repository đi qua [TokenRefreshManager] (`POST /api/auth/refresh`) và lưu đè cả hai token.
+     */
     @Test
     fun testRefreshTokenSuccess(): Unit = runBlocking {
-        authPreferencesManager.saveUser(
-            User(
-                id = "user_1",
-                email = "user@test.com",
-                displayName = "User",
-                token = "old_access_token",
-                refreshToken = "old_refresh_token"
-            )
+        authPreferencesManager.saveSession(
+            user = User(id = "user_1", email = "user@test.com", displayName = "User"),
+            accessToken = "old_access_token",
+            refreshToken = "old_refresh_token",
+            expiresAt = 1L
         )
-
-        val tokenResponse = SupabaseTokenResponseDto(
-            accessToken = "new_access_token",
-            refreshToken = "new_refresh_token",
-            expiresIn = 3600,
-            user = SupabaseUserDto(id = "user_1", email = "user@test.com")
-        )
-
-        whenever(
-            mockSupabaseAuthApiService.refreshToken(
-                url = eq("https://mockproject.supabase.co/auth/v1/token?grant_type=refresh_token"),
-                apiKey = eq("sb_publishable_mock_key_123"),
-                body = eq(SupabaseRefreshTokenRequestDto("old_refresh_token"))
+        rawClientHandler = { req ->
+            assertEquals("https://truyenrpg.duckdns.org/api/auth/refresh", req.url.toString())
+            rawResponse(
+                req,
+                200,
+                """{"access_token":"new_access_token","token_type":"bearer","expires_in":3600,"expires_at":1999999999,"refresh_token":"new_refresh_token","user":{"id":"user_1","email":"user@test.com"}}"""
             )
-        ).thenReturn(tokenResponse)
+        }
 
         val result = authRepository.refreshToken()
         assertTrue("Làm mới token thành công", result.isSuccess)
-
-        assertEquals("new_access_token", authPreferencesManager.getAuthToken())
-        assertEquals("new_refresh_token", authPreferencesManager.getRefreshToken())
         assertEquals("new_access_token", accessTokenStore.value)
         assertEquals("new_refresh_token", refreshTokenStore.value)
+        assertEquals(1999999999L, authPreferencesManager.getExpiresAt())
     }
 
     /**
@@ -380,87 +391,63 @@ class AuthRepositoryImplTest {
         assertEquals("b_refresh", authPreferencesManager.getRefreshToken())
     }
 
+    /**
+     * Đăng xuất gửi refresh token tới `POST /api/auth/logout` rồi xóa sạch phiên.
+     */
     @Test
-    fun testLogoutCallsSupabaseAndClearsEncryptedStores(): Unit = runBlocking {
-        authPreferencesManager.saveAuthConfig(supabaseConfig, backendOrigin = "https://truyenrpg.duckdns.org")
-
+    fun testLogoutCallsBackendAndClearsEncryptedStores(): Unit = runBlocking {
         authPreferencesManager.saveSession(
-            user = User(
-                id = "user_1",
-                email = "user@test.com",
-                displayName = "User"
-            ),
+            user = User(id = "user_1", email = "user@test.com", displayName = "User"),
             accessToken = "valid_access_token",
             refreshToken = "valid_refresh_token",
             expiresAt = 1765190000L
         )
+        whenever(mockBackendAuthApiService.logout(any(), any(), any()))
+            .thenReturn(Response.success(204, "".toResponseBody(null)))
 
-        whenever(
-            mockSupabaseAuthApiService.logout(any(), any(), any())
-        ).thenReturn(Response.success("".toResponseBody(null)))
+        assertTrue(authRepository.logout().isSuccess)
 
-        val logoutResult = authRepository.logout()
-        assertTrue(logoutResult.isSuccess)
-
-        verify(mockSupabaseAuthApiService).logout(
-            url = eq("https://mockproject.supabase.co/auth/v1/logout"),
-            apiKey = eq("sb_publishable_mock_key_123"),
-            authorization = eq("Bearer valid_access_token")
+        verify(mockBackendAuthApiService).logout(
+            url = eq("https://truyenrpg.duckdns.org/api/auth/logout"),
+            body = eq(AuthRefreshTokenRequestDto("valid_refresh_token")),
+            skipDynamic = eq("true")
         )
-
-        val state = authRepository.authState.first()
-        assertTrue(state is AuthState.Unauthenticated)
-        assertNull(authPreferencesManager.getAuthToken())
-        assertNull(authPreferencesManager.getRefreshToken())
+        assertTrue(authRepository.authState.first() is AuthState.Unauthenticated)
         assertNull(accessTokenStore.value)
         assertNull(refreshTokenStore.value)
         assertNull(authPreferencesManager.getSavedUser())
     }
 
+    /**
+     * Lỗi mạng khi gọi logout vẫn phải xóa phiên trên máy.
+     */
     @Test
-    fun testRegisterWithSupabaseSuccess(): Unit = runBlocking {
-        val signupResponse = SupabaseSignupResponseDto(
-            id = "new_sb_user_id",
-            email = "newuser@epubpro.app",
-            accessToken = "new_sb_access_token",
-            refreshToken = "new_sb_refresh_token",
-            expiresIn = 3600,
-            user = SupabaseUserDto(id = "new_sb_user_id", email = "newuser@epubpro.app")
+    fun testLogoutClearsSessionEvenWhenNetworkFails(): Unit = runBlocking {
+        authPreferencesManager.saveSession(
+            user = User(id = "user_1", email = "user@test.com", displayName = "User"),
+            accessToken = "valid_access_token",
+            refreshToken = "valid_refresh_token",
+            expiresAt = 1765190000L
         )
+        whenever(mockBackendAuthApiService.logout(any(), any(), any())).thenAnswer { throw java.io.IOException("offline") }
 
-        whenever(
-            mockSupabaseAuthApiService.signUp(
-                url = eq("https://mockproject.supabase.co/auth/v1/signup"),
-                apiKey = eq("sb_publishable_mock_key_123"),
-                body = any()
-            )
-        ).thenReturn(signupResponse)
-
-        val result = authRepository.register("newuser@epubpro.app", "secret123", "Nguyễn Văn B")
-        assertTrue("Đăng ký thành công", result.isSuccess)
-
-        val user = result.getOrNull()
-        assertEquals("new_sb_user_id", user?.id)
-        assertEquals("newuser@epubpro.app", user?.email)
-        assertEquals("new_sb_access_token", user?.token)
-        assertEquals("new_sb_refresh_token", user?.refreshToken)
-        assertEquals("Nguyễn Văn B", user?.displayName)
+        assertTrue(authRepository.logout().isSuccess)
+        assertNull(authPreferencesManager.getAuthToken())
+        assertFalse(authPreferencesManager.isLoggedIn())
     }
 
-    @Test
-    fun testSendPasswordResetEmailWithSupabase(): Unit = runBlocking {
-        whenever(
-            mockSupabaseAuthApiService.recoverPassword(any(), any(), any())
-        ).thenReturn(Response.success("".toResponseBody(null)))
+    private fun httpError(code: Int, json: String): HttpException {
+        val body = json.toResponseBody("application/json".toMediaTypeOrNull())
+        return HttpException(Response.error<ResponseBody>(code, body))
+    }
 
-        val result = authRepository.sendPasswordResetEmail("reset@epubpro.app")
-        assertTrue("Gửi email khôi phục thành công", result.isSuccess)
-
-        verify(mockSupabaseAuthApiService).recoverPassword(
-            url = eq("https://mockproject.supabase.co/auth/v1/recover"),
-            apiKey = eq("sb_publishable_mock_key_123"),
-            body = eq(SupabaseRecoverRequestDto(email = "reset@epubpro.app"))
-        )
-        Unit
+    private fun rawResponse(request: okhttp3.Request, code: Int, json: String): okhttp3.Response {
+        return okhttp3.Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code in 200..299) "OK" else "Error")
+            .body(json.toResponseBody("application/json".toMediaType()))
+            .build()
     }
 }

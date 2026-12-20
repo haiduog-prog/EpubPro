@@ -1,11 +1,17 @@
-# Authentication & Supabase Integration
+# Authentication (API auth tự quản của backend)
 
 > Tổng hợp kiến thức về hệ thống xác thực tài khoản, tích hợp Supabase Auth, mã hóa token bằng Android Keystore, Dynamic URL routing và quản lý phiên trong dự án EpubPro.
-> Cập nhật lần cuối: 2026-12-09
+> Cập nhật lần cuối: 2026-12-20. Các mục nhắc Supabase bên dưới là lịch sử trước 2026-12-20; luồng gọi Supabase đã bị gỡ.
 
 ---
 
 ## Architecture
+
+### Bỏ Supabase Auth, chuyển sang `/api/auth/...` của backend
+- **Ngày**: 2026-12-20
+- **Chi tiết**: Backend quản lý tài khoản trong `auth_accounts`; server không nhận token Supabase cũ. App không dùng SDK Supabase (chỉ gọi REST), nên chỉ đổi endpoint: `POST {origin}/api/auth/login` → `AuthSessionResponseDto` (`access_token` 60 phút, `refresh_token` 30 ngày, `expires_at`, `user.user_metadata.full_name`); `POST /api/auth/refresh` trả **refresh token mới**, token cũ chết sau 30 giây và gửi lại token đã dùng thì server thu hồi cả chuỗi phiên ⇒ mọi refresh phải đi qua khóa của `TokenRefreshManager` (kể cả `AuthRepository.refreshToken()`), lưu đè cả hai token qua `replaceTokensIfCurrent`. `POST /api/auth/logout` gửi `refresh_token` rồi luôn `clearSession()`. Lỗi trả `{"detail": ...}` (422 có `detail` dạng mảng nên parse bằng `JsonElement`); repository trả `AuthException(AuthFailureReason, serverDetail)`, `AuthViewModel` hiển thị `detail` nếu có, nếu không thì map 401/429/503/mạng sang string resource. Không có đăng ký/quên mật khẩu/OAuth. Refresh chủ động (còn <60s) mà bị 401 thì xóa phiên và phát `sessionExpiredEvents` ngay. Phiên Supabase cũ trên máy tự bị đẩy về màn đăng nhập ở lần refresh đầu tiên.
+- **Lưu ý**: viết `/api/auth/*` trong KDoc làm Kotlin báo `Unclosed comment` (`/*` mở comment lồng) — dùng `/api/auth/...`.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/AuthRepositoryImpl.kt`, `TokenRefreshManager.kt`, `AuthApiService.kt`, `AuthDtos.kt`, `domain/src/main/java/com/epubpro/domain/model/AuthModels.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/auth/AuthViewModel.kt`
 
 ### Backend Config kết hợp Supabase Direct Auth & Keystore Token Storage
 - **Ngày**: 2026-12-09

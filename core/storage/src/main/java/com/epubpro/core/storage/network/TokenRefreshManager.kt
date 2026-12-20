@@ -14,25 +14,26 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Kết quả của một lần làm mới Access Token với Supabase Auth.
+ * Kết quả của một lần làm mới Access Token qua `POST /api/auth/refresh`.
  */
 sealed class TokenRefreshResult {
     /** Làm mới thành công và đã lưu cặp access_token + refresh_token mới. */
     data class Success(val accessToken: String) : TokenRefreshResult()
 
-    /** Thất bại xác thực vĩnh viễn (thiếu/hết hạn refresh token hoặc bị Supabase từ chối 400/401/403). */
+    /** Thất bại xác thực vĩnh viễn (thiếu/hết hạn refresh token hoặc bị backend từ chối 400/401/403). */
     object AuthFailed : TokenRefreshResult()
 
-    /** Lỗi tạm thời do mạng hoặc máy chủ (IOException / HTTP 5xx), không xóa phiên đang lưu. */
+    /** Lỗi tạm thời do mạng hoặc máy chủ (IOException / HTTP 429 / 5xx), không xóa phiên đang lưu. */
     object TransientFailure : TokenRefreshResult()
 }
 
 /**
  * Trình quản lý làm mới Token xác thực tự động và an toàn đa luồng cho ứng dụng.
  *
- * Kiểm tra hạn sử dụng của Access Token và tự động gửi request làm mới tới Supabase Auth
- * (`POST {supabase_url}/auth/v1/token?grant_type=refresh_token`) trước khi gửi request hoặc khi backend
- * phản hồi mã lỗi HTTP 401 Unauthorized. Lưu đầy đủ cả `refresh_token` mới vì token cũ chỉ dùng một lần.
+ * Kiểm tra hạn sử dụng của Access Token và tự động gửi request làm mới tới backend
+ * (`POST {origin}/api/auth/refresh`) khi token còn dưới 60 giây hoặc khi backend phản hồi HTTP 401.
+ * Mọi lần refresh chạy tuần tự dưới một khóa và luôn lưu đè cả `access_token` lẫn `refresh_token` mới,
+ * vì gửi lại refresh token đã dùng sau 30 giây sẽ khiến server thu hồi cả chuỗi phiên.
  */
 @Singleton
 class TokenRefreshManager internal constructor(
@@ -52,7 +53,7 @@ class TokenRefreshManager internal constructor(
         serverPreferencesManager = serverPreferencesManager,
         gson = gson,
         // Client HTTP thuần không gắn authInterceptor/authenticator để tránh đệ quy khi refresh,
-        // nhưng vẫn dùng FallbackDns để phân giải ổn định các domain DuckDNS và Supabase.
+        // nhưng vẫn dùng FallbackDns để phân giải ổn định domain DuckDNS.
         rawHttpClient = OkHttpClient.Builder()
             .dns(fallbackDns)
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -82,14 +83,20 @@ class TokenRefreshManager internal constructor(
             logDebug("⏳ [AUTH] Token sắp hoặc đã hết hạn (expiresAt=$expiresAt, now=$nowSeconds). Bắt đầu làm mới token...")
             return when (val result = performRefreshTokenLocked()) {
                 is TokenRefreshResult.Success -> result.accessToken
-                else -> token
+                // Refresh token bị từ chối: phiên không thể khôi phục, đưa người dùng về màn đăng nhập.
+                TokenRefreshResult.AuthFailed -> {
+                    clearAndNotifyLocked(token)
+                    authPreferencesManager.getAuthToken()
+                }
+                // Lỗi mạng tạm thời: vẫn gửi token cũ, nếu server trả 401 thì Authenticator xử lý tiếp.
+                TokenRefreshResult.TransientFailure -> token
             }
         }
     }
 
     /**
      * Thực hiện làm mới token khi nhận phản hồi HTTP 401 Unauthorized từ backend.
-     * Đồng bộ hóa để nhiều request bị 401 cùng lúc chỉ gửi đúng một lần refresh tới Supabase.
+     * Đồng bộ hóa để nhiều request bị 401 cùng lúc chỉ gửi đúng một lần refresh tới backend.
      *
      * @param failedToken Token đã gửi đi và bị server từ chối 401.
      * @return [TokenRefreshResult] cho biết có token mới, lỗi xác thực vĩnh viễn hay lỗi mạng tạm thời.
@@ -114,17 +121,27 @@ class TokenRefreshManager internal constructor(
      */
     fun handleUnrecoverable401(failedToken: String?) {
         synchronized(lock) {
-            val cleared = authPreferencesManager.clearSessionIfTokenMatches(failedToken)
-            if (cleared) {
-                logDebug("🔒 [AUTH] Phiên đăng nhập hết hạn không thể làm mới, chuyển về màn đăng nhập.")
-                authPreferencesManager.notifySessionExpired()
-            }
+            clearAndNotifyLocked(failedToken)
         }
     }
 
     /**
-     * Gửi request đồng bộ tới Supabase Auth endpoint để lấy bộ token mới.
-     * Tự động tải lại `/api/auth/config` nếu bộ nhớ đệm chưa có cấu hình khớp với server hiện tại.
+     * Xóa phiên nếu access token hiện tại vẫn là [failedToken] rồi phát sự kiện hết phiên. Gọi khi đang giữ [lock].
+     *
+     * @param failedToken Access token của phiên không thể khôi phục.
+     */
+    private fun clearAndNotifyLocked(failedToken: String?) {
+        val cleared = authPreferencesManager.clearSessionIfTokenMatches(failedToken)
+        if (cleared) {
+            logDebug("🔒 [AUTH] Phiên đăng nhập hết hạn không thể làm mới, chuyển về màn đăng nhập.")
+            authPreferencesManager.notifySessionExpired()
+        }
+    }
+
+    /**
+     * Gửi request đồng bộ `POST {origin}/api/auth/refresh` để lấy phiên mới. Phải gọi khi đang giữ [lock] để chỉ
+     * một refresh chạy cùng lúc: server coi việc gửi lại refresh token đã dùng (quá 30 giây) là bị đánh cắp và thu
+     * hồi cả chuỗi phiên.
      *
      * @return [TokenRefreshResult] phản ánh kết quả làm mới token.
      */
@@ -135,61 +152,50 @@ class TokenRefreshManager internal constructor(
             return TokenRefreshResult.AuthFailed
         }
 
-        val authConfig = resolveAuthConfigLocked() ?: return TokenRefreshResult.TransientFailure
-        if (!authConfig.isSupabaseMode ||
-            authConfig.supabaseUrl.isNullOrBlank() ||
-            authConfig.supabasePublishableKey.isNullOrBlank()
-        ) {
-            logDebug("⚠️ [AUTH] Cấu hình Supabase Auth không đầy đủ để làm mới token.")
-            return TokenRefreshResult.AuthFailed
-        }
-
         return try {
-            val supabaseUrl = authConfig.supabaseUrl.trimEnd('/')
-            val endpoint = "$supabaseUrl/auth/v1/token?grant_type=refresh_token"
-            val requestBodyJson = gson.toJson(mapOf("refresh_token" to refreshToken))
+            val origin = serverPreferencesManager.getServerOrigin().trimEnd('/')
+            val requestBodyJson = gson.toJson(AuthRefreshTokenRequestDto(refreshToken = refreshToken))
             val mediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
 
             val request = Request.Builder()
-                .url(endpoint)
-                .addHeader("apikey", authConfig.supabasePublishableKey)
-                .addHeader("Content-Type", "application/json")
+                .url("$origin/api/auth/refresh")
                 .post(requestBodyJson.toRequestBody(mediaType))
                 .build()
 
             rawHttpClient.newCall(request).execute().use { response ->
-                val body = response.body
-                if (response.isSuccessful && body != null) {
-                    val responseBodyStr = body.string()
-                    val tokenResponse = gson.fromJson(responseBodyStr, SupabaseTokenResponseDto::class.java)
-
-                    if (tokenResponse != null && tokenResponse.accessToken.isNotBlank()) {
-                        val expiresAt = tokenResponse.expiresAt
-                            ?: (System.currentTimeMillis() / 1000 + tokenResponse.expiresIn)
-
-                        // Bắt buộc lưu cả refresh_token mới vì refresh_token cũ của Supabase chỉ dùng được một lần.
-                        // Chỉ ghi nếu phiên vẫn khớp expectedRefreshToken để tránh ghi đè sau khi logout/đổi tài khoản.
-                        val stored = authPreferencesManager.replaceTokensIfCurrent(
-                            expectedRefreshToken = refreshToken,
-                            accessToken = tokenResponse.accessToken,
-                            refreshToken = tokenResponse.refreshToken ?: refreshToken,
-                            expiresAt = expiresAt
-                        )
-                        if (!stored) {
-                            logDebug("⚠️ [AUTH] Bỏ token vừa làm mới vì phiên đã đăng xuất hoặc đổi tài khoản.")
-                            return TokenRefreshResult.AuthFailed
-                        }
-                        logDebug("✅ [AUTH] Tự động làm mới Token thành công! (expiresAt=$expiresAt)")
-                        return TokenRefreshResult.Success(tokenResponse.accessToken)
+                if (!response.isSuccessful) {
+                    logDebug("❌ [AUTH] Yêu cầu làm mới Token thất bại: HTTP ${response.code}")
+                    return when (response.code) {
+                        400, 401, 403 -> TokenRefreshResult.AuthFailed
+                        else -> TokenRefreshResult.TransientFailure
                     }
+                }
+
+                val session = response.body?.string()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { gson.fromJson(it, AuthSessionResponseDto::class.java) }
+                val newAccessToken = session?.accessToken
+                val newRefreshToken = session?.refreshToken
+                if (newAccessToken.isNullOrBlank() || newRefreshToken.isNullOrBlank()) {
+                    logDebug("❌ [AUTH] Phản hồi làm mới Token thiếu access_token hoặc refresh_token.")
+                    return TokenRefreshResult.TransientFailure
+                }
+
+                val expiresAt = session.resolveExpiresAt()
+                // Lưu đè cả hai token: refresh token cũ hết hiệu lực sau 30 giây.
+                // Chỉ ghi nếu phiên vẫn khớp refresh token đã gửi để không ghi đè sau khi logout/đổi tài khoản.
+                val stored = authPreferencesManager.replaceTokensIfCurrent(
+                    expectedRefreshToken = refreshToken,
+                    accessToken = newAccessToken,
+                    refreshToken = newRefreshToken,
+                    expiresAt = expiresAt
+                )
+                if (!stored) {
+                    logDebug("⚠️ [AUTH] Bỏ token vừa làm mới vì phiên đã đăng xuất hoặc đổi tài khoản.")
                     return TokenRefreshResult.AuthFailed
                 }
-
-                logDebug("❌ [AUTH] Yêu cầu làm mới Token thất bại: HTTP ${response.code}")
-                when (response.code) {
-                    400, 401, 403 -> TokenRefreshResult.AuthFailed
-                    else -> TokenRefreshResult.TransientFailure
-                }
+                logDebug("✅ [AUTH] Tự động làm mới Token thành công! (expiresAt=$expiresAt)")
+                TokenRefreshResult.Success(newAccessToken)
             }
         } catch (e: IOException) {
             logDebug("❌ [AUTH] Lỗi mạng khi làm mới Token: ${e.message}")
@@ -197,37 +203,6 @@ class TokenRefreshManager internal constructor(
         } catch (e: Exception) {
             logDebug("❌ [AUTH] Ngoại lệ khi làm mới Token: ${e.message}")
             TokenRefreshResult.TransientFailure
-        }
-    }
-
-    /**
-     * Lấy cấu hình auth khớp origin backend hiện tại từ cache hoặc gọi trực tiếp `GET {origin}/api/auth/config`.
-     *
-     * @return [AuthConfigDto] nếu lấy được, hoặc `null` nếu lỗi mạng tạm thời.
-     */
-    private fun resolveAuthConfigLocked(): AuthConfigDto? {
-        val origin = serverPreferencesManager.getServerOrigin()
-        authPreferencesManager.getAuthConfig(expectedOrigin = origin)?.let { return it }
-
-        return try {
-            val request = Request.Builder()
-                .url("$origin/api/auth/config")
-                .get()
-                .build()
-            rawHttpClient.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string()
-                if (response.isSuccessful && !bodyStr.isNullOrBlank()) {
-                    val config = gson.fromJson(bodyStr, AuthConfigDto::class.java)
-                    if (config != null) {
-                        authPreferencesManager.saveAuthConfig(config, origin)
-                        return config
-                    }
-                }
-                null
-            }
-        } catch (e: Exception) {
-            logDebug("❌ [AUTH] Không thể tải /api/auth/config trong lúc làm mới token: ${e.message}")
-            null
         }
     }
 

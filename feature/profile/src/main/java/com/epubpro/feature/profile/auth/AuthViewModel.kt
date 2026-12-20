@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
+import com.epubpro.domain.model.AuthException
+import com.epubpro.domain.model.AuthFailureReason
 import com.epubpro.domain.model.User
 import com.epubpro.domain.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,7 +19,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Trạng thái giao diện của màn hình Xác thực Đăng nhập bằng Email và Mật khẩu (Supabase Auth).
+ * Trạng thái giao diện của màn hình Xác thực Đăng nhập bằng Email và Mật khẩu (`/api/auth/login` của backend).
  *
  * @property email Địa chỉ email người dùng đang nhập.
  * @property password Mật khẩu người dùng đang nhập.
@@ -25,10 +27,6 @@ import javax.inject.Inject
  * @property isLoading Cờ đang gửi yêu cầu đăng nhập.
  * @property errorMessage Thông báo lỗi động từ máy chủ/repository nếu có.
  * @property errorMessageRes Mã string resource cho lỗi validation cục bộ hoặc lỗi mặc định.
- * @property isForgotPasswordDialogOpen Trạng thái mở hộp thoại quên mật khẩu.
- * @property forgotPasswordEmail Email nhập trong hộp thoại khôi phục mật khẩu.
- * @property forgotPasswordSuccessMessage Email đã gửi liên kết khôi phục thành công nếu có.
- * @property isForgotPasswordLoading Cờ đang gửi yêu cầu khôi phục mật khẩu.
  */
 data class AuthUiState(
     val email: String = "",
@@ -36,11 +34,7 @@ data class AuthUiState(
     val isPasswordVisible: Boolean = false,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    @StringRes val errorMessageRes: Int? = null,
-    val isForgotPasswordDialogOpen: Boolean = false,
-    val forgotPasswordEmail: String = "",
-    val forgotPasswordSuccessMessage: String? = null,
-    val isForgotPasswordLoading: Boolean = false
+    @StringRes val errorMessageRes: Int? = null
 )
 
 /**
@@ -55,7 +49,7 @@ sealed class AuthUiEffect {
 }
 
 /**
- * ViewModel phụ trách quản lý logic xác thực người dùng bằng Email và Mật khẩu qua Supabase Auth.
+ * ViewModel phụ trách quản lý logic xác thực người dùng bằng Email và Mật khẩu qua API auth của backend.
  *
  * @param authRepository Đối tượng Repository cung cấp các phương thức xác thực tài khoản.
  */
@@ -96,71 +90,7 @@ class AuthViewModel @Inject constructor(
     }
 
     /**
-     * Mở hộp thoại Khôi phục mật khẩu.
-     */
-    fun openForgotPasswordDialog() {
-        _uiState.update {
-            it.copy(
-                isForgotPasswordDialogOpen = true,
-                forgotPasswordEmail = it.email,
-                forgotPasswordSuccessMessage = null
-            )
-        }
-    }
-
-    /**
-     * Đóng hộp thoại Khôi phục mật khẩu.
-     */
-    fun closeForgotPasswordDialog() {
-        _uiState.update {
-            it.copy(
-                isForgotPasswordDialogOpen = false,
-                forgotPasswordSuccessMessage = null
-            )
-        }
-    }
-
-    /**
-     * Cập nhật email trong hộp thoại Khôi phục mật khẩu.
-     *
-     * @param email Chuỗi email cần nhận liên kết đặt lại.
-     */
-    fun onForgotPasswordEmailChanged(email: String) {
-        _uiState.update { it.copy(forgotPasswordEmail = email) }
-    }
-
-    /**
-     * Gửi yêu cầu đặt lại mật khẩu tới email người dùng đã nhập.
-     */
-    fun submitForgotPassword() {
-        val targetEmail = _uiState.value.forgotPasswordEmail.trim()
-        if (targetEmail.isBlank()) {
-            return
-        }
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isForgotPasswordLoading = true) }
-            val result = authRepository.sendPasswordResetEmail(targetEmail)
-            _uiState.update { it.copy(isForgotPasswordLoading = false) }
-
-            result.onSuccess {
-                _uiState.update {
-                    it.copy(forgotPasswordSuccessMessage = targetEmail)
-                }
-            }.onFailure { error ->
-                val msg = error.message?.takeIf { it.isNotBlank() }
-                _uiState.update {
-                    it.copy(
-                        errorMessage = msg,
-                        errorMessageRes = if (msg == null) R.string.auth_error_forgot_password_failed else null
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * Xử lý thực hiện Đăng nhập tài khoản bằng Email và Mật khẩu trực tiếp qua Supabase Auth.
+     * Xử lý thực hiện Đăng nhập tài khoản bằng Email và Mật khẩu qua `POST /api/auth/login`.
      */
     fun login() {
         val state = _uiState.value
@@ -190,14 +120,33 @@ class AuthViewModel @Inject constructor(
             result.onSuccess { user ->
                 _effects.send(AuthUiEffect.LoginSuccess(user))
             }.onFailure { error ->
-                val msg = error.message?.takeIf { it.isNotBlank() }
+                // Ưu tiên `detail` tiếng Việt của server; không có thì dùng string resource theo mã lỗi.
+                val serverDetail = (error as? AuthException)?.serverDetail
                 _uiState.update {
                     it.copy(
-                        errorMessage = msg,
-                        errorMessageRes = if (msg == null) R.string.auth_error_login_failed else null
+                        errorMessage = serverDetail,
+                        errorMessageRes = if (serverDetail == null) error.toErrorMessageRes() else null
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Chọn string resource cho lỗi đăng nhập khi server không gửi `detail`.
+     *
+     * @return Mã string resource tương ứng với [AuthFailureReason], hoặc thông báo chung cho lỗi không phân loại.
+     */
+    @StringRes
+    private fun Throwable.toErrorMessageRes(): Int {
+        val reason = (this as? AuthException)?.reason ?: return R.string.auth_error_login_failed
+        return when (reason) {
+            AuthFailureReason.INVALID_EMAIL -> R.string.auth_error_invalid_email
+            AuthFailureReason.INVALID_CREDENTIALS -> R.string.auth_error_invalid_credentials
+            AuthFailureReason.RATE_LIMITED -> R.string.auth_error_rate_limited
+            AuthFailureReason.SERVER_NOT_CONFIGURED -> R.string.auth_error_server_not_configured
+            AuthFailureReason.NETWORK -> R.string.auth_error_network
+            AuthFailureReason.UNKNOWN -> R.string.auth_error_login_failed
         }
     }
 }

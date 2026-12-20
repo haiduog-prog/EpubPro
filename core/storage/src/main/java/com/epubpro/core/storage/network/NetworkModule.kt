@@ -197,12 +197,6 @@ object NetworkModule {
         return retrofit.create(BackendAuthApiService::class.java)
     }
 
-    @Provides
-    @Singleton
-    fun provideSupabaseAuthApiService(retrofit: Retrofit): SupabaseAuthApiService {
-        return retrofit.create(SupabaseAuthApiService::class.java)
-    }
-
     /**
      * Cung cấp Retrofit service cho API đồng bộ trạng thái & tiến độ đọc `/api/v1/reader/me/...`.
      *
@@ -217,7 +211,7 @@ object NetworkModule {
 
     /**
      * Tạo interceptor gắn `Authorization: Bearer <access_token>` chỉ cho các request gửi tới đúng origin
-     * của backend đang cấu hình (không gắn sang Supabase, host bên ngoài, `/api/auth/config` hay request ping server).
+     * của backend đang cấu hình (không gắn sang host bên ngoài, `/api/auth/config` hay request ping server).
      *
      * @param serverPreferencesManager Quản lý Base URL backend.
      * @param authPreferencesManager Quản lý cấu hình auth đã lưu.
@@ -271,7 +265,7 @@ object NetworkModule {
     }
 
     /**
-     * Tạo OkHttp [Authenticator] xử lý HTTP 401 từ backend: làm mới token với Supabase và thử lại tối đa 1 lần.
+     * Tạo OkHttp [Authenticator] xử lý HTTP 401 từ backend: gọi `/api/auth/refresh` (một refresh dùng chung cho mọi request cùng bị 401) và thử lại tối đa 1 lần.
      * Nếu làm mới thất bại hoặc lần thử lại vẫn trả 401, xóa phiên đăng nhập và thông báo chuyển về màn đăng nhập.
      *
      * @param serverPreferencesManager Quản lý Base URL backend.
@@ -320,11 +314,11 @@ object NetworkModule {
 
     /**
      * Xác định request có phải gọi tới API nghiệp vụ cần xác thực của backend hiện tại hay không.
-     * Loại trừ request tới Supabase (kể cả custom domain từ `/api/auth/config`), domain bên ngoài và `/api/auth/`.
+     * Loại trừ domain bên ngoài và nhóm `/api/auth/` (login/refresh/logout tự xử lý token riêng).
      *
      * @param request Request OkHttp cần kiểm tra.
      * @param serverPreferencesManager Nguồn Base URL backend đang cấu hình.
-     * @param authPreferencesManager Nguồn cấu hình Supabase đã lưu.
+     * @param authPreferencesManager Giữ lại để không đổi chữ ký hàm; không còn dùng để lọc host.
      * @return `true` nếu request thuộc backend hiện tại và cần gắn/làm mới Bearer token.
      */
     internal fun isProtectedBackendRequest(
@@ -334,12 +328,6 @@ object NetworkModule {
     ): Boolean {
         val requestUrl = request.url
         if (DynamicBaseUrlInterceptor.isSupabaseHost(requestUrl.host)) return false
-        val configuredSupabaseUrl = authPreferencesManager.getAuthConfig()?.supabaseUrl
-        if (!configuredSupabaseUrl.isNullOrBlank() &&
-            DynamicBaseUrlInterceptor.isSameBackendOrigin(requestUrl, configuredSupabaseUrl)
-        ) {
-            return false
-        }
         val path = requestUrl.encodedPath
         if (path.startsWith("/api/auth/") || path == "/api/auth/config") return false
 

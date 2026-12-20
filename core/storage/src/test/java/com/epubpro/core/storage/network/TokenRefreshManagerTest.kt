@@ -19,6 +19,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okio.Buffer
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -31,11 +32,14 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.TimeUnit
 
 /**
  * Kiểm thử đơn vị cho [TokenRefreshManager], `createBackendAuthInterceptor` và `createTokenAuthenticator`:
- * xác minh xoay vòng refresh token, tự tải `/api/auth/config`, giới hạn host gắn Bearer token,
+ * xác minh refresh qua `/api/auth/refresh` (một lần cho nhiều 401 đồng thời, lưu đè cả hai token), giới hạn host gắn Bearer token,
  * và xóa phiên + phát sự kiện hết phiên khi 401 không thể khôi phục.
  */
 class TokenRefreshManagerTest {
@@ -98,41 +102,27 @@ class TokenRefreshManagerTest {
     }
 
     /**
-     * Khi cache auth config trống và backend trả 401, TokenRefreshManager phải tự gọi `/api/auth/config`,
-     * refresh với Supabase, lưu cặp access_token + refresh_token mới và retry request 1 lần.
+     * Backend trả 401: TokenRefreshManager gọi `POST /api/auth/refresh` với refresh token hiện tại, lưu đè cả
+     * access_token lẫn refresh_token mới rồi retry request 1 lần với Bearer mới.
      */
     @Test
-    fun testAuthenticatorFetchesConfigRefreshesAndRetriesOnce() {
+    fun testAuthenticatorRefreshesOverwritesBothTokensAndRetriesOnce() {
         authPreferencesManager.saveSession(
             user = User(id = "u1", email = "ban@example.com", displayName = "Ban"),
             accessToken = "expired_access_token",
-            refreshToken = "single_use_refresh_1",
+            refreshToken = "refresh_1",
             expiresAt = 1L
         )
 
         val calledUrls = mutableListOf<String>()
+        val sentBodies = mutableListOf<String>()
         val fakeRawClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
                 calledUrls += req.url.toString()
-                when (req.url.toString()) {
-                    "https://truyenrpg.duckdns.org/api/auth/config" -> {
-                        jsonResponse(
-                            req,
-                            200,
-                            """{"mode":"supabase","auth_required":true,"supabase_url":"https://proj.supabase.co","supabase_publishable_key":"sb_publishable_key"}"""
-                        )
-                    }
-                    "https://proj.supabase.co/auth/v1/token?grant_type=refresh_token" -> {
-                        assertEquals("sb_publishable_key", req.header("apikey"))
-                        jsonResponse(
-                            req,
-                            200,
-                            """{"access_token":"fresh_access_2","refresh_token":"rotated_refresh_2","expires_in":3600,"expires_at":1999999999}"""
-                        )
-                    }
-                    else -> jsonResponse(req, 404, "{}")
-                }
+                sentBodies += requestBodyText(req)
+                assertNull("Không gửi Bearer cũ kèm request refresh", req.header("Authorization"))
+                jsonResponse(req, 200, sessionJson("fresh_access_2", "rotated_refresh_2"))
             }
             .build()
 
@@ -144,40 +134,111 @@ class TokenRefreshManagerTest {
         )
 
         val failedRequest = Request.Builder()
-            .url("https://truyenrpg.duckdns.org/api/v1/rpg/sessions")
+            .url("https://truyenrpg.duckdns.org/api/v1/reader/me/state")
             .header("Authorization", "Bearer expired_access_token")
             .build()
-        val unauthorizedResponse = jsonResponse(failedRequest, 401, "{}")
-
-        val retryRequest = authenticator.authenticate(null, unauthorizedResponse)
+        val retryRequest = authenticator.authenticate(null, jsonResponse(failedRequest, 401, "{}"))
 
         assertNotNull(retryRequest)
         assertEquals("Bearer fresh_access_2", retryRequest?.header("Authorization"))
         assertEquals("fresh_access_2", authPreferencesManager.getAuthToken())
         assertEquals("rotated_refresh_2", authPreferencesManager.getRefreshToken())
-        assertEquals(
-            listOf(
-                "https://truyenrpg.duckdns.org/api/auth/config",
-                "https://proj.supabase.co/auth/v1/token?grant_type=refresh_token"
-            ),
-            calledUrls
-        )
+        assertEquals(1999999999L, authPreferencesManager.getExpiresAt())
+        assertEquals(listOf("https://truyenrpg.duckdns.org/api/auth/refresh"), calledUrls)
+        assertEquals(listOf("""{"refresh_token":"refresh_1"}"""), sentBodies)
     }
 
     /**
-     * Khi refresh thất bại với HTTP 400 từ Supabase, phiên phải bị xóa và phát sự kiện hết phiên để đưa về màn đăng nhập.
+     * Nhiều request cùng bị 401 với cùng access token: chỉ được gửi đúng một request refresh (gửi lại refresh token
+     * đã dùng sẽ khiến server thu hồi cả chuỗi phiên); mọi request đều retry bằng token mới.
+     */
+    @Test
+    fun testConcurrent401sTriggerExactlyOneRefresh() {
+        authPreferencesManager.saveSession(
+            user = User(id = "u1", email = "ban@example.com", displayName = "Ban"),
+            accessToken = "expired_access_token",
+            refreshToken = "refresh_1",
+            expiresAt = 1999999999L
+        )
+
+        val refreshCalls = AtomicInteger(0)
+        val fakeRawClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val call = refreshCalls.incrementAndGet()
+                // Giữ request refresh lâu một chút để các luồng khác chắc chắn chờ trên khóa.
+                Thread.sleep(150)
+                jsonResponse(chain.request(), 200, sessionJson("fresh_access_$call", "rotated_refresh_$call"))
+            }
+            .build()
+
+        val manager = TokenRefreshManager(authPreferencesManager, serverPreferencesManager, gson, fakeRawClient)
+        val authenticator = NetworkModule.createTokenAuthenticator(
+            serverPreferencesManager,
+            authPreferencesManager,
+            manager
+        )
+
+        val threadCount = 8
+        val startGate = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(threadCount)
+        val futures = (1..threadCount).map {
+            pool.submit<String?> {
+                startGate.await()
+                val failedRequest = Request.Builder()
+                    .url("https://truyenrpg.duckdns.org/api/v1/reader/me/state")
+                    .header("Authorization", "Bearer expired_access_token")
+                    .build()
+                authenticator.authenticate(null, jsonResponse(failedRequest, 401, "{}"))?.header("Authorization")
+            }
+        }
+        startGate.countDown()
+        val retriedHeaders = futures.map { it.get(10, TimeUnit.SECONDS) }
+        pool.shutdown()
+
+        assertEquals("Chỉ được gọi /api/auth/refresh đúng 1 lần", 1, refreshCalls.get())
+        assertEquals(List(threadCount) { "Bearer fresh_access_1" }, retriedHeaders)
+        assertEquals("rotated_refresh_1", authPreferencesManager.getRefreshToken())
+    }
+
+    /**
+     * Interceptor chủ động refresh khi access token còn dưới 60 giây; nếu refresh trả 401 thì xóa phiên,
+     * không gắn Bearer cũ và phát sự kiện đưa về màn đăng nhập.
+     */
+    @Test
+    fun testProactiveRefresh401LogsOut() = runBlocking {
+        authPreferencesManager.saveSession(
+            user = User(id = "u1", email = "ban@example.com", displayName = "Ban"),
+            accessToken = "almost_expired_token",
+            refreshToken = "reused_refresh",
+            expiresAt = System.currentTimeMillis() / 1000 + 30
+        )
+        val fakeRawClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                jsonResponse(chain.request(), 401, """{"detail":"Phiên đăng nhập đã bị thu hồi."}""")
+            }
+            .build()
+        val manager = TokenRefreshManager(authPreferencesManager, serverPreferencesManager, gson, fakeRawClient)
+        val interceptor = NetworkModule.createBackendAuthInterceptor(
+            serverPreferencesManager = serverPreferencesManager,
+            authPreferencesManager = authPreferencesManager,
+            tokenRefreshManager = manager,
+            includeBookBibleHeaders = false
+        )
+
+        val sent = executeInterceptor(interceptor, "https://truyenrpg.duckdns.org/api/v1/reader/me/state")
+
+        assertNull(sent.header("Authorization"))
+        assertTrue(authPreferencesManager.authStateFlow.value is AuthState.Unauthenticated)
+        val expiredEvent = withTimeoutOrNull(500) { authPreferencesManager.sessionExpiredEvents.first() }
+        assertNotNull(expiredEvent)
+    }
+
+    /**
+     * Khi `/api/auth/refresh` trả 401 (refresh token hết hạn hoặc bị thu hồi), phiên phải bị xóa và phát sự kiện
+     * hết phiên để đưa về màn đăng nhập.
      */
     @Test
     fun testAuthenticatorClearsSessionAndEmitsExpiredEventOnInvalidRefreshToken() = runBlocking {
-        authPreferencesManager.saveAuthConfig(
-            AuthConfigDto(
-                mode = "supabase",
-                authRequired = true,
-                supabaseUrl = "https://proj.supabase.co",
-                supabasePublishableKey = "sb_publishable_key"
-            ),
-            backendOrigin = "https://truyenrpg.duckdns.org"
-        )
         authPreferencesManager.saveSession(
             user = User(id = "u1", email = "ban@example.com", displayName = "Ban"),
             accessToken = "expired_access_token",
@@ -187,7 +248,7 @@ class TokenRefreshManagerTest {
 
         val fakeRawClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
-                jsonResponse(chain.request(), 400, """{"error_code":"refresh_token_not_found"}""")
+                jsonResponse(chain.request(), 401, """{"detail":"Refresh token không hợp lệ."}""")
             }
             .build()
 
@@ -268,15 +329,6 @@ class TokenRefreshManagerTest {
      */
     @Test
     fun testTransientNetworkErrorDoesNotClearSession() = runBlocking {
-        authPreferencesManager.saveAuthConfig(
-            AuthConfigDto(
-                mode = "supabase",
-                authRequired = true,
-                supabaseUrl = "https://proj.supabase.co",
-                supabasePublishableKey = "sb_publishable_key"
-            ),
-            backendOrigin = "https://truyenrpg.duckdns.org"
-        )
         authPreferencesManager.saveSession(
             user = User(id = "u1", email = "ban@example.com", displayName = "Ban"),
             accessToken = "access_token_1",
@@ -367,5 +419,14 @@ class TokenRefreshManagerTest {
             .message(if (code in 200..299) "OK" else "Error")
             .body(json.toResponseBody("application/json".toMediaType()))
             .build()
+    }
+
+    private fun sessionJson(accessToken: String, refreshToken: String): String =
+        """{"access_token":"$accessToken","token_type":"bearer","expires_in":3600,"expires_at":1999999999,"refresh_token":"$refreshToken","user":{"id":"u1","email":"ban@example.com","user_metadata":{"full_name":"Ban"}}}"""
+
+    private fun requestBodyText(request: Request): String {
+        val buffer = Buffer()
+        request.body?.writeTo(buffer)
+        return buffer.readUtf8()
     }
 }

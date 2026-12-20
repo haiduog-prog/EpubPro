@@ -4,7 +4,7 @@ package com.epubpro.domain.model
  * Nhà cung cấp phương thức xác thực tài khoản.
  */
 enum class AuthProvider {
-    /** Đăng nhập bằng Email và Mật khẩu (Supabase / Local) */
+    /** Đăng nhập bằng Email và Mật khẩu (API auth của backend / Local dev) */
     EMAIL,
     /** Đăng nhập bằng tài khoản Google */
     GOOGLE,
@@ -42,6 +42,36 @@ data class User(
     val totalReadHours: Double = 0.0,
     val joinedDate: String = ""
 )
+
+/**
+ * Nhóm lỗi xác thực để tầng UI chọn string resource tương ứng.
+ */
+enum class AuthFailureReason {
+    /** Email sai định dạng. */
+    INVALID_EMAIL,
+    /** Sai email/mật khẩu hoặc tài khoản bị khóa (HTTP 401). */
+    INVALID_CREDENTIALS,
+    /** Đăng nhập sai quá nhiều lần (HTTP 429). */
+    RATE_LIMITED,
+    /** Máy chủ chưa cấu hình xác thực (HTTP 503). */
+    SERVER_NOT_CONFIGURED,
+    /** Không kết nối được máy chủ. */
+    NETWORK,
+    /** Lỗi khác từ máy chủ. */
+    UNKNOWN
+}
+
+/**
+ * Lỗi xác thực có phân loại, trả về qua `Result.failure` từ [com.epubpro.domain.repository.AuthRepository].
+ *
+ * @property reason Nhóm lỗi để UI chọn thông báo.
+ * @property serverDetail Thông báo `detail` do máy chủ gửi (tiếng Việt), ưu tiên hiển thị nếu có.
+ */
+class AuthException(
+    val reason: AuthFailureReason,
+    val serverDetail: String? = null,
+    cause: Throwable? = null
+) : Exception(serverDetail ?: reason.name, cause)
 
 /**
  * Trạng thái xác thực phiên người dùng của toàn ứng dụng.

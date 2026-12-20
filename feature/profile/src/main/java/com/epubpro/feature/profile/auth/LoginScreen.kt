@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
 
 /**
- * Màn hình Đăng nhập tài khoản người dùng của ứng dụng EpubPro bằng Email và Mật khẩu (Supabase Auth).
+ * Màn hình Đăng nhập tài khoản người dùng của ứng dụng EpubPro bằng Email và Mật khẩu (tài khoản do admin cấp, không có đăng ký).
  *
  * @param onNavigateBack Callback khi người dùng nhấn nút quay lại màn hình trước.
  * @param onLoginSuccess Callback khi người dùng xác thực thành công.
@@ -250,23 +249,6 @@ fun LoginScreen(
                 shape = RoundedCornerShape(12.dp)
             )
 
-            // Nút "Quên mật khẩu?"
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Text(
-                    text = stringResource(R.string.auth_forgot_password),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clickable(enabled = !uiState.isLoading, onClick = viewModel::openForgotPasswordDialog)
-                        .padding(4.dp)
-                )
-            }
-
             Spacer(modifier = Modifier.height(24.dp))
 
             // Nút bấm Đăng nhập chính
@@ -297,103 +279,4 @@ fun LoginScreen(
             }
         }
     }
-
-    // Dialog Quên mật khẩu
-    if (uiState.isForgotPasswordDialogOpen) {
-        ForgotPasswordDialog(
-            email = uiState.forgotPasswordEmail,
-            isLoading = uiState.isForgotPasswordLoading,
-            successMessageEmail = uiState.forgotPasswordSuccessMessage,
-            onEmailChange = viewModel::onForgotPasswordEmailChanged,
-            onDismiss = viewModel::closeForgotPasswordDialog,
-            onSubmit = viewModel::submitForgotPassword
-        )
-    }
-}
-
-/**
- * Hộp thoại cho phép người dùng gửi yêu cầu khôi phục mật khẩu.
- *
- * @param email Địa chỉ email đang nhập.
- * @param isLoading Trạng thái đang gửi yêu cầu.
- * @param successMessageEmail Email đã nhận thông báo thành công nếu có.
- * @param onEmailChange Callback thay đổi địa chỉ email.
- * @param onDismiss Callback đóng hộp thoại.
- * @param onSubmit Callback gửi yêu cầu đặt lại mật khẩu.
- */
-@Composable
-private fun ForgotPasswordDialog(
-    email: String,
-    isLoading: Boolean,
-    successMessageEmail: String?,
-    onEmailChange: (String) -> Unit,
-    onDismiss: () -> Unit,
-    onSubmit: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.auth_forgot_password_title),
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (successMessageEmail != null) {
-                    Text(
-                        text = stringResource(R.string.auth_forgot_password_sent, successMessageEmail),
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.auth_forgot_password_desc),
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = onEmailChange,
-                        label = { Text(stringResource(R.string.auth_email_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            if (successMessageEmail == null) {
-                Button(
-                    onClick = onSubmit,
-                    enabled = !isLoading && email.isNotBlank()
-                ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Text(stringResource(R.string.auth_btn_send_reset))
-                    }
-                }
-            } else {
-                Button(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_close))
-                }
-            }
-        },
-        dismissButton = {
-            if (successMessageEmail == null) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        }
-    )
 }
