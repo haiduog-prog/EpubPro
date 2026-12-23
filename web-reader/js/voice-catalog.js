@@ -602,10 +602,13 @@ class TtsVoiceStorage {
     let baseUrl = "http://127.0.0.1:8080";
     if (typeof window !== "undefined" && window.location) {
       if (window.location.protocol.startsWith("http")) {
-        if (window.location.port === "8080" || !window.location.port) {
+        const host = window.location.hostname;
+        const isLocal = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+        if (window.location.port === "8080" || (!window.location.port && !isLocal)) {
           baseUrl = window.location.origin;
         } else {
-          baseUrl = `http://${window.location.hostname || "127.0.0.1"}:8080`;
+          // server.py chỉ nghe IPv4 và chỉ nhận Host localhost/127.0.0.1 ở chế độ mặc định
+          baseUrl = `http://${!host || host === "[::1]" ? "127.0.0.1" : host}:8080`;
         }
       } else {
         // Mở qua file:/// -> bắt buộc kết nối trực tiếp đến http://127.0.0.1:8080

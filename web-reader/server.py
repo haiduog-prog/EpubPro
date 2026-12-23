@@ -7,8 +7,10 @@ Tích hợp trực tiếp engine Sherpa-ONNX và mô hình NGHI-TTS đồng bộ
 """
 
 import os
+import re
 import sys
 import json
+import math
 import io
 import wave
 import time
@@ -67,7 +69,19 @@ VOICE_CATALOG = {
     "yan_new": {"file": "yannew.onnx", "name": "Yan", "speed": 1.05},
 }
 
+# Host và Origin được coi là "máy này"
+LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+LOCAL_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1)(:\d+)?")
+
+# File tĩnh được phép phục vụ
+PUBLIC_FILES = {".", "index.html"}
+PUBLIC_DIRS = ("css/", "js/", "previews/")
+
 HF_BASE_URL = "https://huggingface.co/doof-ferb/nghitts-copy/resolve/main/sherpa-onnx"
+
+class TtsUnavailableError(Exception):
+    """Engine giọng đọc cục bộ chưa sẵn sàng."""
+
 
 class SherpaTtsManager:
     """
@@ -84,7 +98,7 @@ class SherpaTtsManager:
             self.sherpa_available = True
             print("[TTS Engine] Đã nạp thành công thư viện sherpa-onnx.")
         except ImportError:
-            print("[TTS Engine] Chưa cài đặt sherpa-onnx. Chạy fallback.")
+            print("[TTS Engine] Chưa cài đặt sherpa-onnx. /api/tts sẽ trả lỗi 503.")
             self.sherpa_onnx = None
 
     def ensure_tokens_and_espeak(self):
@@ -166,6 +180,12 @@ class SherpaTtsManager:
         """
         Tổng hợp câu văn bản thành luồng âm thanh WAV
         Trả về bytes của tệp WAV
+
+        @param text: câu cần đọc.
+        @param voice_id: mã giọng đọc trong VOICE_CATALOG.
+        @param user_speed: hệ số tốc độ người dùng chọn.
+        @return: tuple (bytes WAV, kiểu MIME).
+        @raise TtsUnavailableError: khi chưa có engine cục bộ.
         """
         info = VOICE_CATALOG.get(voice_id, VOICE_CATALOG["ngoc_ngan"])
         base_speed = info.get("speed", 1.0)
@@ -179,28 +199,15 @@ class SherpaTtsManager:
             with open(cache_path, "rb") as f:
                 return f.read(), "audio/wav"
 
-        # Nếu sherpa_onnx có sẵn, dùng model thật
-        if self.sherpa_available:
-            try:
-                engine = self.get_engine(voice_id)
-                if engine:
-                    audio = engine.generate(text, sid=0, speed=effective_speed)
-                    self.sherpa_onnx.write_wave(cache_path, audio.samples, audio.sample_rate)
-                    with open(cache_path, "rb") as f:
-                        return f.read(), "audio/wav"
-            except Exception as e:
-                print(f"[TTS Engine Error] Lỗi tổng hợp với Sherpa-ONNX: {e}")
+        # Chỉ tổng hợp trên máy: không gửi nội dung sách ra dịch vụ bên ngoài
+        engine = self.get_engine(voice_id) if self.sherpa_available else None
+        if not engine:
+            raise TtsUnavailableError("Chưa cài đặt sherpa-onnx nên không tổng hợp được giọng đọc")
 
-        # Fallback Google TTS MP3 nếu Sherpa chưa sẵn sàng
-        print(f"[TTS Engine] Sử dụng fallback cho '{text[:40]}...'")
-        encoded_text = urllib.parse.quote(text)
-        tts_url = f"https://translate.google.com/translate_tts?ie=UTF-8&tl=vi&client=tw-ob&q={encoded_text}"
-        req = urllib.request.Request(tts_url, headers={
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        })
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            audio_data = resp.read()
-        return audio_data, "audio/mpeg"
+        audio = engine.generate(text, sid=0, speed=effective_speed)
+        self.sherpa_onnx.write_wave(cache_path, audio.samples, audio.sample_rate)
+        with open(cache_path, "rb") as f:
+            return f.read(), "audio/wav"
 
 tts_manager = SherpaTtsManager()
 
@@ -208,11 +215,67 @@ class EpubProServerHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DIRECTORY, **kwargs)
 
+    def parse_request(self):
+        """
+        Đọc request rồi chặn Host lạ ở chế độ chỉ-máy-này (chống DNS rebinding).
+
+        @return: True nếu request được xử lý tiếp.
+        """
+        if not super().parse_request():
+            return False
+        if not self.server.lan_mode:
+            host = (self.headers.get('Host') or '').strip().lower()
+            if host.rsplit(':', 1)[0] not in LOCAL_HOSTS:
+                self.send_error(403, "Forbidden host")
+                return False
+        return True
+
     def end_headers(self):
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        """Chỉ cấp CORS cho Origin localhost/127.0.0.1 (mọi cổng)."""
+        headers = getattr(self, 'headers', None)
+        origin = headers.get('Origin') if headers else None
+        if origin and LOCAL_ORIGIN.fullmatch(origin):
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Vary', 'Origin')
         super().end_headers()
+
+    def send_head(self):
+        """
+        Chỉ phục vụ file giao diện: chặn cache giọng đọc (chứa nội dung sách), model và mã máy chủ.
+
+        @return: đối tượng file, hoặc None nếu đã trả lỗi.
+        """
+        relative = os.path.relpath(self.translate_path(self.path), DIRECTORY).replace(os.sep, '/').lower()
+        if relative not in PUBLIC_FILES and not relative.startswith(PUBLIC_DIRS):
+            self.send_error(404, "File not found")
+            return None
+        return super().send_head()
+
+    def list_directory(self, path):
+        """
+        Không liệt kê thư mục.
+
+        @param path: thư mục được yêu cầu.
+        @return: luôn là None.
+        """
+        self.send_error(404, "File not found")
+        return None
+
+    def send_json(self, status, data):
+        """
+        Gửi phản hồi JSON.
+
+        @param status: mã HTTP.
+        @param data: đối tượng cần tuần tự hóa.
+        """
+        body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.send_response(200)
@@ -264,7 +327,13 @@ class EpubProServerHandler(SimpleHTTPRequestHandler):
             query_params = urllib.parse.parse_qs(parsed_url.query)
             text = query_params.get('text', [''])[0]
             voice_id = query_params.get('voice', ['ngoc_ngan'])[0]
-            speed = float(query_params.get('speed', ['1.0'])[0])
+            try:
+                speed = float(query_params.get('speed', ['1.0'])[0])
+            except ValueError:
+                speed = math.nan
+            if not math.isfinite(speed):
+                self.send_json(400, {"error": "Tham số speed không hợp lệ"})
+                return
 
             if not text:
                 self.send_response(400)
@@ -284,17 +353,24 @@ class EpubProServerHandler(SimpleHTTPRequestHandler):
                 return
             except Exception as e:
                 print(f"[TTS Server Error] Lỗi: {e}")
-                self.send_response(500)
-                self.end_headers()
-                self.wfile.write(f"TTS Error: {e}".encode('utf-8'))
+                self.send_json(503, {"error": f"Không tổng hợp được giọng đọc: {e}"})
                 return
 
         # 4. Phục vụ các file tĩnh web và thư mục previews
         super().do_GET()
 
-def run_server():
-    server_address = ('', PORT)
+def run_server(lan_mode=False):
+    """
+    Khởi chạy máy chủ.
+
+    @param lan_mode: True để mở cho mạng nội bộ (cờ --lan); mặc định chỉ nhận kết nối từ máy này.
+    """
+    server_address = ('0.0.0.0' if lan_mode else '127.0.0.1', PORT)
     httpd = HTTPServer(server_address, EpubProServerHandler)
+    httpd.lan_mode = lan_mode
+    if lan_mode:
+        print("CẢNH BÁO: chế độ --lan mở máy chủ cho mọi thiết bị trong mạng, không có xác thực.")
+        print("          Chỉ dùng trên mạng bạn tin cậy.")
     print("=" * 70)
     print("  🚀 EpubPro Web Reader — Sherpa-ONNX AI TTS Server đã khởi chạy!")
     print(f"  👉 Truy cập trình đọc: http://localhost:{PORT}")
@@ -309,4 +385,4 @@ def run_server():
         httpd.server_close()
 
 if __name__ == '__main__':
-    run_server()
+    run_server(lan_mode='--lan' in sys.argv[1:])

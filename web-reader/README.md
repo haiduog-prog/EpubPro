@@ -11,14 +11,16 @@
    - **Lưu trữ bền vững IndexedDB**: Lưu trữ toàn bộ nội dung tệp EPUB và dữ liệu sách an toàn ngay trên trình duyệt mà không bị giới hạn dung lượng 5MB của localStorage.
    - **Theo dõi tiến độ & Lịch sử đọc chuẩn Android (`ReadingHistoryRecord`)**:
      - Ghi nhận chính xác mốc thời gian đọc gần nhất ("Vừa xong", "15 phút trước", ngày giờ cụ thể).
-     - Lưu chi tiết chương đang đọc dở, vị trí trang và tỷ lệ hoàn thành (`%`).
+     - Lưu chi tiết chương đang đọc dở, vị trí đọc (theo ký tự, giữ đúng chỗ khi đổi cỡ chữ hay xoay màn hình) và tỷ lệ hoàn thành (`%`).
      - Bộ lọc tiện lợi: *Tất cả sách*, *⏳ Lịch sử đọc*, *📖 Đang đọc dở*, *✅ Đã hoàn thành*.
      - Nút "Đọc tiếp ›" giúp bạn lập tức quay lại đúng trang và chương dở dang.
      - Hỗ trợ xóa từng cuốn hoặc xóa toàn bộ lịch sử đọc khi cần.
 
 2. **Phân Tích File EPUB Client-side Trực Tiếp**:
    - Tự động giải nén và phân tích cấu trúc EPUB chuẩn (`container.xml`, `content.opf`, manifest, spine, NCX / Nav doc).
-   - Hỗ trợ tải ảnh nhúng bên trong file zip chuyển sang `blob:` URL xem offline an toàn.
+   - Ảnh nhúng được lưu cùng sách trong IndexedDB nên vẫn hiển thị sau khi tải lại trang; chỉ tạo `blob:` URL cho chương đang mở. Sách nhập từ bản cũ cần nhập lại để khôi phục ảnh.
+   - Nội dung chương được làm sạch theo danh sách thẻ/thuộc tính cho phép.
+   - Thư viện JSZip đi kèm tại `js/vendor/`, nhập sách được khi ngoại tuyến.
    - Kéo & thả (Drag and drop) file `.epub` hoặc chọn tệp trực tiếp từ máy tính để thêm vĩnh viễn vào Kệ Sách.
 
 3. **Hai Chế Độ Đọc Chuyên Nghiệp**:
@@ -79,7 +81,17 @@ python server.py
 ```
 Sau đó truy cập: [http://localhost:8080](http://localhost:8080)
 
-*Máy chủ `server.py` tích hợp sẵn bộ đệm âm thanh MP3 cục bộ (cache), hỗ trợ streaming giọng đọc tiếng Việt siêu mượt mà không bị gián đoạn hay phụ thuộc gói ngôn ngữ của Windows.*
+Máy chủ tổng hợp giọng đọc ngay trên máy bằng Sherpa-ONNX (`pip install sherpa-onnx`) và lưu đệm tệp WAV trong `cache_tts/`. Nội dung sách **không** được gửi tới dịch vụ bên ngoài; không tổng hợp được thì `/api/tts` trả lỗi 503. Lần đầu dùng một giọng, máy chủ tải mô hình từ HuggingFace.
+
+**Giọng dự phòng:** khi máy chủ lỗi (thử lại một lần), trình đọc chỉ chuyển sang giọng tiếng Việt cài sẵn trên máy (`localService`). Máy không có giọng này thì việc đọc tạm dừng và có thông báo.
+
+**Mạng nội bộ:** mặc định máy chủ chỉ nghe `127.0.0.1`. Muốn đọc từ điện thoại cùng mạng, chạy:
+```bash
+python server.py --lan
+```
+rồi mở `http://<IP-máy-tính>:8080`. Chế độ này không có xác thực, chỉ dùng trên mạng tin cậy.
+
+Khi mở bằng `file://`, trình đọc vẫn phát âm thanh từ máy chủ nhưng không đọc được danh sách mô hình đã tải (CORS chỉ cho `localhost`/`127.0.0.1`).
 
 ---
 
@@ -89,9 +101,12 @@ Sau đó truy cập: [http://localhost:8080](http://localhost:8080)
 web-reader/
 ├── index.html            # Giao diện chính Semantic HTML5
 ├── README.md             # Tài liệu hướng dẫn sử dụng
+├── server.py             # Máy chủ tĩnh + tổng hợp giọng đọc cục bộ
 ├── css/
 │   └── reader.css        # Hệ thống CSS Tokens, Typography, Themes, Animations, Modal Kho Giọng AI
 └── js/
+    ├── vendor/
+    │   └── jszip.min.js  # JSZip 3.10.1 đi kèm
     ├── sample-book.js    # Dữ liệu sách mẫu / khởi tạo
     ├── epub-parser.js    # Bộ bóc tách tệp EPUB (JSZip) client-side
     ├── voice-catalog.js  # Danh mục 25 giọng AI tiếng Việt & Quản lý tải IndexedDB
