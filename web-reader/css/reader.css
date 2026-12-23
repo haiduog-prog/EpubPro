@@ -2453,10 +2453,16 @@ button:active {
 
 .voice-progress-bar {
   height: 100%;
-  width: 0%;
+  width: 100%;
   background: #D97757;
   border-radius: var(--radius-full);
-  transition: width 0.15s ease-out;
+  animation: voice-progress-pulse 1.4s ease-in-out infinite alternate;
+}
+
+/* Máy chủ không báo phần trăm nên chỉ thể hiện là đang tải */
+@keyframes voice-progress-pulse {
+  from { opacity: 0.3; }
+  to { opacity: 1; }
 }
 
 /* Hàng nút bấm hành động trong Card */

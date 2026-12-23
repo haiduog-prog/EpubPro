@@ -125,12 +125,16 @@ class SherpaTtsManager:
             print(f"[TTS Engine] Đang tải model AI {info['name']} ({onnx_file}) từ HuggingFace...")
             req = urllib.request.Request(onnx_url, headers={'User-Agent': 'Mozilla/5.0'})
             temp_path = model_path + ".tmp"
-            with urllib.request.urlopen(req) as resp, open(temp_path, 'wb') as out:
+            with urllib.request.urlopen(req, timeout=30) as resp, open(temp_path, 'wb') as out:
+                expected = int(resp.headers.get('Content-Length') or 0)
                 while True:
                     chunk = resp.read(1024 * 1024)
                     if not chunk:
                         break
                     out.write(chunk)
+            # Mất mạng giữa chừng thì read() trả rỗng như khi hết file
+            if expected and os.path.getsize(temp_path) != expected:
+                raise IOError("Tải model bị ngắt giữa chừng")
             if os.path.exists(model_path):
                 try:
                     os.remove(model_path)

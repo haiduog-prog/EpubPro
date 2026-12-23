@@ -622,9 +622,10 @@ class EpubProReader {
    */
   async renderLibrary() {
     if (!this.dom.booksGrid) return;
-    this.dom.booksGrid.innerHTML = "";
 
     this.readingHistory = await this.storage.getHistory();
+    // Xóa lưới sau khi chờ xong: từ đây chạy đồng bộ nên hai lần gọi sát nhau không vẽ trùng thẻ
+    this.dom.booksGrid.innerHTML = "";
     const query = (this.librarySearchQuery || "").trim().toLowerCase();
     const filter = this.currentLibraryFilter;
 
@@ -1906,8 +1907,7 @@ class EpubProReader {
         <!-- Thanh tiến trình tải download -->
         <div class="voice-progress-container" id="progress-box-${voice.id}">
           <div class="voice-progress-labels">
-            <span id="progress-text-${voice.id}">Đang tải về máy...</span>
-            <span id="progress-percent-${voice.id}">0%</span>
+            <span id="progress-text-${voice.id}">Đang tải ${voice.downloadSize}, có thể mất vài phút</span>
           </div>
           <div class="voice-progress-track">
             <div class="voice-progress-bar" id="progress-bar-${voice.id}"></div>
@@ -1972,17 +1972,11 @@ class EpubProReader {
         } else {
           // Bắt đầu tải mô hình từ HuggingFace về máy
           btnDownload.disabled = true;
-          btnDownload.textContent = "Đang kết nối...";
+          btnDownload.textContent = "Đang tải...";
           const progressBox = card.querySelector(`#progress-box-${voice.id}`);
-          const progressBar = card.querySelector(`#progress-bar-${voice.id}`);
-          const progressPercent = card.querySelector(`#progress-percent-${voice.id}`);
           if (progressBox) progressBox.classList.add("active");
 
-          const success = await window.TtsVoiceStorage.downloadModel(voice.id, (p) => {
-            const pct = Math.round(p * 100);
-            if (progressBar) progressBar.style.width = `${pct}%`;
-            if (progressPercent) progressPercent.textContent = `${pct}%`;
-          });
+          const success = await window.TtsVoiceStorage.downloadModel(voice.id);
 
           if (success) {
             this.tts.downloadedVoiceIds.add(voice.id);
@@ -1994,7 +1988,7 @@ class EpubProReader {
             this.showToast(`Đã tải thành công giọng AI ${voice.displayName}`);
             this.restartTtsWithNewVoice();
           } else {
-            this.showToast(`Không thể tải mô hình giọng đọc ${voice.displayName}. Vui lòng thử lại.`);
+            this.showToast(`Chưa tải được giọng ${voice.displayName}. Hãy kiểm tra mạng và bảo đảm 'python server.py' đang chạy.`);
             if (progressBox) progressBox.classList.remove("active");
             btnDownload.disabled = false;
             btnDownload.textContent = `📥 Tải về (${voice.downloadSize})`;
@@ -2178,7 +2172,7 @@ class EpubProReader {
   }
 
   /**
-   * Xử lý thay đổi tốc độ đọc
+   * Xử lý thay đổi tốc độ đọc. Câu đang phát đổi tốc độ ngay, các câu sau được tổng hợp theo tốc độ mới.
    *
    * @param {number} speed Tốc độ phát (0.75 - 2.0)
    */
@@ -2188,15 +2182,9 @@ class EpubProReader {
     if (this.dom.ttsBarSpeedSelect) this.dom.ttsBarSpeedSelect.value = String(speed);
     if (this.tts.isPlaying) {
       if (!this.tts.useWebSpeech && this.audioPlayer && !this.audioPlayer.paused) {
-        const catalog = window.TtsVoiceCatalog || [];
-        const currentModel = catalog.find(v => v.id === this.tts.selectedAiVoiceId) || { id: "ngoc_ngan" };
-        let effectiveRate = this.tts.speed;
-        if (currentModel.id === "ngoc_ngan") effectiveRate *= 0.92;
-        else if (currentModel.id === "quang_minh") effectiveRate *= 0.96;
-        else if (currentModel.id === "ban_mai") effectiveRate *= 1.05;
-        else if (currentModel.id === "tran_thanh") effectiveRate *= 1.10;
-        else if (currentModel.id === "deep_man" || currentModel.id === "duy") effectiveRate *= 0.88;
-        this.audioPlayer.playbackRate = Math.min(2.0, Math.max(0.5, effectiveRate));
+        // Câu đang phát đã được máy chủ tổng hợp theo tốc độ cũ nên chỉ bù phần chênh lệch
+        this.audioPlayer.playbackRate = speed / this.tts.audioSpeed;
+        this.tts.audioKey = `${this.tts.selectedAiVoiceId}|${speed}`;
       } else {
         this.playTtsChunk(this.tts.currentChunkIndex);
       }
@@ -2363,8 +2351,11 @@ class EpubProReader {
    */
   startServerAudio(audioUrl, chunkIndex, session, attempt) {
     if (session !== this.tts.session) return;
+    // Lần thử lại dùng URL cũ, trong khi người dùng có thể đã đổi tốc độ
+    const speed = parseFloat(new URL(audioUrl).searchParams.get("speed")) || 1;
     this.audioPlayer.src = audioUrl;
-    this.audioPlayer.playbackRate = 1.0;
+    this.audioPlayer.playbackRate = this.tts.speed / speed;
+    this.tts.audioSpeed = speed;
     this.tts.audioKey = `${this.tts.selectedAiVoiceId}|${this.tts.speed}`;
     this.playServerAudio(audioUrl, chunkIndex, session, attempt);
   }

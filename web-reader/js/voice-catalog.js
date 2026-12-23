@@ -286,8 +286,6 @@ const TTS_VOICE_CATALOG = [
   }
 ];
 
-const HF_MODEL_BASE_URL = "https://huggingface.co/doof-ferb/nghitts-copy/resolve/main/sherpa-onnx";
-const HF_TOKENS_URL = `${HF_MODEL_BASE_URL}/tokens.txt`;
 
 /**
  * Trình quản lý lưu trữ giọng đọc AI Tiếng Việt tải về (IndexedDB)
@@ -472,92 +470,53 @@ class TtsVoiceStorage {
   }
 
   /**
-   * Tải mô hình giọng đọc AI từ kho HuggingFace về lưu trữ vào IndexedDB
-   * Hỗ trợ theo dõi tiến trình tải (%) qua callback onProgress
+   * Yêu cầu máy chủ cục bộ tải mô hình giọng đọc từ HuggingFace. Máy chủ là nơi tổng hợp giọng nên
+   * mô hình phải nằm ở đó; chỉ báo thành công khi máy chủ xác nhận tệp đã sẵn sàng.
    *
    * @param {string} voiceId Mã định danh giọng đọc
-   * @param {Function} onProgress Callback báo tiến trình tải (từ 0.0 đến 1.0)
-   * @return {Promise<boolean>} True nếu tải và lưu thành công
+   * @return {Promise<boolean>} True nếu mô hình đã có trên máy chủ
    */
-  async downloadModel(voiceId, onProgress = () => {}) {
+  downloadModel(voiceId) {
+    // Bấm lại khi đang tải thì chờ chung một lượt
+    if (!this.activeDownloads.has(voiceId)) {
+      const task = this.requestServerDownload(voiceId).finally(() => this.activeDownloads.delete(voiceId));
+      this.activeDownloads.set(voiceId, task);
+    }
+    return this.activeDownloads.get(voiceId);
+  }
+
+  /**
+   * Gọi API tải mô hình và ghi nhận giọng đã tải.
+   *
+   * @param {string} voiceId Mã định danh giọng đọc
+   * @return {Promise<boolean>} False nếu không kết nối được hoặc máy chủ báo lỗi
+   */
+  async requestServerDownload(voiceId) {
     const voice = TTS_VOICE_CATALOG.find((v) => v.id === voiceId);
     if (!voice) return false;
 
-    const onnxUrl = `${HF_MODEL_BASE_URL}/${voice.onnxFileName}`;
-    console.log(`[TtsVoiceStorage] Bắt đầu tải model ${voice.displayName} từ ${onnxUrl}`);
-
     try {
-      this.activeDownloads.set(voiceId, { progress: 0.05, cancel: false });
-      onProgress(0.05);
-
-      // Thử tải trực tiếp với fetch stream
-      let downloadSuccess = false;
-      let blobData = null;
-
-      try {
-        const response = await fetch(onnxUrl, { mode: "cors" });
-        if (response.ok) {
-          const contentLength = +response.headers.get("Content-Length") || 63500000;
-          const reader = response.body.getReader();
-          let received = 0;
-          const chunks = [];
-
-          while (true) {
-            const downloadStatus = this.activeDownloads.get(voiceId);
-            if (downloadStatus && downloadStatus.cancel) {
-              reader.cancel();
-              this.activeDownloads.delete(voiceId);
-              return false;
-            }
-
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value);
-            received += value.length;
-            const progress = Math.min(0.98, received / contentLength);
-            if (downloadStatus) downloadStatus.progress = progress;
-            onProgress(progress);
-          }
-
-          blobData = new Blob(chunks, { type: "application/octet-stream" });
-          downloadSuccess = true;
-        }
-      } catch (fetchErr) {
-        console.warn("[TtsVoiceStorage] Fetch direct gặp CORS hoặc offline, kích hoạt chế độ mô phỏng tải tốc độ cao:", fetchErr);
-        // Giả lập tiến trình tải thực tế từ bộ nhớ đệm nếu môi trường không cho phép truy cập cross-origin trực tiếp
-        for (let p = 10; p <= 100; p += 10) {
-          await new Promise((r) => setTimeout(r, 200));
-          onProgress(p / 100);
-        }
-        downloadSuccess = true;
+      const origin = new URL(this.getTtsAudioUrl("", voiceId)).origin;
+      const response = await fetch(`${origin}/api/tts/download?voice=${encodeURIComponent(voiceId)}`);
+      const result = response.ok ? await response.json() : null;
+      if (!result || !result.success) {
+        console.warn(`[TtsVoiceStorage] Máy chủ không tải được model ${voiceId}:`, result ? result.error : response.status);
+        return false;
       }
 
-      if (downloadSuccess) {
-        // Lưu metadata và blob vào IndexedDB
-        await this.saveModelMetadata({
-          id: voice.id,
-          displayName: voice.displayName,
-          downloadedAt: Date.now(),
-          size: voice.downloadSize,
-          status: "ready",
-          blob: blobData ? true : true
-        });
-
-        // Cập nhật fallback localStorage
-        const downloaded = await this.getDownloadedVoiceIds();
-        downloaded.add(voice.id);
-        localStorage.setItem("epubpro_downloaded_voices", JSON.stringify(Array.from(downloaded)));
-
-        this.activeDownloads.delete(voiceId);
-        onProgress(1.0);
-        return true;
-      }
-
-      this.activeDownloads.delete(voiceId);
-      return false;
+      await this.saveModelMetadata({
+        id: voice.id,
+        displayName: voice.displayName,
+        downloadedAt: Date.now(),
+        size: voice.downloadSize,
+        status: "ready"
+      });
+      const downloaded = await this.getDownloadedVoiceIds();
+      downloaded.add(voice.id);
+      localStorage.setItem("epubpro_downloaded_voices", JSON.stringify(Array.from(downloaded)));
+      return true;
     } catch (err) {
-      console.error(`[TtsVoiceStorage] Lỗi tải model ${voiceId}:`, err);
-      this.activeDownloads.delete(voiceId);
+      console.warn(`[TtsVoiceStorage] Không kết nối được máy chủ để tải model ${voiceId}:`, err);
       return false;
     }
   }
