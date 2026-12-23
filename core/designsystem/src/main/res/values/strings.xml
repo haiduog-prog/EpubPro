@@ -99,12 +99,19 @@
 
     <!-- Profile Screen -->
     <string name="profile_title">Cá nhân</string>
+    <string name="profile_section_reading">Đọc và nghe</string>
+    <string name="profile_appearance_row_title">Màu và sáng/tối</string>
+    <string name="profile_audio_summary_format">%1$s · %2$sx</string>
+    <string name="profile_voice_system">Giọng hệ thống</string>
+    <string name="profile_voice_none">Chưa chọn giọng</string>
+    <string name="profile_reading_summary_format">%1$s · %2$s · %3$s</string>
+    <string name="profile_reading_summary_no_font_format">%1$s · %2$s</string>
+    <string name="profile_font_size_format">%1$s sp</string>
+    <string name="profile_page_turn_scroll">Cuộn dọc</string>
+    <string name="profile_footer_version_format">EpubPro %1$s</string>
     <string name="profile_section_sync">Đồng bộ dữ liệu</string>
     <string name="profile_drive_sync_title">Đồng bộ Drive</string>
     <string name="profile_drive_sync_subtitle">Tự động sao lưu, khôi phục và đồng bộ giữa các thiết bị</string>
-    <string name="profile_section_settings">Cài đặt</string>
-    <string name="profile_nav_custom_title">Tùy chỉnh thanh điều hướng</string>
-    <string name="profile_nav_custom_subtitle">Chọn tab hiện trực tiếp. Tab ẩn vẫn mở được trong nút Thêm.</string>
     <string name="profile_appearance_title">Giao diện</string>
     <string name="profile_appearance_summary_format">%1$s · %2$s</string>
     <string name="appearance_sheet_title">Giao diện &amp; màu chủ đạo</string>
@@ -150,24 +157,14 @@
     <string name="accent_color_pink">Hồng</string>
     <string name="accent_color_brown">Nâu</string>
     <string name="profile_reader_defaults_title">Mặc định đọc</string>
-    <string name="profile_reader_defaults_subtitle">Áp dụng cho EPUB, Chế độ đọc và chế độ Văn bản PDF.</string>
-    <string name="profile_audio_settings_title">Cài đặt âm thanh</string>
-    <string name="profile_audio_settings_subtitle">Ngôn ngữ đọc / Chọn giọng đọc / Tốc độ đọc / Tự đọc chương tiếp / Bong bóng audio</string>
-    <string name="profile_highlight_tags_title">Tag highlight</string>
-    <string name="profile_highlight_tags_subtitle">Sửa nhãn</string>
+    <string name="profile_audio_settings_title">Giọng đọc và âm thanh</string>
     <string name="profile_section_advanced">Nâng cao</string>
     <string name="profile_content_filter_title">Lọc nội dung</string>
-    <string name="profile_coming_soon">Sắp có</string>
     <string name="profile_content_filter_subtitle">Xóa các đoạn văn bản chứa từ khóa</string>
-    <string name="profile_page_turn_gesture_title">Cử chỉ vuốt &amp; Chuyển trang</string>
-    <string name="profile_page_turn_gesture_subtitle">Phím âm lượng, chạm mép màn hình, cuộn dọc</string>
-    <string name="profile_auto_resume_last_book_title">Tự động mở truyện vừa đọc</string>
-    <string name="profile_auto_resume_last_book_subtitle">Mở thẳng vào chương sách đang đọc dở khi khởi động ứng dụng</string>
-    <string name="profile_stat_books_title">Đã đọc</string>
-    <string name="profile_stat_streak_title">Ngày liên tục</string>
-    <string name="profile_stat_hours_title">Giờ đọc</string>
-    <string name="profile_vip_badge">VIP</string>
-    <string name="profile_footer_version_note">EpubPro v2.4.0 • Made with ❤️ for Book Lovers</string>
+    <string name="profile_page_turn_gesture_title">Chuyển trang</string>
+    <string name="profile_page_turn_gesture_subtitle">Vùng chạm, hiệu ứng, nút âm lượng</string>
+    <string name="profile_auto_resume_last_book_title">Mở tiếp truyện đang đọc</string>
+    <string name="profile_auto_resume_last_book_subtitle">Khi mở ứng dụng</string>
     <string name="profile_navigate_to_format">Đi tới %1$s</string>
 
     <!-- Audio Settings Screen -->
@@ -285,6 +282,8 @@
     <string name="reading_defaults_line_spacing">Khoảng cách dòng</string>
     <string name="reading_defaults_font_family">PHÔNG CHỮ</string>
     <string name="reading_defaults_font_serif">Có chân</string>
+    <string name="reading_defaults_font_sans">Không chân</string>
+    <string name="reading_defaults_font_mono">Đơn cách</string>
     <string name="reading_defaults_font_lora">Lora</string>
     <string name="reading_defaults_font_source_serif">Source Serif</string>
     <string name="reading_defaults_font_kindle">K</string>
@@ -484,7 +483,7 @@
     <string name="online_novel_read_online">Đọc chương</string>
     <string name="online_novel_version_translated">Bản Dịch Tiếng Việt</string>
     <string name="online_novel_version_original">Bản Gốc</string>
-    <string name="server_settings_title">Cấu hình Server Backend</string>
+    <string name="server_settings_title">Máy chủ</string>
     <string name="server_settings_subtitle">Địa chỉ API backend, kiểm tra kết nối</string>
     <string name="server_url_label">URL API Backend</string>
     <string name="server_preset_emulator">Máy ảo (10.0.2.2)</string>
@@ -693,18 +692,14 @@
     <string name="auth_logout_confirm_msg">Bạn có chắc chắn muốn đăng xuất khỏi tài khoản \"%1$s\" không?</string>
     <string name="auth_logout_success">Đã đăng xuất tài khoản thành công.</string>
     <string name="auth_btn_logout">Đăng xuất</string>
-    <string name="auth_profile_guest_title">Chưa đăng nhập</string>
-    <string name="auth_profile_guest_subtitle">Đăng nhập để đồng bộ tiến trình đọc, ghi chú &amp; Book Bible</string>
+    <string name="auth_profile_guest_subtitle">Đồng bộ tiến trình đọc, ghi chú và Book Bible</string>
     <string name="auth_profile_btn_login">Đăng nhập</string>
     <string name="auth_profile_membership_badge">Thành viên EpubPro</string>
     <string name="auth_profile_stat_books">Sách đã đọc</string>
     <string name="auth_profile_stat_streak">Ngày streak</string>
     <string name="auth_profile_stat_hours">Giờ đọc</string>
-    <string name="auth_profile_section_account">Tài khoản</string>
     <string name="auth_profile_edit_account_title">Thông tin tài khoản</string>
-    <string name="auth_profile_edit_account_subtitle">Xem chi tiết email và thông tin cá nhân</string>
     <string name="auth_profile_logout_title">Đăng xuất</string>
-    <string name="auth_profile_logout_subtitle">Thoát khỏi phiên làm việc hiện tại</string>
     <string name="auth_account_detail_id">Mã định danh (UID)</string>
     <string name="auth_account_detail_email">Địa chỉ Email</string>
     <string name="auth_account_detail_name">Tên hiển thị</string>
@@ -859,7 +854,7 @@
     <string name="convert_name_save">Lưu Name</string>
     <string name="convert_name_entry">%1$s = %2$s</string>
     <string name="convert_dictionaries_title">Từ điển Convert</string>
-    <string name="convert_dictionaries_subtitle">Nhập VietPhrase, Names, Phiên âm cho Convert Hán-Việt</string>
+    <string name="convert_dictionaries_subtitle">VietPhrase, Names, Phiên âm</string>
     <string name="convert_dictionaries_description">Nhập file văn bản định dạng QuickTranslator (mỗi dòng: 中文=nghĩa). Ứng dụng không kèm sẵn từ điển. File lớn có thể mất vài chục giây để xử lý.</string>
     <string name="convert_dictionary_names">Names (tên riêng chung)</string>
     <string name="convert_dictionary_names_file">Thường là Names.txt</string>

@@ -8,12 +8,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.ScreenLockPortrait
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.ScreenLockPortrait
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,8 +63,8 @@ fun AppLockSettingsSection(manager: AppLockManager, modifier: Modifier = Modifie
     val canToggle = activity != null && !toggling &&
         (settings.enabled || availability == BiometricAvailability.AVAILABLE)
 
-    ProfileSectionCard(title = stringResource(R.string.app_lock_section_title), modifier = modifier) {
-        ProfileSwitchItem(
+    ProfileSection(title = stringResource(R.string.app_lock_section_title), modifier = modifier) {
+        ProfileToggleRow(
             title = stringResource(R.string.app_lock_setting_title),
             subtitle = stringResource(
                 if (settings.enabled || availability == BiometricAvailability.AVAILABLE) {
@@ -75,11 +73,11 @@ fun AppLockSettingsSection(manager: AppLockManager, modifier: Modifier = Modifie
                     R.string.app_lock_setting_unavailable
                 }
             ),
-            icon = Icons.Default.Fingerprint,
+            icon = Icons.Outlined.Fingerprint,
             checked = settings.enabled,
             enabled = canToggle,
             onCheckedChange = { target ->
-                val host = activity ?: return@ProfileSwitchItem
+                val host = activity ?: return@ProfileToggleRow
                 toggling = true
                 scope.launch {
                     try {
@@ -93,18 +91,16 @@ fun AppLockSettingsSection(manager: AppLockManager, modifier: Modifier = Modifie
             }
         )
         if (settings.enabled) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ProfileCardItem(
+            ProfileNavRow(
                 title = stringResource(R.string.app_lock_delay_title),
                 subtitle = stringResource(settings.delay.labelRes()),
-                icon = Icons.Default.Timer,
+                icon = Icons.Outlined.Timer,
                 onClick = { showDelayDialog = true }
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            ProfileSwitchItem(
+            ProfileToggleRow(
                 title = stringResource(R.string.app_lock_secure_screen_title),
                 subtitle = stringResource(R.string.app_lock_secure_screen_subtitle),
-                icon = Icons.Default.ScreenLockPortrait,
+                icon = Icons.Outlined.ScreenLockPortrait,
                 checked = settings.secureScreen,
                 onCheckedChange = manager::setSecureScreen
             )

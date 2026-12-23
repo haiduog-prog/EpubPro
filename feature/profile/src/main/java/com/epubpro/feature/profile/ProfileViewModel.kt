@@ -5,10 +5,12 @@ import androidx.lifecycle.viewModelScope
 import com.epubpro.core.security.AppLockManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ServerPreferencesManager
+import com.epubpro.core.storage.TtsPreferencesManager
 import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.ReaderSettings
+import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.repository.AuthRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,6 +27,8 @@ import javax.inject.Inject
  * @param onlineNovelRepository Repository kho truyện trực tuyến.
  * @param readerPreferencesManager Trình quản lý cài đặt đọc sách.
  * @param authRepository Repository quản lý trạng thái xác thực và phiên đăng nhập.
+ * @param appLockManager Bộ điều phối khoá ứng dụng.
+ * @param ttsPreferencesManager Trình quản lý cài đặt đọc thành tiếng.
  */
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
@@ -32,10 +36,13 @@ class ProfileViewModel @Inject constructor(
     val onlineNovelRepository: OnlineNovelRepository,
     val readerPreferencesManager: ReaderPreferencesManager,
     private val authRepository: AuthRepository,
-    val appLockManager: AppLockManager
+    val appLockManager: AppLockManager,
+    ttsPreferencesManager: TtsPreferencesManager
 ) : ViewModel() {
 
     val readerSettings: StateFlow<ReaderSettings> = readerPreferencesManager.settings
+
+    val ttsSettings: StateFlow<TtsSettings> = ttsPreferencesManager.settingsFlow
 
     val baseUrl: StateFlow<String> = serverPreferencesManager.baseUrlFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), serverPreferencesManager.getBaseUrl())

@@ -7,7 +7,12 @@
 
 ## Architecture
 
-### Phong cách Data-Focused & Editorial cho màn hình Profile
+### Tab Cá nhân dạng danh sách phẳng (thay bố cục Data-Focused)
+- **Ngày**: 2026-12-23
+- **Chi tiết**: Tài khoản là một hàng trên cùng, các nhóm Đọc và nghe / Giao diện / Bảo mật / Nâng cao là hàng phẳng trên nền, dòng phụ hiện giá trị đang dùng. Đã bỏ ba ô thống kê và badge VIP vì app chưa từng ghi các số đó (`User.readingStreakDays`, `totalReadBooks`, `totalReadHours` luôn là giá trị mặc định); chỉ thêm lại khi có thống kê thật.
+- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/ProfileContent.kt`, `ProfileSettingsComponents.kt`, `ProfileFormatters.kt`
+
+### Phong cách Data-Focused & Editorial cho màn hình Profile (đã thay ngày 2026-12-23)
 - **Ngày**: 2026-08-27
 - **Chi tiết**: Áp dụng triết lý thiết kế Data-Focused từ Google Stitch cho tab Cá nhân: Nền sáng ấm (`#F8F9FA` / `#FCF9F8`), Avatar tròn 96dp có badge VIP pill ở góc dưới phải, 3 thẻ thống kê ngang (Đã đọc, Chuỗi ngày đọc với nền Terracotta `#D97757` ngọn lửa trắng, Giờ đọc với nền kem `#FFF7F2`) và các khối cài đặt dạng Card phân nhóm (Đồng bộ, Cài đặt ứng dụng, Nâng cao, Tài khoản).
 - **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/ProfileScreen.kt`, `core/designsystem/src/main/res/values/strings.xml`
