@@ -31,9 +31,19 @@ class ReadingDefaultsViewModel @Inject constructor(
         preferencesManager.updateSettings(transform)
     }
 
-    /** Đưa cài đặt đọc và cài đặt tải truyện web về mặc định. */
+    /**
+     * Đưa cài đặt đọc và cài đặt tải truyện web về mặc định.
+     * Giữ nguyên màu chủ đạo (kể cả màu tự chọn đã lưu), chế độ sáng/tối và tự mở sách khi khởi động vì không thuộc màn này.
+     */
     fun resetToDefault() {
-        preferencesManager.saveSettings(ReaderSettings())
+        update {
+            ReaderSettings(
+                appAccentTheme = it.appAccentTheme,
+                appThemeMode = it.appThemeMode,
+                appCustomAccentArgb = it.appCustomAccentArgb,
+                autoResumeLastBookOnStartup = it.autoResumeLastBookOnStartup
+            )
+        }
         webNovelPreferencesStore.reset()
     }
 

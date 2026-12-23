@@ -15,7 +15,7 @@ class CssInjectorHorizontalPaginationTest {
 
     @Test
     fun horizontalCssUsesOneViewportPageGeometryWithAsymmetricMargins() {
-        val css = CssInjector.generateCss(asymmetricSettings)
+        val css = CssInjector.generateCss(asymmetricSettings, 0xFF2B2623.toInt())
 
         assertTrue(css.contains("padding-left: 24px !important"))
         assertTrue(css.contains("padding-right: 12px !important"))

@@ -1,6 +1,5 @@
 package com.epubpro.core.reader.style
 
-import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.ReadingMode
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
@@ -11,8 +10,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class CssInjectorTest {
+
+    private companion object {
+        /** Màu nhấn mặc định cho các test không quan tâm tới highlight TTS. */
+        val ACCENT = 0xFF2B2623.toInt()
+    }
 
     @Test
     fun `generateMetaAndViewport returns valid non-scalable viewport`() {
@@ -30,29 +35,86 @@ class CssInjectorTest {
             lineHeightRatio = 1.6f
         )
 
-        val css = CssInjector.generateCss(sepiaSettings)
+        val css = CssInjector.generateCss(sepiaSettings, ACCENT)
         assertTrue("Should contain Sepia background", css.contains("#FBF0D9"))
         assertTrue("Should contain Sepia text color", css.contains("#4A3B32"))
         assertTrue("Should contain exact 17.5px font size", css.contains("17.5px"))
         assertTrue("Should contain text-align justify", css.contains("text-align: justify"))
     }
 
+    /** Kiểm tra mỗi chế độ nền sinh đúng cặp màu nền/chữ trang đọc. */
     @Test
-    fun `generateCss applies TTS highlight colors matching accent theme and reader polarity`() {
-        val warmLight = CssInjector.generateCss(
-            ReaderSettings(themeMode = ReaderThemeMode.PAPER, appAccentTheme = AppAccentTheme.WARM_PAPER)
+    fun `generateCss uses the page colors of every theme mode`() {
+        val expected = mapOf(
+            ReaderThemeMode.LIGHT to ("#FFFFFF" to "#0F172A"),
+            ReaderThemeMode.DARK to ("#0F172A" to "#F8FAFC"),
+            ReaderThemeMode.SEPIA to ("#FBF0D9" to "#4A3B32"),
+            ReaderThemeMode.PAPER to ("#F5F0E8" to "#3C3530"),
+            ReaderThemeMode.MIDNIGHT to ("#000000" to "#AAAAAA")
         )
-        assertTrue(warmLight.contains("#2B2623"))
+        assertEquals(ReaderThemeMode.entries.toSet(), expected.keys)
 
-        val pureInkDark = CssInjector.generateCss(
-            ReaderSettings(themeMode = ReaderThemeMode.DARK, appAccentTheme = AppAccentTheme.PURE_INK)
-        )
-        assertTrue(pureInkDark.contains("#F4F4F5"))
+        expected.forEach { (mode, colors) ->
+            val css = CssInjector.generateCss(ReaderSettings(themeMode = mode), ACCENT)
+            assertTrue("$mode background", css.contains("background-color: ${colors.first} !important"))
+            assertTrue("$mode text", css.contains("color: ${colors.second} !important"))
+        }
+    }
 
-        val terracottaLight = CssInjector.generateCss(
-            ReaderSettings(themeMode = ReaderThemeMode.LIGHT, appAccentTheme = AppAccentTheme.TERRACOTTA)
+    /** Kiểm tra màu nhấn tùy ý được dùng làm viền và nền rgba của đoạn TTS đang đọc. */
+    @Test
+    fun `generateCss applies TTS highlight from an arbitrary accent color`() {
+        val css = CssInjector.generateCss(
+            ReaderSettings(themeMode = ReaderThemeMode.LIGHT),
+            0xFF1E88E5.toInt()
         )
-        assertTrue(terracottaLight.contains("#D97757"))
+        assertTrue(css.contains("border-left: 3px solid #1E88E5 !important"))
+        assertTrue(css.contains("rgba(30, 136, 229, 0.16)"))
+    }
+
+    /** Kiểm tra độ đậm highlight theo màu có sắc/trung tính và nền sáng/tối, gồm cả MIDNIGHT. */
+    @Test
+    fun `resolveTtsHighlightColors picks alpha by chroma and reader polarity`() {
+        val chromatic = 0xFFD97757.toInt()
+        val neutral = 0xFF2B2623.toInt()
+        listOf(ReaderThemeMode.LIGHT, ReaderThemeMode.SEPIA, ReaderThemeMode.PAPER).forEach { mode ->
+            assertEquals(
+                "rgba(217, 119, 87, 0.16)" to "#D97757",
+                CssInjector.resolveTtsHighlightColors(chromatic, mode)
+            )
+            assertEquals(
+                "rgba(43, 38, 35, 0.09)" to "#2B2623",
+                CssInjector.resolveTtsHighlightColors(neutral, mode)
+            )
+        }
+        listOf(ReaderThemeMode.DARK, ReaderThemeMode.MIDNIGHT).forEach { mode ->
+            assertEquals(
+                "rgba(217, 119, 87, 0.24)" to "#D97757",
+                CssInjector.resolveTtsHighlightColors(chromatic, mode)
+            )
+            assertEquals(
+                "rgba(43, 38, 35, 0.14)" to "#2B2623",
+                CssInjector.resolveTtsHighlightColors(neutral, mode)
+            )
+        }
+    }
+
+    /** Kiểm tra số thập phân trong CSS vẫn dùng dấu chấm khi Locale mặc định là tiếng Việt. */
+    @Test
+    fun `generateCss keeps dot decimal separator under vietnamese locale`() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("vi", "VN"))
+            val css = CssInjector.generateCss(
+                ReaderSettings(themeMode = ReaderThemeMode.DARK, fontSizeSp = 17.5f),
+                0xFF1E88E5.toInt()
+            )
+            assertTrue(css.contains("rgba(30, 136, 229, 0.24)"))
+            assertTrue(css.contains("17.5px"))
+            assertFalse(css.contains("0,24"))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test
@@ -62,7 +124,7 @@ class CssInjectorTest {
             isHorizontalPagination = true
         )
 
-        val css = CssInjector.generateCss(horizontalSettings)
+        val css = CssInjector.generateCss(horizontalSettings, ACCENT)
         assertTrue(css.contains("column-width:"))
         assertTrue(css.contains("column-gap:"))
         assertTrue(css.contains("overflow: hidden !important"))
@@ -75,7 +137,7 @@ class CssInjectorTest {
             isHorizontalPagination = false
         )
 
-        val css = CssInjector.generateCss(scrollSettings)
+        val css = CssInjector.generateCss(scrollSettings, ACCENT)
         assertTrue(css.contains("overflow-y: auto !important"))
         assertTrue(css.contains("overflow-x: hidden !important"))
         assertFalse(css.contains("column-width:"))
@@ -187,7 +249,7 @@ class CssInjectorTest {
         val maliciousSettings = ReaderSettings(
             fontFamily = "Roboto; } body { display: none; /*"
         )
-        val css = CssInjector.generateCss(maliciousSettings)
+        val css = CssInjector.generateCss(maliciousSettings, ACCENT)
         assertFalse(css.contains("body { display: none;"))
         assertTrue(css.contains("font-family: Roboto  body  display none, serif, sans-serif !important;"))
         org.junit.Assert.assertEquals("serif", CssInjector.sanitizeFontFamily(";;;{}/*"))

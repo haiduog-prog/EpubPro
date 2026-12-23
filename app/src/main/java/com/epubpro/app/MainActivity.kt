@@ -1,19 +1,27 @@
 package com.epubpro.app
 
+import android.app.UiModeManager
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toArgb
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -23,8 +31,9 @@ import com.epubpro.app.intent.ExternalBookImportHandler
 import com.epubpro.app.intent.SharedLinkParser
 import com.epubpro.app.navigation.AppNavHost
 import com.epubpro.app.shortcut.BookEntryContract
-import com.epubpro.core.designsystem.theme.EpubProAccentPalette
+import com.epubpro.core.designsystem.theme.EpubProAccentColors
 import com.epubpro.core.designsystem.theme.EpubProTheme
+import com.epubpro.core.designsystem.theme.resolveAccentColors
 import com.epubpro.core.security.AppLockGate
 import com.epubpro.core.security.AppLockManager
 import com.epubpro.core.reader.tts.TtsOpenBookContract
@@ -83,26 +92,45 @@ class MainActivity : FragmentActivity() {
         }
         collectNotices()
 
-        enableEdgeToEdge()
+        // Đặt thanh hệ thống và nền cửa sổ trước khung hình Compose đầu tiên để không chớp sai màu.
+        applyStartupWindowTheme()
         setContent {
-            val readerSettings by readerPreferencesManager.settings.collectAsState()
+            // Chỉ theo dõi các trường giao diện để đổi cài đặt đọc không recompose gốc app.
+            val settingsState = readerPreferencesManager.settings.collectAsState()
+            val appThemeMode by remember { derivedStateOf { settingsState.value.appThemeMode } }
+            val appAccentTheme by remember { derivedStateOf { settingsState.value.appAccentTheme } }
+            val appCustomAccentArgb by remember { derivedStateOf { settingsState.value.appCustomAccentArgb } }
             val systemDark = isSystemInDarkTheme()
-            val useDarkTheme = when (readerSettings.appThemeMode) {
+            val useDarkTheme = when (appThemeMode) {
                 AppThemeMode.LIGHT -> false
                 AppThemeMode.DARK -> true
                 AppThemeMode.SYSTEM -> systemDark
             }
-            val accentPalette = EpubProAccentPalette.fromName(readerSettings.appAccentTheme.name)
-            val hostView = LocalView.current
-            LaunchedEffect(useDarkTheme) {
-                val controller = WindowCompat.getInsetsController(window, hostView)
-                controller.isAppearanceLightStatusBars = !useDarkTheme
-                controller.isAppearanceLightNavigationBars = !useDarkTheme
+            val accentColors = remember(appAccentTheme, appCustomAccentArgb) {
+                resolveAccentColors(appAccentTheme.name, appCustomAccentArgb)
+            }
+            val windowBackgroundArgb = backgroundArgb(accentColors, useDarkTheme)
+            // Khai báo trước EpubProTheme để chạy trước effect của Reader, Reader ghi đè sau cùng.
+            DisposableEffect(useDarkTheme, windowBackgroundArgb) {
+                applyWindowTheme(useDarkTheme, windowBackgroundArgb)
+                onDispose { }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                LaunchedEffect(appThemeMode) {
+                    // Để cửa sổ khởi động của hệ thống đúng màu. AUTO ở cấp ứng dụng nghĩa là theo hệ thống.
+                    getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
+                        when (appThemeMode) {
+                            AppThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                            AppThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+                            AppThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                        }
+                    )
+                }
             }
 
             EpubProTheme(
                 darkTheme = useDarkTheme,
-                accentPalette = accentPalette
+                accentColors = accentColors
             ) {
                 val navController = rememberNavController()
                 // Khoá app phủ lên trên điều hướng; khi khoá tắt chỉ vẽ AppNavHost như trước.
@@ -118,6 +146,51 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Áp giao diện cửa sổ theo cài đặt đã lưu và chế độ hệ thống, dùng trước khi dựng Compose.
+     */
+    private fun applyStartupWindowTheme() {
+        val settings = readerPreferencesManager.getSettings()
+        val useDarkTheme = when (settings.appThemeMode) {
+            AppThemeMode.LIGHT -> false
+            AppThemeMode.DARK -> true
+            AppThemeMode.SYSTEM -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        val accentColors = resolveAccentColors(settings.appAccentTheme.name, settings.appCustomAccentArgb)
+        applyWindowTheme(useDarkTheme, backgroundArgb(accentColors, useDarkTheme))
+    }
+
+    /**
+     * Lấy màu nền của bộ màu nhận diện theo chế độ sáng/tối.
+     *
+     * @param accentColors Cặp bảng màu đang chọn.
+     * @param useDarkTheme `true` nếu đang dùng nền tối.
+     * @return Màu nền dạng ARGB.
+     */
+    private fun backgroundArgb(accentColors: EpubProAccentColors, useDarkTheme: Boolean): Int {
+        val colorScheme = if (useDarkTheme) accentColors.darkColorScheme else accentColors.lightColorScheme
+        return colorScheme.background.toArgb()
+    }
+
+    /**
+     * Đồng bộ thanh hệ thống edge-to-edge và nền cửa sổ với theme của app (có thể khác theme hệ thống).
+     *
+     * @param useDarkTheme `true` nếu app đang dùng nền tối.
+     * @param backgroundArgb Màu nền cửa sổ dạng ARGB.
+     */
+    private fun applyWindowTheme(useDarkTheme: Boolean, backgroundArgb: Int) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { useDarkTheme },
+            // Hai lớp phủ trùng mặc định của enableEdgeToEdge().
+            navigationBarStyle = SystemBarStyle.auto(
+                Color.argb(0xe6, 0xff, 0xff, 0xff),
+                Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+            ) { useDarkTheme }
+        )
+        window.setBackgroundDrawable(ColorDrawable(backgroundArgb))
     }
 
     /**

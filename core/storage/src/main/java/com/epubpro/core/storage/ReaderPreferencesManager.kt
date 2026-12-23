@@ -3,6 +3,7 @@ package com.epubpro.core.storage
 import android.content.Context
 import android.content.SharedPreferences
 import com.epubpro.domain.model.AppAccentTheme
+import com.epubpro.domain.model.DEFAULT_CUSTOM_ACCENT_ARGB
 import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.ReaderEngineType
 import com.epubpro.domain.model.ReaderSettings
@@ -73,7 +74,8 @@ class ReaderPreferencesManager @Inject constructor(
             isHorizontalPagination = readingMode == ReadingMode.FLIP,
             tapZoneActions = tapZoneActions,
             pageTurnSpeedMs = normalizePageTurnSpeed(settings.pageTurnSpeedMs),
-            brightness = settings.brightness.coerceIn(0.0f, 1.0f)
+            brightness = settings.brightness.coerceIn(0.0f, 1.0f),
+            appCustomAccentArgb = opaque(settings.appCustomAccentArgb)
         )
 
         prefs.edit()
@@ -104,6 +106,7 @@ class ReaderPreferencesManager @Inject constructor(
             .putBoolean(KEY_AUTO_RESUME_LAST_BOOK, normalized.autoResumeLastBookOnStartup)
             .putString(KEY_APP_ACCENT_THEME, normalized.appAccentTheme.name)
             .putString(KEY_APP_THEME_MODE, normalized.appThemeMode.name)
+            .putInt(KEY_APP_CUSTOM_ACCENT_ARGB, normalized.appCustomAccentArgb)
             .apply()
         _settings.value = normalized
     }
@@ -124,6 +127,16 @@ class ReaderPreferencesManager @Inject constructor(
      */
     fun setAppAccentTheme(accentTheme: AppAccentTheme) {
         updateSettings { it.copy(appAccentTheme = accentTheme) }
+    }
+
+    /**
+     * Chuyển sang màu chủ đạo tự chọn: lưu cùng lúc chủ đề [AppAccentTheme.CUSTOM] và màu gốc
+     * để giao diện không đi qua trạng thái trung gian.
+     *
+     * @param argb Màu gốc dạng ARGB; kênh alpha bị ép thành đục.
+     */
+    fun setAppCustomAccent(argb: Int) {
+        updateSettings { it.copy(appAccentTheme = AppAccentTheme.CUSTOM, appCustomAccentArgb = argb) }
     }
 
     /**
@@ -175,7 +188,8 @@ class ReaderPreferencesManager @Inject constructor(
             brightness = prefs.getFloat(KEY_READER_BRIGHTNESS, 0.5f).coerceIn(0.0f, 1.0f),
             autoResumeLastBookOnStartup = prefs.getBoolean(KEY_AUTO_RESUME_LAST_BOOK, false),
             appAccentTheme = enumPreference(KEY_APP_ACCENT_THEME, AppAccentTheme.WARM_PAPER),
-            appThemeMode = enumPreference(KEY_APP_THEME_MODE, AppThemeMode.LIGHT)
+            appThemeMode = enumPreference(KEY_APP_THEME_MODE, AppThemeMode.LIGHT),
+            appCustomAccentArgb = opaque(prefs.getInt(KEY_APP_CUSTOM_ACCENT_ARGB, DEFAULT_CUSTOM_ACCENT_ARGB))
         )
     }
 
@@ -282,6 +296,14 @@ class ReaderPreferencesManager @Inject constructor(
         )
     }
 
+    /**
+     * Ép một màu về dạng đục.
+     *
+     * @param argb Màu dạng ARGB.
+     * @return Cùng màu với kênh alpha `FF`.
+     */
+    private fun opaque(argb: Int): Int = argb or 0xFF000000.toInt()
+
     private inline fun <reified T : Enum<T>> enumPreference(key: String, fallback: T): T {
         val name = prefs.getString(key, fallback.name) ?: fallback.name
         return runCatching { enumValueOf<T>(name) }.getOrDefault(fallback)
@@ -323,6 +345,7 @@ class ReaderPreferencesManager @Inject constructor(
         private const val KEY_AUTO_RESUME_LAST_BOOK = "auto_resume_last_book_on_startup"
         private const val KEY_APP_ACCENT_THEME = "app_accent_theme"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
+        private const val KEY_APP_CUSTOM_ACCENT_ARGB = "app_custom_accent_argb"
         private const val KEY_FILTER_ENABLED = "content_filter_enabled"
         private const val KEY_FILTER_RULES = "content_filter_rules"
     }

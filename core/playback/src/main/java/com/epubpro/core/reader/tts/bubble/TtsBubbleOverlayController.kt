@@ -19,7 +19,9 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.epubpro.domain.model.ReaderSettings
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 /**
@@ -29,6 +31,7 @@ import kotlin.math.roundToInt
 class TtsBubbleOverlayController(
     context: Context,
     private val callbacks: TtsBubbleOverlayCallbacks,
+    private val readerSettings: StateFlow<ReaderSettings>,
     initialPosition: TtsBubblePosition = TtsBubblePosition.Default
 ) : ComponentCallbacks, AutoCloseable {
     private val appContext = context.applicationContext
@@ -140,7 +143,12 @@ class TtsBubbleOverlayController(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 val state by renderState.collectAsState()
-                TtsBubbleTheme {
+                val settings by readerSettings.collectAsState()
+                TtsBubbleTheme(
+                    settings.appThemeMode,
+                    settings.appAccentTheme,
+                    settings.appCustomAccentArgb
+                ) {
                     TtsAudioBubble(
                         state = state.state,
                         model = state.model,
@@ -324,7 +332,12 @@ class TtsBubbleOverlayController(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 val active by hideTargetActive.collectAsState()
-                TtsBubbleTheme {
+                val settings by readerSettings.collectAsState()
+                TtsBubbleTheme(
+                    settings.appThemeMode,
+                    settings.appAccentTheme,
+                    settings.appCustomAccentArgb
+                ) {
                     TtsBubbleHideTarget(active = active)
                 }
             }

@@ -95,8 +95,14 @@ enum class AppAccentTheme {
     WARM_PAPER,
     PURE_INK,
     CRISP_GRAPHITE,
-    TERRACOTTA
+    TERRACOTTA,
+
+    /** Màu người dùng tự chọn: dùng màu gốc trong [ReaderSettings.appCustomAccentArgb]. */
+    CUSTOM
 }
+
+/** Màu gốc mặc định (ARGB, đục) của màu chủ đạo tự chọn khi người dùng chưa chọn lần nào. */
+const val DEFAULT_CUSTOM_ACCENT_ARGB: Int = 0xFF1565C0.toInt()
 
 /**
  * Chế độ hiển thị sáng/tối tổng thể của ứng dụng.
@@ -194,7 +200,8 @@ data class ReaderSettings(
     val brightness: Float = 0.5f,
     val autoResumeLastBookOnStartup: Boolean = false,
     val appAccentTheme: AppAccentTheme = AppAccentTheme.WARM_PAPER,
-    val appThemeMode: AppThemeMode = AppThemeMode.LIGHT
+    val appThemeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val appCustomAccentArgb: Int = DEFAULT_CUSTOM_ACCENT_ARGB
 ) {
     val marginDp: Int get() = (marginLeftDp + marginRightDp) / 2
 }

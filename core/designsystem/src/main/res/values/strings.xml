@@ -106,10 +106,9 @@
     <string name="profile_nav_custom_title">Tùy chỉnh thanh điều hướng</string>
     <string name="profile_nav_custom_subtitle">Chọn tab hiện trực tiếp. Tab ẩn vẫn mở được trong nút Thêm.</string>
     <string name="profile_appearance_title">Giao diện</string>
-    <string name="profile_appearance_subtitle">Màu chủ đạo và chế độ sáng/tối</string>
     <string name="profile_appearance_summary_format">%1$s · %2$s</string>
     <string name="appearance_sheet_title">Giao diện &amp; màu chủ đạo</string>
-    <string name="appearance_sheet_subtitle">Chạm để áp dụng ngay cho toàn bộ ứng dụng</string>
+    <string name="appearance_sheet_subtitle">Áp dụng cho toàn bộ ứng dụng</string>
     <string name="appearance_mode_label">Chế độ hiển thị</string>
     <string name="appearance_mode_light">Sáng</string>
     <string name="appearance_mode_dark">Tối</string>
@@ -122,7 +121,34 @@
     <string name="accent_crisp_graphite_name">Crisp Graphite</string>
     <string name="accent_crisp_graphite_tag">Notion / Linear</string>
     <string name="accent_terracotta_name">Cam đất</string>
-    <string name="accent_terracotta_tag">#D97757</string>
+    <string name="accent_terracotta_tag">Cam đất cổ điển</string>
+    <string name="accent_custom_name">Tự chọn</string>
+    <string name="accent_custom_tag">Màu của riêng bạn</string>
+    <string name="accent_picker_title">Tự chọn màu</string>
+    <string name="accent_picker_preview_description">Xem trước màn %1$s, giao diện %2$s</string>
+    <string name="accent_preview_screen_reader">Trang đọc</string>
+    <string name="accent_preview_screen_player">Nghe</string>
+    <string name="accent_preview_time_elapsed" translatable="false">01:05</string>
+    <string name="accent_preview_time_total" translatable="false">07:50</string>
+    <string name="accent_preview_book_title">Truyện Kiều</string>
+    <string name="accent_preview_book_author">Nguyễn Du</string>
+    <string name="accent_preview_sentence_current">Trăm năm trong cõi người ta,</string>
+    <string name="accent_preview_sentence_next">Chữ tài chữ mệnh khéo là ghét nhau.</string>
+    <string name="accent_picker_suggested">Màu gợi ý</string>
+    <string name="accent_picker_hue">Sắc màu</string>
+    <string name="accent_picker_chroma">Độ đậm</string>
+    <string name="accent_color_red">Đỏ</string>
+    <string name="accent_color_coral">San hô</string>
+    <string name="accent_color_amber">Hổ phách</string>
+    <string name="accent_color_olive">Ô liu</string>
+    <string name="accent_color_green">Lục</string>
+    <string name="accent_color_teal">Ngọc</string>
+    <string name="accent_color_cyan">Lam ngọc</string>
+    <string name="accent_color_blue">Lam</string>
+    <string name="accent_color_indigo">Chàm</string>
+    <string name="accent_color_purple">Tím</string>
+    <string name="accent_color_pink">Hồng</string>
+    <string name="accent_color_brown">Nâu</string>
     <string name="profile_reader_defaults_title">Mặc định đọc</string>
     <string name="profile_reader_defaults_subtitle">Áp dụng cho EPUB, Chế độ đọc và chế độ Văn bản PDF.</string>
     <string name="profile_audio_settings_title">Cài đặt âm thanh</string>

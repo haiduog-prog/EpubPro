@@ -47,7 +47,7 @@ fun TtsAudioPlayerScreen(
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
 
     val isPlaying = playerState is TtsPlayerState.Playing
     val (currentChunkIndex, totalChunks, currentChunkText) = remember(playerState) {

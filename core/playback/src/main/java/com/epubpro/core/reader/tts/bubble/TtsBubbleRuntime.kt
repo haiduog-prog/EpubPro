@@ -4,8 +4,10 @@ import android.content.Context
 import com.epubpro.core.storage.TtsBubblePreferences
 import com.epubpro.core.storage.TtsBubblePreferencesManager
 import com.epubpro.core.storage.TtsBubbleSide
+import com.epubpro.domain.model.ReaderSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -17,6 +19,7 @@ internal class TtsBubbleRuntime(
     context: Context,
     scope: CoroutineScope,
     private val preferencesManager: TtsBubblePreferencesManager,
+    readerSettings: StateFlow<ReaderSettings>,
     onCommand: (TtsBubbleCommand) -> Unit,
     private val onAvailabilityChanged: (Boolean) -> Unit,
     private val onOverlayUnavailable: (Throwable) -> Unit,
@@ -35,6 +38,7 @@ internal class TtsBubbleRuntime(
 
     private val overlayController = TtsBubbleOverlayController(
         context = appContext,
+        readerSettings = readerSettings,
         initialPosition = preferencesManager.getPreferences().toPosition(),
         callbacks = TtsBubbleOverlayCallbacks(
             onCommand = { command -> onInteraction(); onCommand(command) },

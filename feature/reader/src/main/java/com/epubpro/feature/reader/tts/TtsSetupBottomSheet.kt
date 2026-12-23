@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
+import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.domain.model.AiTtsBackend
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.TtsVoice
@@ -177,7 +179,8 @@ fun TtsSetupBottomSheet(
                     },
                     label = { Text("Giọng AI") },
                     leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    colors = epubProFilterChipColors()
                 )
                 FilterChip(
                     selected = !isAiVoice,
@@ -189,7 +192,8 @@ fun TtsSetupBottomSheet(
                     },
                     label = { Text("Giọng hệ thống") },
                     leadingIcon = { Icon(Icons.Default.PhoneAndroid, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    colors = epubProFilterChipColors()
                 )
             }
 
@@ -211,7 +215,8 @@ fun TtsSetupBottomSheet(
                             }
                         },
                         label = { Text(stringResource(R.string.audio_ai_backend_vieneu_turbo), maxLines = 1) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = epubProFilterChipColors()
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -227,7 +232,8 @@ fun TtsSetupBottomSheet(
                             }
                         },
                         label = { Text(stringResource(R.string.audio_ai_backend_vieneu), maxLines = 1) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        colors = epubProFilterChipColors()
                     )
                     FilterChip(
                         selected = selectedBackend == AiTtsBackend.SHERPA_VITS,
@@ -243,7 +249,8 @@ fun TtsSetupBottomSheet(
                             }
                         },
                         label = { Text(stringResource(R.string.audio_ai_backend_sherpa), maxLines = 1) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        colors = epubProFilterChipColors()
                     )
                 }
                 if (!hasVieNeuVoices) {
@@ -403,7 +410,8 @@ fun TtsSetupBottomSheet(
                                     selected = vieNeuPreset == preset,
                                     onClick = { vieNeuPreset = preset },
                                     label = { Text(stringResource(labelRes), maxLines = 1) },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    colors = epubProFilterChipColors()
                                 )
                             }
                             if (rowItems.size == 1) {
@@ -467,6 +475,6 @@ private fun SetupSlider(
             Text(label)
             Text(valueText, fontWeight = FontWeight.Bold)
         }
-        Slider(value, onValueChange, valueRange = range, steps = steps)
+        Slider(value, onValueChange, valueRange = range, steps = steps, colors = epubProSliderColors())
     }
 }

@@ -3,6 +3,7 @@
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.view.ContextThemeWrapper
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -81,6 +82,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.storage.worker.WebNovelDownloadState
 import com.epubpro.core.webnovel.WebArticle
 import com.epubpro.core.webnovel.WebNovelPage
@@ -743,7 +745,8 @@ private fun SaveNovelDialog(initialTitle: String, onDismiss: () -> Unit, onConfi
                         FilterChip(
                             selected = option == chapterCount,
                             onClick = { chapterCount = option },
-                            label = { Text(option.toString()) }
+                            label = { Text(option.toString()) },
+                            colors = epubProFilterChipColors()
                         )
                     }
                 }
@@ -797,7 +800,10 @@ private fun createSafeWebView(
     onDownload: (WebView, String, String?, String?, String?, Long) -> Unit,
     onRendererGone: (WebView) -> Unit,
     onProgress: (Int, String?) -> Unit
-): WebView = WebView(context).apply {
+// Giữ theme sáng cho trang web như trước: nhiều trang chỉ đặt màu chữ, gặp nền chờ đen của chế độ Tối sẽ khó đọc.
+): WebView = WebView(
+    ContextThemeWrapper(context, android.R.style.Theme_Material_Light_NoActionBar)
+).apply {
     settings.apply {
         // Site truyện hiện đại cần JavaScript để hiển thị nội dung; không có bridge native nào được gắn.
         javaScriptEnabled = true

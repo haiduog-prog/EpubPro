@@ -204,6 +204,7 @@ class TtsService : Service() {
             context = applicationContext,
             scope = serviceScope,
             preferencesManager = bubblePreferencesManager,
+            readerSettings = readerPreferencesManager.settings,
             onCommand = ::handleBubbleCommand,
             onAvailabilityChanged = { syncBubbleLifecycle() },
             onOverlayUnavailable = ::handleOverlayUnavailable,

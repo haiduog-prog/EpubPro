@@ -80,6 +80,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.comic.ComicPageImage
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.domain.model.ComicReadingMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -451,7 +452,8 @@ private fun ComicSeekBar(
                 valueRange = 0f..maxIndex.toFloat(),
                 modifier = Modifier
                     .weight(1f)
-                    .semantics { contentDescription = seekDescription }
+                    .semantics { contentDescription = seekDescription },
+                colors = epubProSliderColors()
             )
         }
     }

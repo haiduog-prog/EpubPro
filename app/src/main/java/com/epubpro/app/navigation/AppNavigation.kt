@@ -30,6 +30,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import androidx.compose.ui.res.stringResource
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.theme.EpubProTheme
+import com.epubpro.core.designsystem.theme.LocalEpubProAccentColors
 import com.epubpro.core.reader.tts.TtsOpenBookContract
 import com.epubpro.core.reader.tts.TtsOpenBookRequest
 import com.epubpro.domain.model.BookSourceFormat
@@ -382,7 +384,10 @@ fun AppNavHost(
                 route = Screen.ComicReader.route,
                 arguments = listOf(navArgument(ComicReaderViewModel.ARG_BOOK_ID) { type = NavType.StringType })
             ) {
-                ComicReaderScreen(onNavigateBack = { navController.popBackStack() })
+                // Trình đọc truyện luôn nền đen nên ép scheme tối để màu nhấn đủ tương phản.
+                EpubProTheme(darkTheme = true, accentColors = LocalEpubProAccentColors.current) {
+                    ComicReaderScreen(onNavigateBack = { navController.popBackStack() })
+                }
             }
 
             composable(
@@ -395,10 +400,13 @@ fun AppNavHost(
                     }
                 )
             ) {
-                OnlineComicReaderScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onOpenInBrowser = { url -> navController.navigate(Screen.Browser.createRoute(url)) }
-                )
+                // Trình đọc truyện luôn nền đen nên ép scheme tối để màu nhấn đủ tương phản.
+                EpubProTheme(darkTheme = true, accentColors = LocalEpubProAccentColors.current) {
+                    OnlineComicReaderScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onOpenInBrowser = { url -> navController.navigate(Screen.Browser.createRoute(url)) }
+                    )
+                }
             }
 
             composable(

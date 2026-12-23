@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.storage.ComicTranslationSettings
 import com.epubpro.domain.model.ComicSourceLanguage
 import com.epubpro.domain.model.ComicTranslationEngine
@@ -153,7 +154,8 @@ internal fun ComicTranslateSheet(
                     FilterChip(
                         selected = settings.language == language,
                         onClick = { onSettingsChange(settings.copy(language = language)) },
-                        label = { Text(stringResource(language.labelRes())) }
+                        label = { Text(stringResource(language.labelRes())) },
+                        colors = epubProFilterChipColors()
                     )
                 }
             }
@@ -164,7 +166,8 @@ internal fun ComicTranslateSheet(
                         selected = settings.engine == engine,
                         enabled = engine != ComicTranslationEngine.HAN_VIET || settings.language == ComicSourceLanguage.CHINESE,
                         onClick = { onSettingsChange(settings.copy(engine = engine)) },
-                        label = { Text(stringResource(engine.labelRes())) }
+                        label = { Text(stringResource(engine.labelRes())) },
+                        colors = epubProFilterChipColors()
                     )
                 }
             }

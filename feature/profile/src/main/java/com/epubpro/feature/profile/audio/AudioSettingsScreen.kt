@@ -44,7 +44,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,6 +80,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
+import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.core.storage.TtsBubblePowerMode
 import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.core.tts.TtsVoiceCatalog
@@ -245,14 +246,15 @@ fun AudioSettingsScreen(
                             label = { Text("Giọng AI offline") },
                             leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) },
                             modifier = Modifier.weight(1f),
-                            colors = FilterChipDefaults.filterChipColors()
+                            colors = epubProFilterChipColors()
                         )
                         FilterChip(
                             selected = !uiState.isAiVoice,
                             onClick = { viewModel.onAiVoiceToggled(false) },
                             label = { Text("Giọng hệ thống") },
                             leadingIcon = { Icon(Icons.Default.PhoneAndroid, null, Modifier.size(18.dp)) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            colors = epubProFilterChipColors()
                         )
                     }
 
@@ -275,12 +277,12 @@ fun AudioSettingsScreen(
                                         )
                                         Text(
                                             text = stringResource(R.string.audio_ai_backend_vieneu_turbo_badge),
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            fontSize = 11.sp
                                         )
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = epubProFilterChipColors()
                             )
                         }
                         if (uiState.isVieNeuSupported) {
@@ -299,12 +301,12 @@ fun AudioSettingsScreen(
                                             )
                                             Text(
                                                 text = stringResource(R.string.audio_ai_backend_vieneu_badge),
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                fontSize = 11.sp
                                             )
                                         }
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    colors = epubProFilterChipColors()
                                 )
                                 FilterChip(
                                     selected = uiState.selectedAiBackend == AiTtsBackend.SHERPA_VITS,
@@ -317,12 +319,12 @@ fun AudioSettingsScreen(
                                             )
                                             Text(
                                                 text = stringResource(R.string.audio_ai_backend_sherpa_badge),
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                fontSize = 11.sp
                                             )
                                         }
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f),
+                                    colors = epubProFilterChipColors()
                                 )
                             }
                         } else {
@@ -783,7 +785,8 @@ private fun SettingSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = range,
-            steps = steps
+            steps = steps,
+            colors = epubProSliderColors()
         )
     }
 }
@@ -1029,7 +1032,8 @@ private fun VieNeuTuningCard(
                                 selected = uiState.vieNeuPreset == preset,
                                 onClick = { onPresetSelected(preset) },
                                 label = { Text(stringResource(labelRes), maxLines = 1) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                colors = epubProFilterChipColors()
                             )
                         }
                     }
@@ -1077,7 +1081,8 @@ private fun VieNeuTuningCard(
                         selected = uiState.vieNeuThreads == threadCount,
                         onClick = { onThreadsSelected(threadCount) },
                         label = { Text(stringResource(R.string.audio_vieneu_threads_value, threadCount)) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        colors = epubProFilterChipColors()
                     )
                 }
             }

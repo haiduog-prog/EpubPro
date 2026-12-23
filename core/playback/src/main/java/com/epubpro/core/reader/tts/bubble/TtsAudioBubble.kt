@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +61,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.epubpro.core.designsystem.theme.EpubProTheme
+import com.epubpro.core.designsystem.theme.resolveAccentColors
 import com.epubpro.core.designsystem.R
+import com.epubpro.domain.model.AppAccentTheme
+import com.epubpro.domain.model.AppThemeMode
+import com.epubpro.domain.model.DEFAULT_CUSTOM_ACCENT_ARGB
 
 internal class TtsBubbleDragCallbacks(
     val onStart: () -> Unit,
@@ -69,10 +74,32 @@ internal class TtsBubbleDragCallbacks(
     val onCancel: () -> Unit
 )
 
+/**
+ * Theme cho các cửa sổ nổi TTS, theo màu chủ đạo và chế độ sáng/tối người dùng chọn trong app.
+ *
+ * @param appThemeMode Chế độ sáng, tối hoặc theo hệ thống.
+ * @param appAccentTheme Bộ màu chủ đạo đang chọn.
+ * @param appCustomAccentArgb Màu gốc tự chọn, dùng khi [appAccentTheme] là [AppAccentTheme.CUSTOM].
+ * @param content Nội dung Compose của bong bóng.
+ */
 @Composable
-internal fun TtsBubbleTheme(content: @Composable () -> Unit) {
+internal fun TtsBubbleTheme(
+    appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    appAccentTheme: AppAccentTheme = AppAccentTheme.WARM_PAPER,
+    appCustomAccentArgb: Int = DEFAULT_CUSTOM_ACCENT_ARGB,
+    content: @Composable () -> Unit
+) {
+    val darkTheme = when (appThemeMode) {
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val accentColors = remember(appAccentTheme, appCustomAccentArgb) {
+        resolveAccentColors(appAccentTheme.name, appCustomAccentArgb)
+    }
     EpubProTheme(
-        darkTheme = isSystemInDarkTheme(),
+        darkTheme = darkTheme,
+        accentColors = accentColors,
         content = content
     )
 }

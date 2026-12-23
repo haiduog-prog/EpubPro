@@ -1,14 +1,29 @@
 package com.epubpro.core.reader.style
 
-import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
 import com.epubpro.domain.model.TextAlignment
+import com.epubpro.domain.model.pageColors
 import org.json.JSONArray
 import org.json.JSONObject
 
 object CssInjector {
+
+    /** Chênh lệch tối thiểu giữa kênh lớn nhất và nhỏ nhất để coi màu nhấn là có sắc. */
+    private const val CHROMATIC_CHANNEL_SPREAD = 40
+
+    /** Độ đậm nền highlight TTS của màu nhấn có sắc trên nền đọc sáng. */
+    private const val CHROMATIC_ALPHA_LIGHT = "0.16"
+
+    /** Độ đậm nền highlight TTS của màu nhấn có sắc trên nền đọc tối. */
+    private const val CHROMATIC_ALPHA_DARK = "0.24"
+
+    /** Độ đậm nền highlight TTS của màu nhấn gần trung tính trên nền đọc sáng. */
+    private const val NEUTRAL_ALPHA_LIGHT = "0.09"
+
+    /** Độ đậm nền highlight TTS của màu nhấn gần trung tính trên nền đọc tối. */
+    private const val NEUTRAL_ALPHA_DARK = "0.14"
 
     fun generateMetaAndViewport(): String {
         return """
@@ -29,44 +44,55 @@ object CssInjector {
     }
 
     /**
-     * Tính cặp màu (nền RGBA, viền trái HEX) cho đoạn văn đang được TTS đọc dựa trên màu chủ đạo và nền trang đọc.
+     * Tính cặp màu (nền RGBA, viền trái HEX) cho đoạn văn đang được TTS đọc từ màu nhấn thật của giao diện.
+     * Màu nhấn gần trung tính được tô nhạt hơn màu có sắc; nền đọc tối được tô đậm hơn nền sáng.
      *
-     * @param accentTheme Chủ đề màu nhấn đang chọn trong Cài đặt.
+     * @param accentColorArgb Màu nhấn của giao diện (ARGB; kênh alpha bị bỏ qua).
      * @param themeMode Nền trang đọc hiện tại (sáng/tối).
      * @return Cặp `(backgroundColorRgba, borderLeftHex)`.
      */
     internal fun resolveTtsHighlightColors(
-        accentTheme: AppAccentTheme,
+        accentColorArgb: Int,
         themeMode: ReaderThemeMode
     ): Pair<String, String> {
         val isDarkReader = themeMode == ReaderThemeMode.DARK || themeMode == ReaderThemeMode.MIDNIGHT
-        return when (accentTheme) {
-            AppAccentTheme.WARM_PAPER ->
-                if (isDarkReader) "rgba(242, 237, 229, 0.14)" to "#F2EDE6"
-                else "rgba(43, 38, 35, 0.09)" to "#2B2623"
-            AppAccentTheme.PURE_INK ->
-                if (isDarkReader) "rgba(244, 244, 245, 0.14)" to "#F4F4F5"
-                else "rgba(24, 24, 27, 0.08)" to "#18181B"
-            AppAccentTheme.CRISP_GRAPHITE ->
-                if (isDarkReader) "rgba(241, 244, 248, 0.14)" to "#F1F4F8"
-                else "rgba(30, 36, 43, 0.08)" to "#1E242B"
-            AppAccentTheme.TERRACOTTA ->
-                if (isDarkReader) "rgba(232, 138, 106, 0.24)" to "#E88A6A"
-                else "rgba(217, 119, 87, 0.22)" to "#D97757"
+        val red = (accentColorArgb shr 16) and 0xFF
+        val green = (accentColorArgb shr 8) and 0xFF
+        val blue = accentColorArgb and 0xFF
+        val isChromatic = maxOf(red, green, blue) - minOf(red, green, blue) >= CHROMATIC_CHANNEL_SPREAD
+        val alpha = when {
+            isChromatic && isDarkReader -> CHROMATIC_ALPHA_DARK
+            isChromatic -> CHROMATIC_ALPHA_LIGHT
+            isDarkReader -> NEUTRAL_ALPHA_DARK
+            else -> NEUTRAL_ALPHA_LIGHT
         }
+        return "rgba($red, $green, $blue, $alpha)" to toCssHex(accentColorArgb)
     }
 
-    fun generateCss(settings: ReaderSettings, statusFooterHeightDp: Int = 0): String {
+    /**
+     * Đổi màu ARGB sang chuỗi CSS `#RRGGBB` chữ hoa, bỏ kênh alpha.
+     *
+     * @param argb Màu dạng ARGB.
+     * @return Chuỗi `#RRGGBB`.
+     */
+    private fun toCssHex(argb: Int): String =
+        "#%06X".format(java.util.Locale.US, argb and 0xFFFFFF)
+
+    /**
+     * Sinh khối `<style>` CSS cho trang đọc theo cài đặt hiện tại.
+     *
+     * @param settings Cài đặt đọc sách.
+     * @param accentColorArgb Màu nhấn của giao diện (ARGB), dùng tô đoạn TTS đang đọc.
+     * @param statusFooterHeightDp Chiều cao (dp) chừa thêm ở đáy cho thanh trạng thái.
+     * @return Chuỗi HTML chứa thẻ `<style>` để chèn vào tài liệu chương.
+     */
+    fun generateCss(settings: ReaderSettings, accentColorArgb: Int, statusFooterHeightDp: Int = 0): String {
         val safeFontFamily = sanitizeFontFamily(settings.fontFamily)
         val (ttsHighlightBg, ttsHighlightBorder) =
-            resolveTtsHighlightColors(settings.appAccentTheme, settings.themeMode)
-        val (bgColor, textColor) = when (settings.themeMode) {
-            ReaderThemeMode.LIGHT -> "#FFFFFF" to "#0F172A"
-            ReaderThemeMode.DARK -> "#0F172A" to "#F8FAFC"
-            ReaderThemeMode.SEPIA -> "#FBF0D9" to "#4A3B32"
-            ReaderThemeMode.PAPER -> "#F5F0E8" to "#3C3530"
-            ReaderThemeMode.MIDNIGHT -> "#000000" to "#AAAAAA"
-        }
+            resolveTtsHighlightColors(accentColorArgb, settings.themeMode)
+        val pageColors = settings.themeMode.pageColors()
+        val bgColor = toCssHex(pageColors.backgroundArgb)
+        val textColor = toCssHex(pageColors.textArgb)
 
         val fontSizePx = if (settings.fontSizeSp % 1f == 0f) {
             "${settings.fontSizeSp.toInt()}"
@@ -264,13 +290,7 @@ object CssInjector {
         hasPreviousChapter: Boolean = true,
         hasNextChapter: Boolean = true
     ): String {
-        val (bgColor, _) = when (settings.themeMode) {
-            ReaderThemeMode.LIGHT -> "#FFFFFF" to "#0F172A"
-            ReaderThemeMode.DARK -> "#0F172A" to "#F8FAFC"
-            ReaderThemeMode.SEPIA -> "#FBF0D9" to "#4A3B32"
-            ReaderThemeMode.PAPER -> "#F5F0E8" to "#3C3530"
-            ReaderThemeMode.MIDNIGHT -> "#000000" to "#AAAAAA"
-        }
+        val bgColor = toCssHex(settings.themeMode.pageColors().backgroundArgb)
 
         val previousChapterHtmlJson = quoteForJsArgument(previousChapterHtml.orEmpty())
         val nextChapterHtmlJson = quoteForJsArgument(nextChapterHtml.orEmpty())

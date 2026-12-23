@@ -26,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.domain.model.ParagraphBounds
 import com.epubpro.domain.model.ReaderParagraphSegmenter
 import com.epubpro.domain.model.ReadingParagraphAnchorCalculator
@@ -166,7 +167,8 @@ fun OnlineChapterReaderScreen(
                                 )
                             },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.padding(end = 4.dp)
+                            modifier = Modifier.padding(end = 4.dp),
+                            colors = epubProFilterChipColors()
                         )
                     }
 

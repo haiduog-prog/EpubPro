@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.storage.WebNovelContinueMode
 import com.epubpro.core.storage.WebNovelPreferences
 
@@ -106,7 +107,8 @@ internal fun WebNovelSettingsContent(
             FilterChip(
                 selected = size == preferences.batchSize,
                 onClick = { onBatchSizeChange(size) },
-                label = { Text(size.toString()) }
+                label = { Text(size.toString()) },
+                colors = epubProFilterChipColors()
             )
         }
     }

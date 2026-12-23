@@ -6,4 +6,5 @@
     <color name="tts_widget_on_surface">#F2EDE6</color>
     <color name="tts_widget_on_surface_variant">#A8A098</color>
     <color name="tts_widget_progress_track">#36302B</color>
+    <color name="app_window_background">#F9F8F5</color>
 </resources>

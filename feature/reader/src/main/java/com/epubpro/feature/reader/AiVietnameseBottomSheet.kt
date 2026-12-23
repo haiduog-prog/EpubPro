@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.domain.model.AiRule
 import com.epubpro.domain.model.AiRuleAction
 import com.epubpro.domain.model.AiRuleScope
@@ -364,12 +365,14 @@ fun AiVietnameseBottomSheet(
                 FilterChip(
                     selected = ruleScope == AiRuleScope.GLOBAL,
                     onClick = { ruleScope = AiRuleScope.GLOBAL },
-                    label = { Text("Dùng chung") }
+                    label = { Text("Dùng chung") },
+                    colors = epubProFilterChipColors()
                 )
                 FilterChip(
                     selected = ruleScope == AiRuleScope.BOOK,
                     onClick = { ruleScope = AiRuleScope.BOOK },
-                    label = { Text("Sách này") }
+                    label = { Text("Sách này") },
+                    colors = epubProFilterChipColors()
                 )
             }
 
@@ -392,12 +395,14 @@ fun AiVietnameseBottomSheet(
                 FilterChip(
                     selected = ruleAction == AiRuleAction.KEEP,
                     onClick = { ruleAction = AiRuleAction.KEEP },
-                    label = { Text("Giữ nguyên") }
+                    label = { Text("Giữ nguyên") },
+                    colors = epubProFilterChipColors()
                 )
                 FilterChip(
                     selected = ruleAction == AiRuleAction.REPLACE,
                     onClick = { ruleAction = AiRuleAction.REPLACE },
-                    label = { Text("Thay bằng") }
+                    label = { Text("Thay bằng") },
+                    colors = epubProFilterChipColors()
                 )
             }
 

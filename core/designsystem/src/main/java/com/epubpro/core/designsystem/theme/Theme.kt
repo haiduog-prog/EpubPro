@@ -5,7 +5,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+
+/**
+ * Cặp bảng màu sáng/tối của một màu chủ đạo, có thể là bộ dựng sẵn hoặc sinh từ màu người dùng tự chọn.
+ *
+ * @param lightColorScheme Bảng màu nền sáng.
+ * @param darkColorScheme Bảng màu nền tối.
+ */
+@Immutable
+class EpubProAccentColors(
+    val lightColorScheme: ColorScheme,
+    val darkColorScheme: ColorScheme
+)
 
 /**
  * Các bộ màu nhận diện được chọn sẵn cho ứng dụng, lưu theo tên khớp với `AppAccentTheme` ở tầng domain.
@@ -55,18 +70,24 @@ enum class EpubProAccentPalette(
         )
     ),
 
-    /** Tông cam đất cổ điển (#D97757) đã được bổ sung đủ slot M3 để không rò màu tím mặc định. */
+    /**
+     * Tông cam đất cổ điển, gốc [TerracottaSeed] (#D97757), đủ slot M3 để không rò màu tím mặc định.
+     * Màu chính bản sáng là [PrimaryLight], đậm hơn màu gốc để chữ đủ tương phản; bản tối giữ nguyên.
+     */
     TERRACOTTA(
         lightColorScheme = TerracottaLightColorScheme,
         darkColorScheme = TerracottaDarkColorScheme,
         previewSwatches = listOf(
-            Color(0xFFD97757),
+            PrimaryLight,
             Color(0xFF7B6359),
             Color(0xFFFFF7F2),
             Color(0xFFFCF9F8),
             Color(0xFF141110)
         )
     );
+
+    /** Cặp bảng màu của bộ này; tạo một lần nên mỗi lần đọc trả về cùng một instance. */
+    val colors: EpubProAccentColors = EpubProAccentColors(lightColorScheme, darkColorScheme)
 
     companion object {
         /**
@@ -252,7 +273,11 @@ private val CrispGraphiteDarkColorScheme = darkColorScheme(
 )
 
 // --- Terracotta (Cam đất cũ) ---
-val PrimaryLight = Color(0xFFD97757)
+/** Màu gốc của bộ Cam đất; dùng để sinh [PrimaryLight], không dùng trực tiếp làm nền chữ trắng. */
+val TerracottaSeed = Color(0xFFD97757)
+
+// Bằng seedColorScheme(TerracottaSeed, false).primary; ghi literal để nạp enum không cần android.graphics.
+val PrimaryLight = Color(0xFF99462A)
 val OnPrimaryLight = Color(0xFFFFFFFF)
 val PrimaryContainerLight = Color(0xFFFFF7F2)
 val OnPrimaryContainerLight = Color(0xFFB55638)
@@ -351,29 +376,65 @@ val SepiaColorScheme = lightColorScheme(
     outlineVariant = Color(0xFFDECFA9)
 )
 
+/** Tên chủ đề tự chọn, khớp với `AppAccentTheme.CUSTOM` ở tầng domain. */
+private const val CUSTOM_ACCENT_NAME = "CUSTOM"
+
+/** Bảng màu tự chọn sinh gần nhất, để lúc mở app và các cửa sổ nổi không phải tính lại cùng một màu. */
+@Volatile
+private var lastCustomAccentColors: Pair<Int, EpubProAccentColors>? = null
+
+/**
+ * Lấy cặp bảng màu ứng với chủ đề màu đang lưu trong cài đặt.
+ *
+ * @param accentName Tên enum chủ đề màu ở tầng domain.
+ * @param customSeedArgb Màu gốc người dùng tự chọn, chỉ dùng khi [accentName] là `CUSTOM`.
+ * @return Bảng màu sinh từ màu gốc nếu là `CUSTOM`; còn lại là instance sẵn của [EpubProAccentPalette],
+ *         tên lạ rơi về [EpubProAccentPalette.WARM_PAPER].
+ */
+fun resolveAccentColors(accentName: String, customSeedArgb: Int): EpubProAccentColors =
+    if (accentName == CUSTOM_ACCENT_NAME) {
+        lastCustomAccentColors?.takeIf { it.first == customSeedArgb }?.second ?: run {
+            val seed = Color(customSeedArgb)
+            EpubProAccentColors(
+                lightColorScheme = seedColorScheme(seed, darkTheme = false),
+                darkColorScheme = seedColorScheme(seed, darkTheme = true)
+            ).also { lastCustomAccentColors = customSeedArgb to it }
+        }
+    } else {
+        EpubProAccentPalette.fromName(accentName).colors
+    }
+
+/**
+ * Bộ màu nhận diện của [EpubProTheme] đang bao ngoài, cho các màn cần dựng scheme sáng/tối
+ * riêng (trang đọc, trình đọc truyện nền đen) mà vẫn giữ đúng màu chủ đạo người dùng chọn.
+ */
+val LocalEpubProAccentColors = staticCompositionLocalOf { EpubProAccentPalette.WARM_PAPER.colors }
+
 /**
  * Chủ đề Material 3 cho toàn bộ ứng dụng EpubPro, hỗ trợ đổi màu chủ đạo và chế độ sáng/tối ngay trong runtime.
  *
  * @param darkTheme `true` khi hiển thị nền tối.
  * @param sepiaTheme `true` khi ép dùng bảng màu Sepia.
- * @param accentPalette Bộ màu nhận diện đang chọn (mặc định [EpubProAccentPalette.WARM_PAPER]).
+ * @param accentColors Cặp bảng màu nhận diện đang chọn (mặc định của [EpubProAccentPalette.WARM_PAPER]).
  * @param content Nội dung Compose bên trong theme.
  */
 @Composable
 fun EpubProTheme(
     darkTheme: Boolean = false,
     sepiaTheme: Boolean = false,
-    accentPalette: EpubProAccentPalette = EpubProAccentPalette.WARM_PAPER,
+    accentColors: EpubProAccentColors = EpubProAccentPalette.WARM_PAPER.colors,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
         sepiaTheme -> SepiaColorScheme
-        darkTheme -> accentPalette.darkColorScheme
-        else -> accentPalette.lightColorScheme
+        darkTheme -> accentColors.darkColorScheme
+        else -> accentColors.lightColorScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content
-    )
+    CompositionLocalProvider(LocalEpubProAccentColors provides accentColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            content = content
+        )
+    }
 }

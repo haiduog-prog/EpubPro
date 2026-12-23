@@ -2,5 +2,6 @@
 <resources>
     <style name="Theme.EpubPro" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/app_window_background</item>
     </style>
 </resources>

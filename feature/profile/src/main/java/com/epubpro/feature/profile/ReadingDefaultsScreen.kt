@@ -43,12 +43,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.domain.model.EXTRA_DIM_THRESHOLD
 import com.epubpro.domain.model.FontPreset
 import com.epubpro.domain.model.ReadingMode
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
 import com.epubpro.domain.model.TextAlignment
+import com.epubpro.domain.model.pageColors
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -307,18 +309,9 @@ private fun InfoCard(modifier: Modifier = Modifier) {
 
 @Composable
 private fun PreviewTextBox(settings: ReaderSettings, modifier: Modifier = Modifier) {
-    val bgColor = when (settings.themeMode) {
-        ReaderThemeMode.DARK, ReaderThemeMode.MIDNIGHT -> Color(0xFF1E1E1E)
-        ReaderThemeMode.SEPIA -> Color(0xFFFBF0D9)
-        ReaderThemeMode.PAPER -> Color(0xFFF5F0E8)
-        else -> Color.White
-    }
-    val textColor = when (settings.themeMode) {
-        ReaderThemeMode.DARK -> Color(0xFFE0E0E0)
-        ReaderThemeMode.MIDNIGHT -> Color(0xFFA0A0A0)
-        ReaderThemeMode.SEPIA, ReaderThemeMode.PAPER -> Color(0xFF4A3B32)
-        else -> Color(0xFF212121)
-    }
+    val pageColors = settings.themeMode.pageColors()
+    val bgColor = Color(pageColors.backgroundArgb)
+    val textColor = Color(pageColors.textArgb)
     val secondaryTextColor = textColor.copy(alpha = 0.6f)
 
     val padStart = settings.marginLeftDp.coerceIn(4, 36).dp
@@ -682,8 +675,8 @@ private fun ThemeSection(
             ) {
                 ThemeCell(
                     label = "Sáng",
-                    bgColor = Color.White,
-                    textColor = Color(0xFF212121),
+                    bgColor = Color(ReaderThemeMode.LIGHT.pageColors().backgroundArgb),
+                    textColor = Color(ReaderThemeMode.LIGHT.pageColors().textArgb),
                     borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
                     isSelected = currentTheme == ReaderThemeMode.LIGHT,
                     onClick = { onThemeSelect(ReaderThemeMode.LIGHT) },
@@ -691,8 +684,8 @@ private fun ThemeSection(
                 )
                 ThemeCell(
                     label = "Tối",
-                    bgColor = Color(0xFF1E1E1E),
-                    textColor = Color(0xFFE0E0E0),
+                    bgColor = Color(ReaderThemeMode.DARK.pageColors().backgroundArgb),
+                    textColor = Color(ReaderThemeMode.DARK.pageColors().textArgb),
                     borderColor = Color.Transparent,
                     isSelected = currentTheme == ReaderThemeMode.DARK,
                     onClick = { onThemeSelect(ReaderThemeMode.DARK) },
@@ -700,8 +693,8 @@ private fun ThemeSection(
                 )
                 ThemeCell(
                     label = "Ấm",
-                    bgColor = Color(0xFFFBF0D9),
-                    textColor = Color(0xFF4A3B32),
+                    bgColor = Color(ReaderThemeMode.SEPIA.pageColors().backgroundArgb),
+                    textColor = Color(ReaderThemeMode.SEPIA.pageColors().textArgb),
                     borderColor = Color.Transparent,
                     isSelected = currentTheme == ReaderThemeMode.SEPIA,
                     onClick = { onThemeSelect(ReaderThemeMode.SEPIA) },
@@ -709,17 +702,17 @@ private fun ThemeSection(
                 )
                 ThemeCell(
                     label = "Giấy",
-                    bgColor = Color(0xFFF5F0E8),
-                    textColor = Color(0xFF3C3530),
-                    borderColor = MaterialTheme.colorScheme.primary,
+                    bgColor = Color(ReaderThemeMode.PAPER.pageColors().backgroundArgb),
+                    textColor = Color(ReaderThemeMode.PAPER.pageColors().textArgb),
+                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
                     isSelected = currentTheme == ReaderThemeMode.PAPER,
                     onClick = { onThemeSelect(ReaderThemeMode.PAPER) },
                     modifier = Modifier.weight(1f)
                 )
                 ThemeCell(
                     label = "Đêm",
-                    bgColor = Color(0xFF0D1117),
-                    textColor = Color(0xFF8B949E),
+                    bgColor = Color(ReaderThemeMode.MIDNIGHT.pageColors().backgroundArgb),
+                    textColor = Color(ReaderThemeMode.MIDNIGHT.pageColors().textArgb),
                     borderColor = Color.Transparent,
                     isSelected = currentTheme == ReaderThemeMode.MIDNIGHT,
                     onClick = { onThemeSelect(ReaderThemeMode.MIDNIGHT) },
@@ -1147,11 +1140,7 @@ private fun SettingSliderRow(
             valueRange = range,
             steps = steps,
             modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-            )
+            colors = epubProSliderColors()
         )
         Spacer(Modifier.width(8.dp))
         Surface(
@@ -1210,7 +1199,7 @@ private fun ToggleRow(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     checkedTrackColor = MaterialTheme.colorScheme.primary,
                     uncheckedThumbColor = MaterialTheme.colorScheme.outline,
                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant

@@ -62,6 +62,15 @@ class ProfileViewModel @Inject constructor(
     }
 
     /**
+     * Áp dụng màu chủ đạo người dùng tự chọn cho toàn bộ ứng dụng.
+     *
+     * @param argb Màu gốc dạng ARGB.
+     */
+    fun setAppCustomAccent(argb: Int) {
+        readerPreferencesManager.setAppCustomAccent(argb)
+    }
+
+    /**
      * Đổi chế độ hiển thị sáng, tối hoặc theo hệ thống cho toàn bộ ứng dụng.
      *
      * @param themeMode Chế độ hiển thị được chọn.

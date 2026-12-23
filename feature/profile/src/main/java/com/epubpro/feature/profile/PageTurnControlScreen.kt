@@ -27,6 +27,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
+import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.MAX_PAGE_TURN_SPEED_MS
 import com.epubpro.domain.model.MIN_PAGE_TURN_SPEED_MS
@@ -208,7 +210,8 @@ private fun PageTurnSpeedControl(
             value = speedMs.toFloat(),
             onValueChange = { onSpeedChanged(it.toInt()) },
             onValueChangeFinished = onSpeedChangeFinished,
-            valueRange = MIN_PAGE_TURN_SPEED_MS.toFloat()..MAX_PAGE_TURN_SPEED_MS.toFloat()
+            valueRange = MIN_PAGE_TURN_SPEED_MS.toFloat()..MAX_PAGE_TURN_SPEED_MS.toFloat(),
+            colors = epubProSliderColors()
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -219,7 +222,8 @@ private fun PageTurnSpeedControl(
                     selected = speedMs == speed,
                     onClick = { onPresetSelected(speed) },
                     label = { Text("$name (${speed}ms)", fontSize = 11.sp) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    colors = epubProFilterChipColors()
                 )
             }
         }
@@ -633,7 +637,7 @@ private fun PageTurnToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 uncheckedThumbColor = MaterialTheme.colorScheme.outline,
                 uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -763,7 +767,8 @@ private fun CustomTapZoneBottomSheet(
                                 zoneActions[selectedZoneIndex!!] = action
                             },
                             label = { Text(action.label, fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            colors = epubProFilterChipColors()
                         )
                     }
                 }

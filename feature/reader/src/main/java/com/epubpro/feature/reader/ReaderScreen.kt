@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
@@ -69,6 +70,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -94,6 +96,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -109,6 +112,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
+import com.epubpro.core.designsystem.components.epubProSliderColors
+import com.epubpro.core.designsystem.theme.LocalEpubProAccentColors
 import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.domain.model.EXTRA_DIM_THRESHOLD
 import com.epubpro.domain.model.MAX_PAGE_TURN_SPEED_MS
@@ -116,6 +122,7 @@ import com.epubpro.domain.model.MIN_PAGE_TURN_SPEED_MS
 import com.epubpro.domain.model.PAGE_TURN_SPEED_PRESETS_MS
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
+import com.epubpro.domain.model.pageColors
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.calculateBrightnessOutput
 import com.epubpro.feature.reader.brightness.BrightnessEdgeSensor
@@ -227,49 +234,31 @@ fun ReaderScreen(
         }
     }
 
-    val (readerBgColor, readerBarBgColor, readerContentColor) = when (uiState.settings.themeMode) {
-        ReaderThemeMode.LIGHT -> Triple(
-            Color(0xFFFFFFFF),
-            Color(0xFFF1F5F9),
-            Color(0xFF0F172A)
-        )
-
-        ReaderThemeMode.DARK -> Triple(
-            Color(0xFF0F172A),
-            Color(0xFF1E293B),
-            Color(0xFFF8FAFC)
-        )
-
-        ReaderThemeMode.SEPIA -> Triple(
-            Color(0xFFFBF0D9),
-            Color(0xFFEFE0C2),
-            Color(0xFF3B2F23)
-        )
-
-        ReaderThemeMode.PAPER -> Triple(
-            Color(0xFFF5F0E8),
-            Color(0xFFE5DDD0),
-            Color(0xFF2C2825)
-        )
-
-        ReaderThemeMode.MIDNIGHT -> Triple(
-            Color(0xFF000000),
-            Color(0xFF18181B),
-            Color(0xFFE2E8F0)
-        )
+    val readerBgColor = Color(uiState.settings.themeMode.pageColors().backgroundArgb)
+    val (readerBarBgColor, readerContentColor) = when (uiState.settings.themeMode) {
+        ReaderThemeMode.LIGHT -> Color(0xFFF1F5F9) to Color(0xFF0F172A)
+        ReaderThemeMode.DARK -> Color(0xFF1E293B) to Color(0xFFF8FAFC)
+        ReaderThemeMode.SEPIA -> Color(0xFFEFE0C2) to Color(0xFF3B2F23)
+        ReaderThemeMode.PAPER -> Color(0xFFE5DDD0) to Color(0xFF2C2825)
+        ReaderThemeMode.MIDNIGHT -> Color(0xFF18181B) to Color(0xFFE2E8F0)
     }
     val isDarkTheme =
         uiState.settings.themeMode in listOf(ReaderThemeMode.DARK, ReaderThemeMode.MIDNIGHT)
 
+    // Màu nhấn lấy theo nền của trang đọc, không theo chế độ sáng/tối của app.
+    val accentColors = LocalEpubProAccentColors.current
+    val readerColorScheme =
+        if (isDarkTheme) accentColors.darkColorScheme else accentColors.lightColorScheme
+    val readerAccentColor = readerColorScheme.primary
+    val appUsesLightBars = MaterialTheme.colorScheme.background.luminance() > 0.5f
+
     val currentStatusBarColor = if (uiState.showControls) readerBarBgColor else readerBgColor
 
-    DisposableEffect(currentStatusBarColor, readerBgColor, isDarkTheme) {
+    DisposableEffect(currentStatusBarColor, readerBgColor, isDarkTheme, appUsesLightBars) {
         val originalStatusBarColor = window?.statusBarColor
         val originalNavBarColor = window?.navigationBarColor
         val controller =
             window?.let { androidx.core.view.WindowCompat.getInsetsController(it, hostView) }
-        val originalLightStatus = controller?.isAppearanceLightStatusBars ?: true
-        val originalLightNav = controller?.isAppearanceLightNavigationBars ?: true
 
         if (window != null) {
             window.statusBarColor = currentStatusBarColor.toArgb()
@@ -282,8 +271,9 @@ fun ReaderScreen(
             if (window != null && originalStatusBarColor != null && originalNavBarColor != null) {
                 window.statusBarColor = originalStatusBarColor
                 window.navigationBarColor = originalNavBarColor
-                controller?.isAppearanceLightStatusBars = originalLightStatus
-                controller?.isAppearanceLightNavigationBars = originalLightNav
+                // Trả icon thanh hệ thống theo theme app hiện tại, vì theme có thể đã đổi khi đang đọc.
+                controller?.isAppearanceLightStatusBars = appUsesLightBars
+                controller?.isAppearanceLightNavigationBars = appUsesLightBars
             }
         }
     }
@@ -295,7 +285,10 @@ fun ReaderScreen(
     ) {
         // Fullscreen Reader Content Layer (Never resizes when controls toggle)
         if (uiState.isLoading) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center),
+                color = readerAccentColor
+            )
         } else if (uiState.loadError != null) {
             Column(
                 modifier = Modifier
@@ -305,15 +298,23 @@ fun ReaderScreen(
             ) {
                 Text(
                     text = stringResource(R.string.reader_load_content_error),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    color = readerContentColor
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = uiState.loadError.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = readerContentColor
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(onClick = viewModel::retryLoad) {
+                Button(
+                    onClick = viewModel::retryLoad,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = readerColorScheme.primary,
+                        contentColor = readerColorScheme.onPrimary
+                    )
+                ) {
                     Text(stringResource(R.string.reader_retry))
                 }
             }
@@ -338,6 +339,8 @@ fun ReaderScreen(
                     initialVisibleParagraphFraction = uiState.firstVisibleParagraphFraction,
                     chapterReloadToken = uiState.chapterReloadToken,
                     settings = uiState.settings,
+                    pageBackgroundColor = readerBgColor.toArgb(),
+                    accentColor = readerAccentColor.toArgb(),
                     filterPreferences = uiState.filterPreferences,
                     activeTtsParagraphIndex = activeChunkIndex,
                     onPageTapped = viewModel::toggleControls,
@@ -426,25 +429,38 @@ fun ReaderScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = viewModel::openAiBottomSheet) {
+                    val isAiActive = uiState.contentVersion == ReaderContentVersion.AI ||
+                        uiState.isAiProcessing
+                    IconButton(
+                        onClick = viewModel::openAiBottomSheet,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (isAiActive) {
+                                readerAccentColor.copy(alpha = 0.16f)
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                    ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = "AI thuần Việt",
-                            tint = if (
-                                uiState.contentVersion == ReaderContentVersion.AI ||
-                                uiState.isAiProcessing
-                            ) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                readerContentColor
-                            }
+                            tint = if (isAiActive) readerAccentColor else readerContentColor
                         )
                     }
-                    IconButton(onClick = { viewModel.onTtsIconButtonClicked() }) {
+                    IconButton(
+                        onClick = { viewModel.onTtsIconButtonClicked() },
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (uiState.isTtsSpeaking) {
+                                readerAccentColor.copy(alpha = 0.16f)
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Headset,
                             contentDescription = stringResource(R.string.reader_tts),
-                            tint = if (uiState.isTtsSpeaking) MaterialTheme.colorScheme.primary else readerContentColor
+                            tint = if (uiState.isTtsSpeaking) readerAccentColor else readerContentColor
                         )
                     }
                     IconButton(onClick = { viewModel.addBookmark() }) {
@@ -1027,7 +1043,8 @@ fun ReaderSettingsContent(
                 onValueChangeFinished = {
                     onSettingsChanged(settings.copy(pageTurnSpeedMs = draftPageTurnSpeedMs))
                 },
-                valueRange = MIN_PAGE_TURN_SPEED_MS.toFloat()..MAX_PAGE_TURN_SPEED_MS.toFloat()
+                valueRange = MIN_PAGE_TURN_SPEED_MS.toFloat()..MAX_PAGE_TURN_SPEED_MS.toFloat(),
+                colors = epubProSliderColors()
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1042,7 +1059,8 @@ fun ReaderSettingsContent(
                                 onSettingsChanged(settings.copy(pageTurnSpeedMs = speed))
                             },
                             label = { Text("$name (${speed}ms)", fontSize = 11.sp) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            colors = epubProFilterChipColors()
                         )
                     }
             }
@@ -1051,7 +1069,7 @@ fun ReaderSettingsContent(
         HorizontalDivider(
             modifier = Modifier.padding(vertical = 16.dp),
             thickness = DividerDefaults.Thickness,
-            color = Color(0xFFE2E8F0)
+            color = MaterialTheme.colorScheme.outlineVariant
         )
 
         // --- SECTION 2: Phông chữ & Kiểu chữ ---
@@ -1102,7 +1120,8 @@ fun ReaderSettingsContent(
             onValueChange = { draftFontSizeSp = kotlin.math.round(it * 2f) / 2f },
             onValueChangeFinished = { onSettingsChanged(settings.copy(fontSizeSp = draftFontSizeSp)) },
             valueRange = 12f..32f,
-            steps = 39
+            steps = 39,
+            colors = epubProSliderColors()
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -1127,7 +1146,8 @@ fun ReaderSettingsContent(
                     selected = settings.lineHeightRatio == ratio,
                     onClick = { onSettingsChanged(settings.copy(lineHeightRatio = ratio)) },
                     label = { Text(label) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    colors = epubProFilterChipColors()
                 )
             }
         }
@@ -1135,7 +1155,7 @@ fun ReaderSettingsContent(
         HorizontalDivider(
             modifier = Modifier.padding(vertical = 16.dp),
             thickness = DividerDefaults.Thickness,
-            color = Color(0xFFE2E8F0)
+            color = MaterialTheme.colorScheme.outlineVariant
         )
 
         // --- SECTION 3: Phông nền & Màu sắc ---
@@ -1176,7 +1196,8 @@ fun ReaderSettingsContent(
                     onSettingsChanged(settings.copy(brightness = draftBrightness))
                 },
                 valueRange = 0.0f..1.0f,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                colors = epubProSliderColors()
             )
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
@@ -1195,40 +1216,40 @@ fun ReaderSettingsContent(
         ) {
             ThemeChip(
                 "Sáng",
-                Color.White,
-                Color.Black,
+                Color(ReaderThemeMode.LIGHT.pageColors().backgroundArgb),
+                Color(ReaderThemeMode.LIGHT.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.LIGHT
             ) {
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.LIGHT))
             }
             ThemeChip(
                 "Tối",
-                Color(0xFF1E293B),
-                Color.White,
+                Color(ReaderThemeMode.DARK.pageColors().backgroundArgb),
+                Color(ReaderThemeMode.DARK.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.DARK
             ) {
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.DARK))
             }
             ThemeChip(
                 "Sepia",
-                Color(0xFFFBF0D9),
-                Color(0xFF4A3B32),
+                Color(ReaderThemeMode.SEPIA.pageColors().backgroundArgb),
+                Color(ReaderThemeMode.SEPIA.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.SEPIA
             ) {
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.SEPIA))
             }
             ThemeChip(
                 "Giấy",
-                Color(0xFFF5F0E8),
-                Color(0xFF3C3530),
+                Color(ReaderThemeMode.PAPER.pageColors().backgroundArgb),
+                Color(ReaderThemeMode.PAPER.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.PAPER
             ) {
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.PAPER))
             }
             ThemeChip(
                 "Đêm",
-                Color(0xFF0F172A),
-                Color(0xFF94A3B8),
+                Color(ReaderThemeMode.MIDNIGHT.pageColors().backgroundArgb),
+                Color(ReaderThemeMode.MIDNIGHT.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.MIDNIGHT
             ) {
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.MIDNIGHT))
@@ -1257,7 +1278,8 @@ fun ReaderSettingsContent(
                     value = draftMarginTopDp.toFloat(),
                     onValueChange = { draftMarginTopDp = it.toInt() },
                     onValueChangeFinished = { onSettingsChanged(settings.copy(marginTopDp = draftMarginTopDp)) },
-                    valueRange = 0f..64f
+                    valueRange = 0f..64f,
+                    colors = epubProSliderColors()
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -1269,7 +1291,8 @@ fun ReaderSettingsContent(
                     value = draftMarginBottomDp.toFloat(),
                     onValueChange = { draftMarginBottomDp = it.toInt() },
                     onValueChangeFinished = { onSettingsChanged(settings.copy(marginBottomDp = draftMarginBottomDp)) },
-                    valueRange = 0f..64f
+                    valueRange = 0f..64f,
+                    colors = epubProSliderColors()
                 )
             }
         }
@@ -1287,7 +1310,8 @@ fun ReaderSettingsContent(
                     value = draftMarginLeftDp.toFloat(),
                     onValueChange = { draftMarginLeftDp = it.toInt() },
                     onValueChangeFinished = { onSettingsChanged(settings.copy(marginLeftDp = draftMarginLeftDp)) },
-                    valueRange = 0f..64f
+                    valueRange = 0f..64f,
+                    colors = epubProSliderColors()
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -1299,7 +1323,8 @@ fun ReaderSettingsContent(
                     value = draftMarginRightDp.toFloat(),
                     onValueChange = { draftMarginRightDp = it.toInt() },
                     onValueChangeFinished = { onSettingsChanged(settings.copy(marginRightDp = draftMarginRightDp)) },
-                    valueRange = 0f..64f
+                    valueRange = 0f..64f,
+                    colors = epubProSliderColors()
                 )
             }
         }
@@ -1336,7 +1361,8 @@ fun RowScope.FontFamilyChip(
         selected = isSelected,
         onClick = onClick,
         label = { Text(label, fontSize = 11.sp) },
-        modifier = Modifier.weight(1f)
+        modifier = Modifier.weight(1f),
+        colors = epubProFilterChipColors()
     )
 }
 

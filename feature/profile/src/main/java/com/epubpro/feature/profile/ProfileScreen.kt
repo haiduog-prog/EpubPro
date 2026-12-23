@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,11 +41,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.theme.EpubProAccentPalette
+import com.epubpro.core.designsystem.theme.accentHueChroma
+import com.epubpro.core.designsystem.theme.resolveAccentColors
 import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.User
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * Màn hình Cá nhân (Profile & Settings) tối ưu hiệu năng cuộn:
@@ -270,7 +274,9 @@ fun ProfileScreen(
         AppearancePickerBottomSheet(
             selectedAccent = readerSettings.appAccentTheme,
             selectedMode = readerSettings.appThemeMode,
+            customAccentArgb = readerSettings.appCustomAccentArgb,
             onSelectAccent = viewModel::setAppAccentTheme,
+            onApplyCustomAccent = viewModel::setAppCustomAccent,
             onSelectMode = viewModel::setAppThemeMode,
             onDismiss = { showAppearanceSheet = false }
         )
@@ -974,6 +980,7 @@ private fun accentDisplayName(accent: AppAccentTheme): String = stringResource(
         AppAccentTheme.PURE_INK -> R.string.accent_pure_ink_name
         AppAccentTheme.CRISP_GRAPHITE -> R.string.accent_crisp_graphite_name
         AppAccentTheme.TERRACOTTA -> R.string.accent_terracotta_name
+        AppAccentTheme.CUSTOM -> R.string.accent_custom_name
     }
 )
 
@@ -990,6 +997,7 @@ private fun accentTagLabel(accent: AppAccentTheme): String = stringResource(
         AppAccentTheme.PURE_INK -> R.string.accent_pure_ink_tag
         AppAccentTheme.CRISP_GRAPHITE -> R.string.accent_crisp_graphite_tag
         AppAccentTheme.TERRACOTTA -> R.string.accent_terracotta_tag
+        AppAccentTheme.CUSTOM -> R.string.accent_custom_tag
     }
 )
 
@@ -1010,11 +1018,14 @@ private fun themeModeDisplayName(mode: AppThemeMode): String = stringResource(
 
 /**
  * Bottom sheet chọn chế độ sáng/tối và màu chủ đạo kiểu Telegram / Pocket Casts.
- * Chạm vào bất kỳ mục nào sẽ áp dụng ngay lập tức cho toàn bộ ứng dụng.
+ * Chế độ và các bộ màu dựng sẵn áp dụng ngay khi chạm; thẻ "Tự chọn" mở bảng chọn màu phủ lên bảng này
+ * và chỉ lưu khi người dùng bấm Áp dụng. Back, vuốt xuống hay chạm ra ngoài ở bảng chọn màu quay về bảng này.
  *
  * @param selectedAccent Chủ đề màu nhấn đang hoạt động.
  * @param selectedMode Chế độ sáng/tối đang hoạt động.
+ * @param customAccentArgb Màu tự chọn đang lưu.
  * @param onSelectAccent Callback khi người dùng chọn màu chủ đạo mới.
+ * @param onApplyCustomAccent Callback khi người dùng áp dụng màu tự chọn.
  * @param onSelectMode Callback khi người dùng đổi chế độ sáng/tối.
  * @param onDismiss Callback đóng bottom sheet.
  */
@@ -1023,11 +1034,17 @@ private fun themeModeDisplayName(mode: AppThemeMode): String = stringResource(
 private fun AppearancePickerBottomSheet(
     selectedAccent: AppAccentTheme,
     selectedMode: AppThemeMode,
+    customAccentArgb: Int,
     onSelectAccent: (AppAccentTheme) -> Unit,
+    onApplyCustomAccent: (Int) -> Unit,
     onSelectMode: (AppThemeMode) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Màu nháp của bảng tự chọn; chỉ ghi vào cài đặt khi bấm Áp dụng.
+    var showColorPicker by rememberSaveable { mutableStateOf(false) }
+    var draftHue by rememberSaveable { mutableStateOf(0f) }
+    var draftChroma by rememberSaveable { mutableStateOf(0f) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1037,6 +1054,7 @@ private fun AppearancePickerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -1072,7 +1090,8 @@ private fun AppearancePickerBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(4.dp),
+                            .padding(4.dp)
+                            .selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AppThemeMode.entries.forEach { mode ->
@@ -1080,7 +1099,7 @@ private fun AppearancePickerBottomSheet(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .selectable(
                                         selected = isSelected,
@@ -1118,14 +1137,17 @@ private fun AppearancePickerBottomSheet(
             }
 
             // Lưới 2x2 chọn màu chủ đạo theo đúng form mẫu xem trước
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.appearance_accent_label),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val rows = remember { AppAccentTheme.entries.chunked(2) }
+                val rows = remember { AppAccentTheme.entries.filter { it != AppAccentTheme.CUSTOM }.chunked(2) }
                 rows.forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1134,6 +1156,7 @@ private fun AppearancePickerBottomSheet(
                         rowItems.forEach { accent ->
                             AccentPresetCard(
                                 accent = accent,
+                                swatches = EpubProAccentPalette.fromName(accent.name).previewSwatches,
                                 isSelected = accent == selectedAccent,
                                 onClick = { onSelectAccent(accent) },
                                 modifier = Modifier.weight(1f)
@@ -1144,15 +1167,78 @@ private fun AppearancePickerBottomSheet(
                         }
                     }
                 }
+                val customSwatches = remember(customAccentArgb) { customAccentSwatches(customAccentArgb) }
+                AccentPresetCard(
+                    accent = AppAccentTheme.CUSTOM,
+                    swatches = customSwatches,
+                    isSelected = selectedAccent == AppAccentTheme.CUSTOM,
+                    onClick = {
+                        val (hue, chroma) = accentHueChroma(customAccentArgb)
+                        draftHue = hue
+                        draftChroma = chroma
+                        showColorPicker = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
+
+    // M3 1.2.1 không cho chặn Back trong bottom sheet nên phần chọn màu là một bảng riêng phủ lên trên.
+    if (showColorPicker) {
+        val pickerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val scope = rememberCoroutineScope()
+        val closePicker: () -> Unit = {
+            scope.launch { pickerSheetState.hide() }.invokeOnCompletion { showColorPicker = false }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showColorPicker = false },
+            sheetState = pickerSheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            // Bảng dưới đã có lớp làm tối.
+            scrimColor = Color.Transparent
+        ) {
+            AccentColorPicker(
+                hue = draftHue,
+                chroma = draftChroma,
+                onDraftChange = { hue, chroma ->
+                    draftHue = hue
+                    draftChroma = chroma
+                },
+                onCancel = closePicker,
+                onApply = { argb ->
+                    onApplyCustomAccent(argb)
+                    closePicker()
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Lấy 5 màu xem trước cho thẻ "Tự chọn" từ bảng màu sinh bởi màu đang lưu.
+ *
+ * @param argb Màu gốc tự chọn.
+ * @return Màu chính, phụ, nền nhấn, nền sáng và nền tối.
+ */
+private fun customAccentSwatches(argb: Int): List<Color> {
+    val colors = resolveAccentColors(AppAccentTheme.CUSTOM.name, argb)
+    val light = colors.lightColorScheme
+    return listOf(
+        light.primary,
+        light.secondary,
+        light.primaryContainer,
+        light.background,
+        colors.darkColorScheme.background
+    )
 }
 
 /**
  * Thẻ chọn một bộ màu chủ đạo hiển thị tên, nhãn tham chiếu và 5 chấm màu xem trước.
  *
  * @param accent Bộ màu đại diện.
+ * @param swatches Các màu của hàng chấm xem trước.
  * @param isSelected `true` nếu đây là màu đang được chọn.
  * @param onClick Callback khi người dùng chạm chọn bộ màu.
  * @param modifier Modifier tùy biến bố cục.
@@ -1160,11 +1246,11 @@ private fun AppearancePickerBottomSheet(
 @Composable
 private fun AccentPresetCard(
     accent: AppAccentTheme,
+    swatches: List<Color>,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = remember(accent) { EpubProAccentPalette.fromName(accent.name) }
     val name = accentDisplayName(accent)
     val tag = accentTagLabel(accent)
     val borderColor = if (isSelected) {
@@ -1178,7 +1264,8 @@ private fun AccentPresetCard(
             .clip(RoundedCornerShape(16.dp))
             .selectable(
                 selected = isSelected,
-                role = Role.RadioButton,
+                // Thẻ tự chọn mở phần chọn màu chứ không áp dụng ngay.
+                role = if (accent == AppAccentTheme.CUSTOM) Role.Button else Role.RadioButton,
                 onClick = onClick
             ),
         shape = RoundedCornerShape(16.dp),
@@ -1236,7 +1323,7 @@ private fun AccentPresetCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                palette.previewSwatches.forEach { swatch ->
+                swatches.forEach { swatch ->
                     Box(
                         modifier = Modifier
                             .size(20.dp)

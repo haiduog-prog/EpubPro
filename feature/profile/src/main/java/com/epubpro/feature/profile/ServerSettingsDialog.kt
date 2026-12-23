@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.domain.repository.OnlineNovelRepository
 import kotlinx.coroutines.launch
@@ -98,7 +99,8 @@ fun ServerSettingsDialog(
                         },
                         label = { Text(stringResource(R.string.server_preset_cloud_vps), fontSize = 11.sp) },
                         enabled = !testInProgress,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        colors = epubProFilterChipColors()
                     )
                     FilterChip(
                         selected = urlText.contains("10.0.2.2"),
@@ -108,7 +110,8 @@ fun ServerSettingsDialog(
                         },
                         label = { Text(stringResource(R.string.server_preset_emulator), fontSize = 11.sp) },
                         enabled = !testInProgress,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        colors = epubProFilterChipColors()
                     )
                     FilterChip(
                         selected = urlText.contains("127.0.0.1"),
@@ -118,7 +121,8 @@ fun ServerSettingsDialog(
                         },
                         label = { Text(stringResource(R.string.server_preset_localhost), fontSize = 11.sp) },
                         enabled = !testInProgress,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        colors = epubProFilterChipColors()
                     )
                 }
 

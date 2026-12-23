@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.PixelCopy
 import android.view.View
@@ -132,9 +133,12 @@ private fun sanitizeEpubHtmlOrEmpty(html: String): String =
 /**
  * Tạo mã hash khóa nạp lại nội dung WebView dựa trên các thuộc tính giao diện cần render lại.
  *
+ * Màu nhấn lấy theo tham số (màu thật đang được nhúng vào CSS), không theo `appAccentTheme`.
+ *
+ * @param accentColorArgb Màu nhấn của giao diện (ARGB).
  * @return Giá trị hash mã khóa nạp lại HTML.
  */
-internal fun ReaderSettings.contentReloadKey(): Int = listOf(
+internal fun ReaderSettings.contentReloadKey(accentColorArgb: Int): Int = listOf(
     fontSizeSp,
     fontFamily,
     lineHeightRatio,
@@ -148,7 +152,7 @@ internal fun ReaderSettings.contentReloadKey(): Int = listOf(
     firstLineIndentDp,
     textAlignment,
     showScrollBar,
-    appAccentTheme
+    accentColorArgb
 ).hashCode()
 
 /**
@@ -241,6 +245,8 @@ private fun WebView.captureTransitionFrame(
  * @param chapterReloadToken Bộ đếm tăng khi yêu cầu nạp lại chương từ bên ngoài (TOC, nút chương, fallback),
  *        đảm bảo WebView vẫn nạp lại kể cả khi quay về đúng HTML đang hiển thị.
  * @param settings Cấu hình cài đặt đọc sách [ReaderSettings].
+ * @param pageBackgroundColor Màu nền trang đọc (ARGB), vẽ trước khi HTML hiện ra để không chớp màu khác.
+ * @param accentColor Màu nhấn của giao diện (ARGB), dùng tô đoạn TTS đang đọc.
  * @param filterPreferences Cấu hình bộ lọc từ ngữ nhạy cảm.
  * @param activeTtsParagraphIndex Chỉ số đoạn văn đang được TTS đọc và tô màu highlight.
  * @param onPageTapped Callback gọi khi người dùng nhấp chạm vào vùng giữa màn hình để ẩn/hiện thanh công cụ.
@@ -275,6 +281,8 @@ fun EpubProWebView(
     initialVisibleParagraphFraction: Float = 0f,
     chapterReloadToken: Int = 0,
     settings: ReaderSettings,
+    pageBackgroundColor: Int,
+    accentColor: Int,
     filterPreferences: ContentFilterPreferences = ContentFilterPreferences(),
     activeTtsParagraphIndex: Int? = null,
     onPageTapped: () -> Unit,
@@ -305,6 +313,7 @@ fun EpubProWebView(
     val currentPreviousChapterHtml by rememberUpdatedState(previousChapterHtml)
     val currentNextChapterHtml by rememberUpdatedState(nextChapterHtml)
     val currentReaderSettings by rememberUpdatedState(settings)
+    val currentAccentColor by rememberUpdatedState(accentColor)
     val currentFilterPreferences by rememberUpdatedState(filterPreferences)
     val currentChapterReloadToken by rememberUpdatedState(chapterReloadToken)
     val currentOnTextSelected by rememberUpdatedState(onTextSelected)
@@ -448,7 +457,7 @@ fun EpubProWebView(
                     }
                     if (adjacent != null) {
                         locallyCommittedHtmlKey =
-                            "${adjacent.hashCode()}_${currentReaderSettings.contentReloadKey()}_${currentFilterPreferences.hashCode()}_$currentChapterReloadToken"
+                            "${adjacent.hashCode()}_${currentReaderSettings.contentReloadKey(currentAccentColor)}_${currentFilterPreferences.hashCode()}_$currentChapterReloadToken"
                     }
                     currentOnAdjacentChapterCommitted(direction)
                 }
@@ -589,7 +598,11 @@ fun EpubProWebView(
     Box(modifier = modifier.fillMaxSize()) {
         AndroidView(
             factory = { context ->
-                ReaderSelectionWebView(context).apply {
+                // Màu trang do ReaderSettings quyết định. Giữ theme sáng cho WebView để chế độ Tối của app không
+                // làm nền chờ thành đen hay kích hoạt CSS prefers-color-scheme: dark nằm trong sách.
+                val lightContext =
+                    ContextThemeWrapper(context, android.R.style.Theme_Material_Light_NoActionBar)
+                ReaderSelectionWebView(lightContext).apply {
                     webViewRef = this
                     this.onAddSelectionToFilter = { selectedText ->
                         currentOnAddSelectionToFilter(selectedText)
@@ -651,6 +664,7 @@ fun EpubProWebView(
                 }
             },
             update = update@{ webView ->
+                webView.setBackgroundColor(pageBackgroundColor)
                 val (sanitizedSource, sanitized) = sanitizedCurrent ?: return@update
                 // Bản sanitize chưa theo kịp HTML mới: chờ lần update kế tiếp (state đổi sẽ gọi lại update).
                 if (sanitizedSource !== htmlContent && sanitizedSource != htmlContent) return@update
@@ -707,7 +721,7 @@ fun EpubProWebView(
                 )
 
                 val newHtmlKey =
-                    "${sanitized.rawHtml.hashCode()}_${settings.contentReloadKey()}_${filterPreferences.hashCode()}_$chapterReloadToken"
+                    "${sanitized.rawHtml.hashCode()}_${settings.contentReloadKey(accentColor)}_${filterPreferences.hashCode()}_$chapterReloadToken"
                 if (loadedHtmlKey != newHtmlKey) {
                     loadedHtmlKey = newHtmlKey
                     // Key commit chỉ dùng cho lần đổi HTML đầu tiên sau khi commit. Nếu lần nạp chương đó bị
@@ -722,7 +736,7 @@ fun EpubProWebView(
                     currentLoadedGeneration = loadGeneration
                     val cleanHtml = sanitized.rawHtml
                     val statusFooterHeightDp = if (settings.showStatusBar) 20 else 0
-                    val css = CssInjector.generateCss(settings, statusFooterHeightDp)
+                    val css = CssInjector.generateCss(settings, accentColor, statusFooterHeightDp)
                     val jsScript = CssInjector.generateJsBridgeScript(
                         isHorizontalPagination = settings.isHorizontalPagination,
                         initialPage = initialPage,
