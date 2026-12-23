@@ -87,6 +87,26 @@ enum class ReaderThemeMode {
     MIDNIGHT
 }
 
+/**
+ * Chủ đề màu nhấn (accent) cho toàn bộ giao diện ứng dụng, có thể đổi ngay trong Cài đặt.
+ * Mặc định là [WARM_PAPER] (giấy ấm tối giản kiểu Kindle).
+ */
+enum class AppAccentTheme {
+    WARM_PAPER,
+    PURE_INK,
+    CRISP_GRAPHITE,
+    TERRACOTTA
+}
+
+/**
+ * Chế độ hiển thị sáng/tối tổng thể của ứng dụng.
+ */
+enum class AppThemeMode {
+    LIGHT,
+    DARK,
+    SYSTEM
+}
+
 /** Chế độ đọc sách */
 enum class ReadingMode {
     SCROLL,             // Cuộn dọc
@@ -172,7 +192,9 @@ data class ReaderSettings(
     val enableVolumeKeyNavigation: Boolean = false,
     val pageTurnSpeedMs: Int = 220,
     val brightness: Float = 0.5f,
-    val autoResumeLastBookOnStartup: Boolean = false
+    val autoResumeLastBookOnStartup: Boolean = false,
+    val appAccentTheme: AppAccentTheme = AppAccentTheme.WARM_PAPER,
+    val appThemeMode: AppThemeMode = AppThemeMode.LIGHT
 ) {
     val marginDp: Int get() = (marginLeftDp + marginRightDp) / 2
 }

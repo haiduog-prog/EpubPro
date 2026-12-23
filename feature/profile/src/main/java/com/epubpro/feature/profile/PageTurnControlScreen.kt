@@ -272,11 +272,11 @@ private fun TapZonePresetCard(
     modifier: Modifier = Modifier
 ) {
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color(0xFFE5DDD3),
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         label = "borderColor"
     )
     val bgColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color(0xFFF9F6F0),
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant,
         label = "bgColor"
     )
 
@@ -313,7 +313,7 @@ private fun TapZonePresetCard(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(13.dp)
                 )
             }
@@ -327,8 +327,8 @@ private fun TapZoneDiagram(
     isSelected: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val lineColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else Color(0xFFB0A8A0)
-    val iconColor = if (isSelected) MaterialTheme.colorScheme.primary else Color(0xFF6B635B)
+    val lineColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline
+    val iconColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(modifier = modifier.padding(10.dp), contentAlignment = Alignment.Center) {
         // Dotted layout lines
@@ -538,7 +538,7 @@ private fun CustomTapZoneCard(onClick: () -> Unit) {
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF3ECE6))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(4.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -553,9 +553,9 @@ private fun CustomTapZoneCard(onClick: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("←", fontSize = 9.sp, color = Color(0xFF70675E))
-                            Text("👁", fontSize = 8.sp, color = Color(0xFF70675E))
-                            Text("→", fontSize = 9.sp, color = Color(0xFF70675E))
+                            Text("←", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("👁", fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("→", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -693,7 +693,7 @@ private fun CustomTapZoneBottomSheet(
                     .fillMaxWidth(0.85f)
                     .aspectRatio(0.7f)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFFF5EFE6))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -708,7 +708,7 @@ private fun CustomTapZoneBottomSheet(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .border(0.5.dp, Color(0xFFD0C5B8))
+                                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                                         .background(
                                             if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
                                         )

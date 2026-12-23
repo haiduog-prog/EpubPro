@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="tts_widget_background">#1F2026</color>
-    <color name="tts_widget_border">#34353E</color>
-    <color name="tts_widget_primary">#FF6B4B</color>
-    <color name="tts_widget_on_surface">#FFFFFF</color>
-    <color name="tts_widget_on_surface_variant">#A0A0A8</color>
-    <color name="tts_widget_progress_track">#383842</color>
+    <color name="tts_widget_background">#1B1816</color>
+    <color name="tts_widget_border">#332D29</color>
+    <color name="tts_widget_primary">#F2EDE6</color>
+    <color name="tts_widget_on_surface">#F2EDE6</color>
+    <color name="tts_widget_on_surface_variant">#A8A098</color>
+    <color name="tts_widget_progress_track">#36302B</color>
 </resources>

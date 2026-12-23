@@ -1,5 +1,6 @@
 package com.epubpro.core.reader.style
 
+import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
@@ -27,8 +28,38 @@ object CssInjector {
         return cleaned.ifEmpty { "serif" }
     }
 
+    /**
+     * Tính cặp màu (nền RGBA, viền trái HEX) cho đoạn văn đang được TTS đọc dựa trên màu chủ đạo và nền trang đọc.
+     *
+     * @param accentTheme Chủ đề màu nhấn đang chọn trong Cài đặt.
+     * @param themeMode Nền trang đọc hiện tại (sáng/tối).
+     * @return Cặp `(backgroundColorRgba, borderLeftHex)`.
+     */
+    internal fun resolveTtsHighlightColors(
+        accentTheme: AppAccentTheme,
+        themeMode: ReaderThemeMode
+    ): Pair<String, String> {
+        val isDarkReader = themeMode == ReaderThemeMode.DARK || themeMode == ReaderThemeMode.MIDNIGHT
+        return when (accentTheme) {
+            AppAccentTheme.WARM_PAPER ->
+                if (isDarkReader) "rgba(242, 237, 229, 0.14)" to "#F2EDE6"
+                else "rgba(43, 38, 35, 0.09)" to "#2B2623"
+            AppAccentTheme.PURE_INK ->
+                if (isDarkReader) "rgba(244, 244, 245, 0.14)" to "#F4F4F5"
+                else "rgba(24, 24, 27, 0.08)" to "#18181B"
+            AppAccentTheme.CRISP_GRAPHITE ->
+                if (isDarkReader) "rgba(241, 244, 248, 0.14)" to "#F1F4F8"
+                else "rgba(30, 36, 43, 0.08)" to "#1E242B"
+            AppAccentTheme.TERRACOTTA ->
+                if (isDarkReader) "rgba(232, 138, 106, 0.24)" to "#E88A6A"
+                else "rgba(217, 119, 87, 0.22)" to "#D97757"
+        }
+    }
+
     fun generateCss(settings: ReaderSettings, statusFooterHeightDp: Int = 0): String {
         val safeFontFamily = sanitizeFontFamily(settings.fontFamily)
+        val (ttsHighlightBg, ttsHighlightBorder) =
+            resolveTtsHighlightColors(settings.appAccentTheme, settings.themeMode)
         val (bgColor, textColor) = when (settings.themeMode) {
             ReaderThemeMode.LIGHT -> "#FFFFFF" to "#0F172A"
             ReaderThemeMode.DARK -> "#0F172A" to "#F8FAFC"
@@ -196,8 +227,8 @@ object CssInjector {
                     background: rgba(30, 58, 138, 0.3) !important;
                 }
                 .tts-active-paragraph {
-                    background-color: rgba(217, 119, 87, 0.25) !important;
-                    border-left: 4px solid #D97757 !important;
+                    background-color: $ttsHighlightBg !important;
+                    border-left: 3px solid $ttsHighlightBorder !important;
                     border-radius: 4px !important;
                     padding-left: 4px !important;
                     transition: background-color 0.3s ease !important;

@@ -2,6 +2,8 @@ package com.epubpro.core.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.epubpro.domain.model.AppAccentTheme
+import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.ReaderEngineType
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.MAX_PAGE_TURN_SPEED_MS
@@ -100,6 +102,8 @@ class ReaderPreferencesManager @Inject constructor(
             .putInt(KEY_PAGE_TURN_SPEED_MS, normalized.pageTurnSpeedMs)
             .putFloat(KEY_READER_BRIGHTNESS, normalized.brightness)
             .putBoolean(KEY_AUTO_RESUME_LAST_BOOK, normalized.autoResumeLastBookOnStartup)
+            .putString(KEY_APP_ACCENT_THEME, normalized.appAccentTheme.name)
+            .putString(KEY_APP_THEME_MODE, normalized.appThemeMode.name)
             .apply()
         _settings.value = normalized
     }
@@ -111,6 +115,24 @@ class ReaderPreferencesManager @Inject constructor(
      */
     fun setAutoResumeLastBookOnStartup(enabled: Boolean) {
         updateSettings { it.copy(autoResumeLastBookOnStartup = enabled) }
+    }
+
+    /**
+     * Cập nhật chủ đề màu nhấn của toàn bộ ứng dụng và lưu xuống bộ nhớ cục bộ.
+     *
+     * @param accentTheme Chủ đề màu nhấn mới người dùng chọn.
+     */
+    fun setAppAccentTheme(accentTheme: AppAccentTheme) {
+        updateSettings { it.copy(appAccentTheme = accentTheme) }
+    }
+
+    /**
+     * Cập nhật chế độ hiển thị sáng/tối tổng thể của ứng dụng và lưu xuống bộ nhớ cục bộ.
+     *
+     * @param themeMode Chế độ sáng, tối hoặc theo hệ thống.
+     */
+    fun setAppThemeMode(themeMode: AppThemeMode) {
+        updateSettings { it.copy(appThemeMode = themeMode) }
     }
 
     private fun readSettings(): ReaderSettings {
@@ -151,7 +173,9 @@ class ReaderPreferencesManager @Inject constructor(
             enableVolumeKeyNavigation = prefs.getBoolean(KEY_ENABLE_VOLUME_KEY_NAV, false),
             pageTurnSpeedMs = normalizePageTurnSpeed(prefs.getInt(KEY_PAGE_TURN_SPEED_MS, 220)),
             brightness = prefs.getFloat(KEY_READER_BRIGHTNESS, 0.5f).coerceIn(0.0f, 1.0f),
-            autoResumeLastBookOnStartup = prefs.getBoolean(KEY_AUTO_RESUME_LAST_BOOK, false)
+            autoResumeLastBookOnStartup = prefs.getBoolean(KEY_AUTO_RESUME_LAST_BOOK, false),
+            appAccentTheme = enumPreference(KEY_APP_ACCENT_THEME, AppAccentTheme.WARM_PAPER),
+            appThemeMode = enumPreference(KEY_APP_THEME_MODE, AppThemeMode.LIGHT)
         )
     }
 
@@ -297,6 +321,8 @@ class ReaderPreferencesManager @Inject constructor(
         private const val KEY_PAGE_TURN_SPEED_MS = "page_turn_speed_ms"
         private const val KEY_READER_BRIGHTNESS = "reader_brightness"
         private const val KEY_AUTO_RESUME_LAST_BOOK = "auto_resume_last_book_on_startup"
+        private const val KEY_APP_ACCENT_THEME = "app_accent_theme"
+        private const val KEY_APP_THEME_MODE = "app_theme_mode"
         private const val KEY_FILTER_ENABLED = "content_filter_enabled"
         private const val KEY_FILTER_RULES = "content_filter_rules"
     }

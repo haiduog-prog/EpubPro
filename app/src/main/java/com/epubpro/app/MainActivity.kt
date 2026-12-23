@@ -8,6 +8,12 @@ import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -17,6 +23,7 @@ import com.epubpro.app.intent.ExternalBookImportHandler
 import com.epubpro.app.intent.SharedLinkParser
 import com.epubpro.app.navigation.AppNavHost
 import com.epubpro.app.shortcut.BookEntryContract
+import com.epubpro.core.designsystem.theme.EpubProAccentPalette
 import com.epubpro.core.designsystem.theme.EpubProTheme
 import com.epubpro.core.security.AppLockGate
 import com.epubpro.core.security.AppLockManager
@@ -26,6 +33,7 @@ import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.core.reader.tts.TtsWidgetContract
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.TtsBubblePreferencesManager
+import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.domain.repository.AuthRepository
 import com.epubpro.domain.repository.BookRepository
@@ -77,7 +85,25 @@ class MainActivity : FragmentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            EpubProTheme {
+            val readerSettings by readerPreferencesManager.settings.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (readerSettings.appThemeMode) {
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+                AppThemeMode.SYSTEM -> systemDark
+            }
+            val accentPalette = EpubProAccentPalette.fromName(readerSettings.appAccentTheme.name)
+            val hostView = LocalView.current
+            LaunchedEffect(useDarkTheme) {
+                val controller = WindowCompat.getInsetsController(window, hostView)
+                controller.isAppearanceLightStatusBars = !useDarkTheme
+                controller.isAppearanceLightNavigationBars = !useDarkTheme
+            }
+
+            EpubProTheme(
+                darkTheme = useDarkTheme,
+                accentPalette = accentPalette
+            ) {
                 val navController = rememberNavController()
                 // Khoá app phủ lên trên điều hướng; khi khoá tắt chỉ vẽ AppNavHost như trước.
                 AppLockGate(manager = appLockManager) {

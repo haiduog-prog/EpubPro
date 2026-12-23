@@ -147,7 +147,8 @@ internal fun ReaderSettings.contentReloadKey(): Int = listOf(
     paragraphSpacingDp,
     firstLineIndentDp,
     textAlignment,
-    showScrollBar
+    showScrollBar,
+    appAccentTheme
 ).hashCode()
 
 /**

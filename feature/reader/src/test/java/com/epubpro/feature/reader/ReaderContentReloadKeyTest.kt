@@ -1,5 +1,6 @@
 package com.epubpro.feature.reader
 
+import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.ReaderEngineType
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
@@ -43,7 +44,8 @@ class ReaderContentReloadKeyTest {
             base.copy(marginLeftDp = 32),
             base.copy(paragraphSpacingDp = 16),
             base.copy(isHorizontalPagination = false),
-            base.copy(showScrollBar = true)
+            base.copy(showScrollBar = true),
+            base.copy(appAccentTheme = AppAccentTheme.TERRACOTTA)
         )
 
         renderingVariants.forEach { settings ->

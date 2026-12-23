@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.epubpro.core.security.AppLockManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ServerPreferencesManager
+import com.epubpro.domain.model.AppAccentTheme
+import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.repository.AuthRepository
@@ -48,6 +50,24 @@ class ProfileViewModel @Inject constructor(
      */
     fun setAutoResumeLastBook(enabled: Boolean) {
         readerPreferencesManager.setAutoResumeLastBookOnStartup(enabled)
+    }
+
+    /**
+     * Đổi màu chủ đạo của toàn bộ ứng dụng và áp dụng ngay lập tức.
+     *
+     * @param accentTheme Chủ đề màu nhấn được chọn.
+     */
+    fun setAppAccentTheme(accentTheme: AppAccentTheme) {
+        readerPreferencesManager.setAppAccentTheme(accentTheme)
+    }
+
+    /**
+     * Đổi chế độ hiển thị sáng, tối hoặc theo hệ thống cho toàn bộ ứng dụng.
+     *
+     * @param themeMode Chế độ hiển thị được chọn.
+     */
+    fun setAppThemeMode(themeMode: AppThemeMode) {
+        readerPreferencesManager.setAppThemeMode(themeMode)
     }
 
     /**

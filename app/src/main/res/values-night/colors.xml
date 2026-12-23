@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="tts_widget_background">#FF2D2D2D</color>
-    <color name="tts_widget_primary">#FFE88A6A</color>
-    <color name="tts_widget_on_surface">#FFE0E0E0</color>
-    <color name="tts_widget_on_surface_variant">#FFBDBDBD</color>
+    <color name="tts_widget_background">#FF1B1816</color>
+    <color name="tts_widget_primary">#FFF2EDE6</color>
+    <color name="tts_widget_on_surface">#FFF2EDE6</color>
+    <color name="tts_widget_on_surface_variant">#FFA8A098</color>
 </resources>

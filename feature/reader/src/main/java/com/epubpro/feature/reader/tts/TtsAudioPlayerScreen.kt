@@ -40,8 +40,14 @@ fun TtsAudioPlayerScreen(
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
     onSeekToChunk: (Int) -> Unit = {}
 ) {
-    val primaryColor = Color(0xFFD97757)
-    val lightBgColor = Color(0xFFFAF6F0)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val bgColor = MaterialTheme.colorScheme.background
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     val isPlaying = playerState is TtsPlayerState.Playing
     val (currentChunkIndex, totalChunks, currentChunkText) = remember(playerState) {
@@ -91,7 +97,7 @@ fun TtsAudioPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(lightBgColor)
+            .background(bgColor)
     ) {
         Column(
             modifier = Modifier
@@ -109,7 +115,7 @@ fun TtsAudioPlayerScreen(
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.reader_minimize),
-                        tint = Color(0xFF424242),
+                        tint = onSurfaceVariantColor,
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -118,7 +124,7 @@ fun TtsAudioPlayerScreen(
                     text = "ĐANG ĐỌC DỞ",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF757575),
+                    color = onSurfaceVariantColor,
                     letterSpacing = 1.sp
                 )
                 Spacer(modifier = Modifier.weight(1f))
@@ -133,7 +139,7 @@ fun TtsAudioPlayerScreen(
                     .fillMaxWidth()
                     .height(140.dp),
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = surfaceColor),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Row(
@@ -147,7 +153,7 @@ fun TtsAudioPlayerScreen(
                             text = bookTitle,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF212121),
+                            color = onSurfaceColor,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -155,7 +161,7 @@ fun TtsAudioPlayerScreen(
                         Text(
                             text = author.ifEmpty { "Tác giả EpubPro" },
                             fontSize = 13.sp,
-                            color = Color.Gray
+                            color = onSurfaceVariantColor
                         )
                     }
 
@@ -167,7 +173,7 @@ fun TtsAudioPlayerScreen(
                             .width(80.dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFE8D3C5)),
+                            .background(primaryContainerColor),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -188,7 +194,7 @@ fun TtsAudioPlayerScreen(
                     .fillMaxWidth()
                     .weight(1f),
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = surfaceColor),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Column(
@@ -224,7 +230,7 @@ fun TtsAudioPlayerScreen(
                                 color = primaryColor
                             )
                         }
-                        Text(text = currentChunkInfo, fontSize = 12.sp, color = Color.Gray)
+                        Text(text = currentChunkInfo, fontSize = 12.sp, color = onSurfaceVariantColor)
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -232,7 +238,7 @@ fun TtsAudioPlayerScreen(
                     Text(
                         text = currentText,
                         fontSize = 15.sp,
-                        color = Color(0xFF333333),
+                        color = onSurfaceColor,
                         lineHeight = 22.sp,
                         maxLines = 8,
                         overflow = TextOverflow.Ellipsis
@@ -260,15 +266,15 @@ fun TtsAudioPlayerScreen(
                     colors = SliderDefaults.colors(
                         thumbColor = primaryColor,
                         activeTrackColor = primaryColor,
-                        inactiveTrackColor = Color(0xFFE0E0E0)
+                        inactiveTrackColor = trackColor
                     )
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(text = formatTime(currentSeconds), fontSize = 12.sp, color = Color.Gray)
-                    Text(text = formatTime(totalSeconds), fontSize = 12.sp, color = Color.Gray)
+                    Text(text = formatTime(currentSeconds), fontSize = 12.sp, color = onSurfaceVariantColor)
+                    Text(text = formatTime(totalSeconds), fontSize = 12.sp, color = onSurfaceVariantColor)
                 }
             }
 
@@ -285,11 +291,11 @@ fun TtsAudioPlayerScreen(
                         imageVector = Icons.Default.SkipPrevious,
                         contentDescription = stringResource(R.string.tts_action_prev),
                         modifier = Modifier.size(36.dp),
-                        tint = Color(0xFF212121)
+                        tint = onSurfaceColor
                     )
                 }
 
-                val isPlaying = playerState is TtsPlayerState.Playing ||
+                val isPlayingOrPreparing = playerState is TtsPlayerState.Playing ||
                     playerState is TtsPlayerState.Preparing
                 Box(
                     modifier = Modifier
@@ -300,9 +306,9 @@ fun TtsAudioPlayerScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlaying) stringResource(R.string.tts_action_pause) else stringResource(R.string.tts_action_play),
-                        tint = Color.White,
+                        imageVector = if (isPlayingOrPreparing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlayingOrPreparing) stringResource(R.string.tts_action_pause) else stringResource(R.string.tts_action_play),
+                        tint = onPrimaryColor,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -312,7 +318,7 @@ fun TtsAudioPlayerScreen(
                         imageVector = Icons.Default.SkipNext,
                         contentDescription = stringResource(R.string.tts_action_next),
                         modifier = Modifier.size(36.dp),
-                        tint = Color(0xFF212121)
+                        tint = onSurfaceColor
                     )
                 }
             }
@@ -333,9 +339,9 @@ fun TtsAudioPlayerScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(imageVector = Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF424242))
+                    Icon(imageVector = Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp), tint = onSurfaceVariantColor)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = String.format("%.1fx", settings.speed), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = String.format("%.1fx", settings.speed), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = onSurfaceColor)
                 }
 
                 // Change Voice Button
@@ -346,9 +352,9 @@ fun TtsAudioPlayerScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(imageVector = Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF424242))
+                    Icon(imageVector = Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp), tint = onSurfaceVariantColor)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = if (settings.isAiVoice) "Giọng AI" else "Giọng hệ thống", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(text = if (settings.isAiVoice) "Giọng AI" else "Giọng hệ thống", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = onSurfaceColor)
                 }
 
                 // Sleep Timer Button
@@ -360,12 +366,13 @@ fun TtsAudioPlayerScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(imageVector = Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color(0xFF424242))
+                        Icon(imageVector = Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp), tint = onSurfaceVariantColor)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (selectedSleepTimer == SleepTimerOption.OFF) "Hẹn giờ" else selectedSleepTimer.label,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            color = onSurfaceColor
                         )
                     }
 
@@ -391,6 +398,7 @@ fun TtsAudioPlayerScreen(
 
 @Composable
 fun AudioVisualizer(isPlaying: Boolean) {
+    val visualizerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     val barTargets = remember {
         FloatArray(24) { index -> 18f + ((index * 7 + 5) % 22).toFloat() }
     }
@@ -420,7 +428,7 @@ fun AudioVisualizer(isPlaying: Boolean) {
         val totalWidth = barCount * barWidthPx + (barCount - 1) * spacingPx
         val startX = ((size.width - totalWidth) / 2f).coerceAtLeast(0f)
         val corner = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
-        val barColor = Color(0xFFD97757).copy(alpha = 0.7f)
+        val barColor = visualizerColor
         val phase = phaseState?.value ?: 0f
 
         for (index in 0 until barCount) {

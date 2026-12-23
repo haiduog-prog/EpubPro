@@ -34,7 +34,11 @@ fun TtsMiniPlayerBar(
 ) {
     if (playerState is TtsPlayerState.Idle || playerState is TtsPlayerState.Error) return
 
-    val primaryColor = Color(0xFFD97757)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val currentText = when (playerState) {
         is TtsPlayerState.Preparing -> playerState.currentChunk.text
@@ -52,7 +56,7 @@ fun TtsMiniPlayerBar(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .shadow(elevation = 8.dp, shape = RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp)),
-        color = Color.White,
+        color = surfaceColor,
         tonalElevation = 6.dp
     ) {
         Row(
@@ -72,7 +76,7 @@ fun TtsMiniPlayerBar(
                     Icon(
                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = onPrimaryColor,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -95,7 +99,7 @@ fun TtsMiniPlayerBar(
                 Text(
                     text = currentText,
                     fontSize = 13.sp,
-                    color = Color(0xFF333333),
+                    color = onSurfaceColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -107,7 +111,7 @@ fun TtsMiniPlayerBar(
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowUp,
                     contentDescription = stringResource(R.string.action_expand),
-                    tint = Color.Gray
+                    tint = onSurfaceVariantColor
                 )
             }
 
@@ -115,7 +119,7 @@ fun TtsMiniPlayerBar(
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.action_stop),
-                    tint = Color.Gray
+                    tint = onSurfaceVariantColor
                 )
             }
         }

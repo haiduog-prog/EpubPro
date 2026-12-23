@@ -1,5 +1,6 @@
 package com.epubpro.core.reader.style
 
+import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.ReadingMode
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
@@ -34,6 +35,24 @@ class CssInjectorTest {
         assertTrue("Should contain Sepia text color", css.contains("#4A3B32"))
         assertTrue("Should contain exact 17.5px font size", css.contains("17.5px"))
         assertTrue("Should contain text-align justify", css.contains("text-align: justify"))
+    }
+
+    @Test
+    fun `generateCss applies TTS highlight colors matching accent theme and reader polarity`() {
+        val warmLight = CssInjector.generateCss(
+            ReaderSettings(themeMode = ReaderThemeMode.PAPER, appAccentTheme = AppAccentTheme.WARM_PAPER)
+        )
+        assertTrue(warmLight.contains("#2B2623"))
+
+        val pureInkDark = CssInjector.generateCss(
+            ReaderSettings(themeMode = ReaderThemeMode.DARK, appAccentTheme = AppAccentTheme.PURE_INK)
+        )
+        assertTrue(pureInkDark.contains("#F4F4F5"))
+
+        val terracottaLight = CssInjector.generateCss(
+            ReaderSettings(themeMode = ReaderThemeMode.LIGHT, appAccentTheme = AppAccentTheme.TERRACOTTA)
+        )
+        assertTrue(terracottaLight.contains("#D97757"))
     }
 
     @Test

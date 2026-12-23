@@ -2,7 +2,9 @@ package com.epubpro.feature.profile
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.theme.EpubProAccentPalette
+import com.epubpro.domain.model.AppAccentTheme
+import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.User
 import java.util.Locale
@@ -44,11 +49,10 @@ import java.util.Locale
 /**
  * Màn hình Cá nhân (Profile & Settings) tối ưu hiệu năng cuộn:
  * - Sử dụng Column kết hợp verticalScroll giúp loại bỏ hoàn toàn hiện tượng khựng/giật (jank) khi vuốt
- * - Nền màn hình chuẩn F8F9FA / FCF9F8
- * - Avatar tròn 96dp nổi bật với nền ấm đào (FFE8E0) và chữ cái Serif sắc nét
- * - Badge VIP bo tròn viên thuốc đè góc dưới bên phải avatar
- * - Hàng 3 thẻ thống kê bo góc 24dp (Thẻ giữa Terracotta ngọn lửa trắng, 2 thẻ bên nền kem FFF7F2)
- * - Các nhóm cài đặt Card bo góc 24dp với viền 1px tinh tế
+ * - Toàn bộ màu sắc dùng token `MaterialTheme.colorScheme.*` để đổi tức thì theo Màu chủ đạo và chế độ Sáng/Tối
+ * - Avatar tròn 96dp với chữ cái Serif sắc nét và Badge VIP bo tròn góc dưới phải
+ * - Hàng 3 thẻ thống kê bo góc 24dp (thẻ giữa nổi bật với màu `primary`, 2 thẻ bên dùng `primaryContainer`)
+ * - Các nhóm cài đặt Card bo góc 24dp với viền mỏng tinh tế
  *
  * @param onNavigateToLogin Callback mở màn hình Đăng nhập / Đăng ký.
  * @param onNavigateToAudioSettings Callback mở cài đặt âm thanh TTS.
@@ -70,6 +74,7 @@ fun ProfileScreen(
     var showServerSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var showLogoutConfirmDialog by rememberSaveable { mutableStateOf(false) }
     var showAccountDetailDialog by rememberSaveable { mutableStateOf(false) }
+    var showAppearanceSheet by rememberSaveable { mutableStateOf(false) }
 
     val authState by viewModel.authState.collectAsState()
     val readerSettings by viewModel.readerSettings.collectAsState()
@@ -119,12 +124,16 @@ fun ProfileScreen(
                 enabled = false
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            val appearanceSubtitle = stringResource(
+                R.string.profile_appearance_summary_format,
+                accentDisplayName(readerSettings.appAccentTheme),
+                themeModeDisplayName(readerSettings.appThemeMode)
+            )
             ProfileCardItem(
                 title = stringResource(R.string.profile_appearance_title),
-                subtitle = stringResource(R.string.profile_appearance_subtitle),
+                subtitle = appearanceSubtitle,
                 icon = Icons.Default.Palette,
-                onClick = { },
-                enabled = false
+                onClick = { showAppearanceSheet = true }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
             ProfileSwitchItem(
@@ -257,6 +266,16 @@ fun ProfileScreen(
         }
     }
 
+    if (showAppearanceSheet) {
+        AppearancePickerBottomSheet(
+            selectedAccent = readerSettings.appAccentTheme,
+            selectedMode = readerSettings.appThemeMode,
+            onSelectAccent = viewModel::setAppAccentTheme,
+            onSelectMode = viewModel::setAppThemeMode,
+            onDismiss = { showAppearanceSheet = false }
+        )
+    }
+
     if (showLogoutConfirmDialog) {
         val currentUser = (authState as? AuthState.Authenticated)?.user
         LogoutConfirmDialog(
@@ -330,25 +349,25 @@ private fun AuthenticatedHeroContent(
                 .clickable(onClick = onAccountClick),
             contentAlignment = Alignment.Center
         ) {
-            // Vòng tròn Avatar (Nền ấm đào FFE8DD sắc nét, viền mỏng)
+            // Vòng tròn Avatar sử dụng container màu chủ đạo hiện tại
             Box(
                 modifier = Modifier
                     .size(96.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFFFE8E0))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
                     .align(Alignment.Center),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = initial,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontSize = 38.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Serif
                 )
             }
 
-            // Badge VIP nhỏ gọn màu Terracotta (#D97757) đè lên góc dưới bên phải của Avatar
+            // Badge VIP nhỏ gọn màu Primary đè lên góc dưới bên phải của Avatar
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
@@ -493,7 +512,7 @@ fun ProfileStatsRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Thẻ 1: Sách đã đọc (Nền FFF7F2)
+        // Thẻ 1: Sách đã đọc
         StatCard(
             modifier = Modifier.weight(1f),
             icon = Icons.AutoMirrored.Filled.MenuBook,
@@ -502,7 +521,7 @@ fun ProfileStatsRow(
             isHighlighted = false
         )
 
-        // Thẻ 2: Streak ngày liên tục (Nền #D97757 nổi bật kèm icon ngọn lửa)
+        // Thẻ 2: Streak ngày liên tục (Nền Primary nổi bật kèm icon ngọn lửa)
         StatCard(
             modifier = Modifier.weight(1f),
             icon = Icons.Filled.LocalFireDepartment,
@@ -511,7 +530,7 @@ fun ProfileStatsRow(
             isHighlighted = true
         )
 
-        // Thẻ 3: Tổng giờ đọc (Nền FFF7F2)
+        // Thẻ 3: Tổng giờ đọc
         StatCard(
             modifier = Modifier.weight(1f),
             icon = Icons.Filled.Schedule,
@@ -528,7 +547,7 @@ fun ProfileStatsRow(
  * @param icon Icon biểu trưng cho chỉ số.
  * @param value Giá trị số liệu.
  * @param label Nhãn mô tả số liệu.
- * @param isHighlighted Cờ xác định thẻ có được tô nổi bật với màu Primary (#D97757) hay không.
+ * @param isHighlighted Cờ xác định thẻ có được tô nổi bật với màu Primary hay không.
  * @param modifier Modifier tùy biến bố cục.
  */
 @Composable
@@ -542,17 +561,17 @@ private fun StatCard(
     val containerColor = if (isHighlighted) {
         MaterialTheme.colorScheme.primary
     } else {
-        Color(0xFFFFF7F2)
+        MaterialTheme.colorScheme.primaryContainer
     }
 
     val contentColor = if (isHighlighted) {
         MaterialTheme.colorScheme.onPrimary
     } else {
-        MaterialTheme.colorScheme.onSurface
+        MaterialTheme.colorScheme.onPrimaryContainer
     }
 
     val labelColor = if (isHighlighted) {
-        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.95f)
+        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -939,5 +958,298 @@ fun ProfileSwitchItem(
             onCheckedChange = onCheckedChange,
             enabled = enabled
         )
+    }
+}
+
+/**
+ * Lấy tên hiển thị tiếng Việt cho một [AppAccentTheme].
+ *
+ * @param accent Bộ màu chủ đạo.
+ * @return Chuỗi tên hiển thị từ `strings.xml`.
+ */
+@Composable
+private fun accentDisplayName(accent: AppAccentTheme): String = stringResource(
+    when (accent) {
+        AppAccentTheme.WARM_PAPER -> R.string.accent_warm_paper_name
+        AppAccentTheme.PURE_INK -> R.string.accent_pure_ink_name
+        AppAccentTheme.CRISP_GRAPHITE -> R.string.accent_crisp_graphite_name
+        AppAccentTheme.TERRACOTTA -> R.string.accent_terracotta_name
+    }
+)
+
+/**
+ * Lấy nhãn mô tả ngắn cho một [AppAccentTheme] hiển thị trong thẻ chọn màu.
+ *
+ * @param accent Bộ màu chủ đạo.
+ * @return Chuỗi nhãn mô tả từ `strings.xml`.
+ */
+@Composable
+private fun accentTagLabel(accent: AppAccentTheme): String = stringResource(
+    when (accent) {
+        AppAccentTheme.WARM_PAPER -> R.string.accent_warm_paper_tag
+        AppAccentTheme.PURE_INK -> R.string.accent_pure_ink_tag
+        AppAccentTheme.CRISP_GRAPHITE -> R.string.accent_crisp_graphite_tag
+        AppAccentTheme.TERRACOTTA -> R.string.accent_terracotta_tag
+    }
+)
+
+/**
+ * Lấy tên hiển thị tiếng Việt cho chế độ sáng/tối [AppThemeMode].
+ *
+ * @param mode Chế độ hiển thị.
+ * @return Chuỗi tên hiển thị từ `strings.xml`.
+ */
+@Composable
+private fun themeModeDisplayName(mode: AppThemeMode): String = stringResource(
+    when (mode) {
+        AppThemeMode.LIGHT -> R.string.appearance_mode_light
+        AppThemeMode.DARK -> R.string.appearance_mode_dark
+        AppThemeMode.SYSTEM -> R.string.appearance_mode_system
+    }
+)
+
+/**
+ * Bottom sheet chọn chế độ sáng/tối và màu chủ đạo kiểu Telegram / Pocket Casts.
+ * Chạm vào bất kỳ mục nào sẽ áp dụng ngay lập tức cho toàn bộ ứng dụng.
+ *
+ * @param selectedAccent Chủ đề màu nhấn đang hoạt động.
+ * @param selectedMode Chế độ sáng/tối đang hoạt động.
+ * @param onSelectAccent Callback khi người dùng chọn màu chủ đạo mới.
+ * @param onSelectMode Callback khi người dùng đổi chế độ sáng/tối.
+ * @param onDismiss Callback đóng bottom sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppearancePickerBottomSheet(
+    selectedAccent: AppAccentTheme,
+    selectedMode: AppThemeMode,
+    onSelectAccent: (AppAccentTheme) -> Unit,
+    onSelectMode: (AppThemeMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.appearance_sheet_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.appearance_sheet_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Chế độ hiển thị: Sáng / Tối / Hệ thống (thanh segmented tránh cắt chữ trên màn hẹp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.appearance_mode_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AppThemeMode.entries.forEach { mode ->
+                            val isSelected = mode == selectedMode
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = { onSelectMode(mode) }
+                                    ),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    Color.Transparent
+                                }
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = themeModeDisplayName(mode),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Lưới 2x2 chọn màu chủ đạo theo đúng form mẫu xem trước
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.appearance_accent_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val rows = remember { AppAccentTheme.entries.chunked(2) }
+                rows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowItems.forEach { accent ->
+                            AccentPresetCard(
+                                accent = accent,
+                                isSelected = accent == selectedAccent,
+                                onClick = { onSelectAccent(accent) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Thẻ chọn một bộ màu chủ đạo hiển thị tên, nhãn tham chiếu và 5 chấm màu xem trước.
+ *
+ * @param accent Bộ màu đại diện.
+ * @param isSelected `true` nếu đây là màu đang được chọn.
+ * @param onClick Callback khi người dùng chạm chọn bộ màu.
+ * @param modifier Modifier tùy biến bố cục.
+ */
+@Composable
+private fun AccentPresetCard(
+    accent: AppAccentTheme,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = remember(accent) { EpubProAccentPalette.fromName(accent.name) }
+    val name = accentDisplayName(accent)
+    val tag = accentTagLabel(accent)
+    val borderColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .selectable(
+                selected = isSelected,
+                role = Role.RadioButton,
+                onClick = onClick
+            ),
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = borderColor
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isSelected) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = tag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                palette.previewSwatches.forEach { swatch ->
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                                width = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                shape = CircleShape
+                            )
+                    )
+                }
+            }
+        }
     }
 }
