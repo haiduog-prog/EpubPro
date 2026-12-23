@@ -144,6 +144,21 @@ class SherpaTtsManager:
             print(f"[TTS Engine] Đã tải xong model {info['name']} ({os.path.getsize(model_path)} bytes)")
         return model_path
 
+    def delete_model(self, voice_id):
+        """
+        Xóa tệp mô hình của một giọng và gỡ engine khỏi bộ nhớ.
+
+        @param voice_id: mã giọng đọc, phải có trong VOICE_CATALOG.
+        @raise KeyError: khi mã giọng không tồn tại.
+        @raise OSError: khi hệ điều hành không cho xóa tệp.
+        """
+        model_path = os.path.join(MODELS_DIR, VOICE_CATALOG[voice_id]["file"])
+        with self.lock:
+            self.engines.pop(voice_id, None)
+            if os.path.exists(model_path):
+                os.remove(model_path)
+        print(f"[TTS Engine] Đã xóa model {voice_id}")
+
     def get_engine(self, voice_id):
         """Khởi tạo hoặc lấy instance OfflineTts đã được cache trong bộ nhớ"""
         if not self.sherpa_available:
@@ -284,6 +299,29 @@ class EpubProServerHandler(SimpleHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(200)
         self.end_headers()
+
+    def do_POST(self):
+        """
+        Xóa mô hình giọng đọc. Chỉ nhận từ chính máy này và từ trang chạy ở localhost, để web lạ
+        hay thiết bị khác trong mạng (--lan) không xóa được tệp.
+        """
+        parsed_url = urllib.parse.urlparse(self.path)
+        if parsed_url.path != '/api/tts/delete':
+            self.send_error(404, "Not found")
+            return
+        if self.client_address[0] != '127.0.0.1' or not LOCAL_ORIGIN.fullmatch(self.headers.get('Origin') or ''):
+            self.send_json(403, {"success": False, "error": "Chỉ xóa được giọng từ chính máy chạy máy chủ"})
+            return
+
+        voice_id = urllib.parse.parse_qs(parsed_url.query).get('voice', [''])[0]
+        if voice_id not in VOICE_CATALOG:
+            self.send_json(400, {"success": False, "error": "Giọng đọc không tồn tại"})
+            return
+        try:
+            tts_manager.delete_model(voice_id)
+            self.send_json(200, {"success": True, "voice": voice_id})
+        except OSError as e:
+            self.send_json(500, {"success": False, "error": str(e)})
 
     def do_GET(self):
         parsed_url = urllib.parse.urlparse(self.path)

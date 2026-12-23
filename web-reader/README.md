@@ -42,7 +42,7 @@
    - **TtsVoiceCatalog (25 Giọng Đọc AI Thuần Việt Tải Về Offline)**:
      - Đồng bộ 100% từ danh mục `TtsVoiceCatalog.kt` và `VoiceModelDownloader.kt` của ứng dụng Android EpubPro.
      - Tải trực tiếp các mô hình AI ONNX từ kho HuggingFace (`doof-ferb/nghitts-copy`): *Ngọc Ngạn, Quang Minh, Ban Mai, Trấn Thành, Việt Thảo, Ngọc Huyền, Minh Thu, Duy, Minh Khang, v.v.*
-     - **Quản lý tải về**: Mô hình được `server.py` tải và lưu trong `tts_engine/models/` (cần máy chủ đang chạy và có mạng); chỉ báo thành công khi tệp đã tải đủ. Có nút nghe thử mẫu giọng.
+     - **Quản lý tải về**: Mô hình được `server.py` tải và lưu trong `tts_engine/models/` (cần máy chủ đang chạy và có mạng); chỉ báo thành công khi tệp đã tải đủ. Có nút nghe thử mẫu giọng và nút xóa tệp mô hình để giải phóng dung lượng (chỉ dùng được trên máy chạy máy chủ).
      - **Loại bỏ hoàn toàn giọng tiếng Anh hệ thống**: Tuyệt đối không đưa các giọng mặc định như `Microsoft David - En` hay `Zira` vào danh sách chọn giọng tiếng Việt.
    - **TtsMiniPlayerBar**: Thanh phát mini nổi ở cạnh dưới màn hình, hiển thị trạng thái "ĐANG PHÁT • [Tên Giọng AI]", câu/đoạn trích dẫn đang đọc và nút mở rộng nhanh.
    - **TtsAudioPlayerScreen**: Màn hình trình phát âm thanh toàn diện phong cách Stitch UI:

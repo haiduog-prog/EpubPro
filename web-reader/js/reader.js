@@ -2000,12 +2000,21 @@ class EpubProReader {
       const btnDelete = card.querySelector(".voice-btn-delete");
       if (btnDelete) {
         btnDelete.addEventListener("click", async () => {
-          if (confirm(`Bạn có chắc muốn xóa mô hình giọng ${voice.displayName} để giải phóng bộ nhớ?`)) {
-            await window.TtsVoiceStorage.deleteModel(voice.id);
+          const nextVoiceId = [...this.tts.downloadedVoiceIds].find(id => id !== voice.id);
+          if (!nextVoiceId) {
+            this.showToast("Đây là giọng cuối cùng trên máy. Hãy tải giọng khác trước khi xóa.");
+            return;
+          }
+          if (confirm(`Xóa tệp giọng ${voice.displayName} (${voice.downloadSize}) khỏi máy? Muốn dùng lại phải tải lại từ đầu.`)) {
+            if (!await window.TtsVoiceStorage.deleteModel(voice.id)) {
+              this.showToast(`Chưa xóa được giọng ${voice.displayName}. Hãy mở trang trên máy đang chạy 'python server.py'.`);
+              return;
+            }
             this.tts.downloadedVoiceIds.delete(voice.id);
             if (this.tts.selectedAiVoiceId === voice.id) {
-              this.tts.selectedAiVoiceId = "ngoc_ngan";
-              localStorage.setItem("epubpro_selected_ai_voice", "ngoc_ngan");
+              this.tts.selectedAiVoiceId = nextVoiceId;
+              localStorage.setItem("epubpro_selected_ai_voice", nextVoiceId);
+              this.restartTtsWithNewVoice();
             }
             this.updateVoiceBadgeCount();
             this.initTtsVoices();

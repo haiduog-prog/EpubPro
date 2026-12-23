@@ -406,9 +406,8 @@ class TtsVoiceStorage {
         if (resp.ok) {
           const data = await resp.json();
           if (data && data.downloaded_models && data.downloaded_models.length > 0) {
+            // Giữ đúng danh sách của máy chủ, kể cả khi giọng mặc định đã bị xóa
             const serverSet = new Set(data.downloaded_models);
-            serverSet.add("ngoc_ngan");
-            serverSet.add("quang_minh");
             // Lưu cache vào localStorage để dùng ngay lập tức ở lần mở sau
             try {
               localStorage.setItem("epubpro_downloaded_voices", JSON.stringify(Array.from(serverSet)));
@@ -427,10 +426,7 @@ class TtsVoiceStorage {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const cachedSet = new Set(parsed);
-          cachedSet.add("ngoc_ngan");
-          cachedSet.add("quang_minh");
-          return cachedSet;
+          return new Set(parsed);
         }
       }
     } catch (err) {}
@@ -522,30 +518,31 @@ class TtsVoiceStorage {
   }
 
   /**
-   * Xóa mô hình giọng đọc đã tải khỏi IndexedDB để giải phóng bộ nhớ
+   * Yêu cầu máy chủ cục bộ xóa tệp mô hình để giải phóng dung lượng, rồi bỏ giọng khỏi danh sách đã tải.
    *
    * @param {string} voiceId Mã định danh giọng đọc cần xóa
-   * @return {Promise<boolean>} True nếu xóa thành công
+   * @return {Promise<boolean>} True khi máy chủ xác nhận đã xóa; false thì danh sách giữ nguyên
    */
   async deleteModel(voiceId) {
-    if (!this.db) return false;
-    return new Promise((resolve) => {
-      try {
-        const tx = this.db.transaction("ai_tts_models", "readwrite");
-        tx.objectStore("ai_tts_models").delete(voiceId);
-        tx.oncomplete = () => {
-          const saved = localStorage.getItem("epubpro_downloaded_voices");
-          if (saved) {
-            const list = JSON.parse(saved).filter((id) => id !== voiceId);
-            localStorage.setItem("epubpro_downloaded_voices", JSON.stringify(list));
-          }
-          resolve(true);
-        };
-        tx.onerror = () => resolve(false);
-      } catch (e) {
-        resolve(false);
+    try {
+      const origin = new URL(this.getTtsAudioUrl("", voiceId)).origin;
+      const response = await fetch(`${origin}/api/tts/delete?voice=${encodeURIComponent(voiceId)}`, { method: "POST" });
+      if (!response.ok || !(await response.json()).success) return false;
+    } catch (err) {
+      console.warn(`[TtsVoiceStorage] Không xóa được model ${voiceId}:`, err);
+      return false;
+    }
+
+    try {
+      const list = JSON.parse(localStorage.getItem("epubpro_downloaded_voices") || "[]");
+      localStorage.setItem("epubpro_downloaded_voices", JSON.stringify(list.filter((id) => id !== voiceId)));
+      if (this.db) {
+        this.db.transaction("ai_tts_models", "readwrite").objectStore("ai_tts_models").delete(voiceId);
       }
-    });
+    } catch (err) {
+      console.warn("[TtsVoiceStorage] Không cập nhật được danh sách giọng:", err);
+    }
+    return true;
   }
 
   /**
