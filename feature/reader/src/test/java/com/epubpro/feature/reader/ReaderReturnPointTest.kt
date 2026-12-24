@@ -17,11 +17,11 @@ class ReaderReturnPointTest {
      * Mô phỏng một lần nhảy: đặt chỗ quay về rồi sang chương đích.
      *
      * @param target Chương đích.
-     * @param isFromSearch `true` nếu nhảy bằng tìm kiếm.
+     * @param isBrowsing `true` nếu đang xem lướt kết quả tìm kiếm hoặc chỗ đã lưu.
      * @return Trạng thái sau khi nhảy.
      */
-    private fun ReaderUiState.jump(target: Int, isFromSearch: Boolean) = copy(
-        returnPoint = returnPointForJump(target, isFromSearch),
+    private fun ReaderUiState.jump(target: Int, isBrowsing: Boolean) = copy(
+        returnPoint = returnPointForJump(target, isBrowsing),
         currentChapterIndex = target,
         firstVisibleParagraphIndex = 0,
         firstVisibleParagraphFraction = 0f
@@ -29,7 +29,7 @@ class ReaderReturnPointTest {
 
     @Test
     fun `browsing search results keeps the original reading place`() {
-        val point = reading.jump(3, isFromSearch = true).jump(90, isFromSearch = true).activeReturnPoint
+        val point = reading.jump(3, isBrowsing = true).jump(90, isBrowsing = true).activeReturnPoint
 
         assertEquals(10, point?.chapterIndex)
         assertEquals(7, point?.paragraphIndex)
@@ -38,7 +38,7 @@ class ReaderReturnPointTest {
 
     @Test
     fun `picking a chapter from the table of contents moves the reading place`() {
-        val point = reading.jump(50, isFromSearch = false).jump(77, isFromSearch = true).activeReturnPoint
+        val point = reading.jump(50, isBrowsing = false).jump(77, isBrowsing = true).activeReturnPoint
 
         assertEquals(50, point?.chapterIndex)
     }
@@ -72,16 +72,32 @@ class ReaderReturnPointTest {
     /** Mở chương từ mục lục rồi kéo ngay tới trang cần tìm: quay về chương đang đọc trước đó. */
     @Test
     fun `dragging right after a chapter jump keeps the original chapter`() {
-        val jumped = reading.jump(50, isFromSearch = false).copy(currentPageInChapter = 1)
+        val jumped = reading.jump(50, isBrowsing = false).copy(currentPageInChapter = 1)
 
         assertEquals(10, jumped.returnPointForPageJump(6).chapterIndex)
     }
 
     @Test
     fun `reading on past the jump target drops the offer to return`() {
-        val jumped = reading.jump(50, isFromSearch = false)
+        val jumped = reading.jump(50, isBrowsing = false)
 
         assertNotNull(jumped.copy(currentChapterIndex = 51).activeReturnPoint)
         assertNull(jumped.copy(currentChapterIndex = 52).activeReturnPoint)
+    }
+
+    /** Dấu trang và đoạn tô màu hiện theo thứ tự trong sách, không theo lúc lưu. */
+    @Test
+    fun `saved places follow the order of the book`() {
+        val places = listOf(
+            2 to "epubpro:paragraph:3",
+            1 to "epubpro:paragraph:12",
+            1 to "epubpro:paragraph:4@0.6",
+            1 to "epubpro:paragraph:4@0.2"
+        )
+
+        assertEquals(
+            listOf(places[3], places[2], places[1], places[0]),
+            places.sortedByPlace({ it.first }, { it.second })
+        )
     }
 }

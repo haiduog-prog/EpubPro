@@ -50,8 +50,11 @@ import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.TtsChunk
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.coroutines.resume
 import java.util.Locale
 
 /** Thời gian chờ tối đa (ms) trước khi tự động giải phóng màn che chuyển chương. */
@@ -87,6 +90,7 @@ private data class ChapterTransitionCover(
 class ReaderChapterNavigator internal constructor() {
     internal var handler: ((next: Boolean) -> Unit)? = null
     internal var pageHandler: ((page: Int) -> Unit)? = null
+    internal var scriptEvaluator: ((script: String, onResult: (String?) -> Unit) -> Unit)? = null
 
     /** Trạng thái kéo quá mép chương khi cuộn dọc, `null` khi không kéo. */
     internal var pull by mutableStateOf<ChapterPull?>(null)
@@ -112,6 +116,27 @@ class ReaderChapterNavigator internal constructor() {
      */
     fun goToPage(page: Int) {
         pageHandler?.invoke(page)
+    }
+
+    /**
+     * Lọc ra những vị trí đang nằm trên trang người đọc nhìn thấy.
+     *
+     * @param places Các vị trí trong chương đang hiện.
+     * @return Chỉ số trong [places] của các vị trí nằm trên trang; rỗng khi trang chưa dựng xong.
+     */
+    internal suspend fun findPlacesOnPage(places: List<ReaderTextPosition>): List<Int> {
+        val evaluate = scriptEvaluator
+        if (evaluate == null || places.isEmpty()) return emptyList()
+        val arguments = places.joinToString(prefix = "[", postfix = "]") { "[${it.paragraphIndex},${it.fraction}]" }
+        val result = suspendCancellableCoroutine { continuation ->
+            evaluate("window.epubproFindPlacesOnPage ? window.epubproFindPlacesOnPage($arguments) : []") {
+                if (continuation.isActive) continuation.resume(it)
+            }
+        }
+        return runCatching {
+            val indexes = JSONArray(result)
+            List(indexes.length()) { indexes.getInt(it) }.filter { it in places.indices }
+        }.getOrDefault(emptyList())
     }
 }
 
@@ -606,9 +631,13 @@ fun EpubProWebView(
         chapterNavigator?.pageHandler = { page ->
             webViewRef?.evaluateJavascript("window.epubproGoToPage && window.epubproGoToPage($page);", null)
         }
+        chapterNavigator?.scriptEvaluator = { script, onResult ->
+            webViewRef?.evaluateJavascript(script, onResult) ?: onResult(null)
+        }
         onDispose {
             chapterNavigator?.handler = null
             chapterNavigator?.pageHandler = null
+            chapterNavigator?.scriptEvaluator = null
             chapterNavigator?.pull = null
         }
     }

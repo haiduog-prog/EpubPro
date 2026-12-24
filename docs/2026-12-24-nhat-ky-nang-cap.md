@@ -84,3 +84,11 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Kéo xong hiện nút "Về chỗ vừa đọc". Kéo thêm vài lần để chỉnh cho đúng chỗ vẫn quay về được trang đọc ban đầu.
 - Sửa kèm: thanh nghe không còn đè lên dòng "Về chỗ vừa đọc"; thanh trên và thanh dưới có nền đặc, chữ sách không lộ mờ qua.
 - Kiểm tra: 3 unit test mới; thử trên máy kéo chậm, kéo rất nhanh (mép trang vẫn khớp), quay về, lật sang chương sau ngay khi vừa kéo, cuộn dọc và nền tối.
+
+### 12. Dấu trang và đoạn tô màu ngay trong Reader
+- Bảng mục lục có ba tab: Mục lục, Dấu trang, Tô màu. Trước đây muốn xem dấu trang phải thoát ra kệ sách.
+- Mỗi dấu trang kèm câu trích ở chỗ đánh dấu, nên phân biệt được nhiều dấu trong cùng một chương. Danh sách xếp theo thứ tự trong sách.
+- Mở lần lượt nhiều chỗ để xem lại thì nút "Về chỗ vừa đọc" vẫn đưa về trang đọc ban đầu.
+- Nút dấu trang giờ là bật/tắt: trang đã đánh dấu thì biểu tượng tô đặc, bấm lần nữa là bỏ. Trước đây bấm hai lần tạo hai dấu giống nhau. Đổi cỡ chữ hay cuộn dọc vẫn nhận đúng trang.
+- Các màn dùng chung chữ "dấu trang" và "đoạn tô màu" thay cho "bookmark" và "highlight".
+- Kiểm tra: 4 unit test mới; thử trên máy đánh dấu, bỏ dấu, mở từng dấu, quay về, chữ 18 và 24, lật ngang, cuộn dọc, nền sáng và tối.

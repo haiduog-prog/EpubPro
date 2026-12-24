@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.BrightnessLow
@@ -137,6 +138,7 @@ import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
 import com.epubpro.feature.reader.tts.TtsMiniPlayerBar
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
 import com.epubpro.feature.reader.webview.EpubProWebView
+import com.epubpro.domain.model.Bookmark
 import com.epubpro.feature.reader.webview.ReaderTextPosition
 import com.epubpro.feature.reader.webview.rememberReaderChapterNavigator
 import kotlinx.coroutines.Job
@@ -249,6 +251,25 @@ fun ReaderScreen(
                 e.printStackTrace()
             }
         }
+    }
+
+    val chapterBookmarks = remember(uiState.bookBookmarks, uiState.currentChapterIndex) {
+        uiState.bookBookmarks.filter { it.chapterIndex == uiState.currentChapterIndex }
+    }
+    var bookmarksOnPage by remember { mutableStateOf(emptyList<Bookmark>()) }
+    // Chỉ hỏi trang khi nút dấu trang đang hiện; các khóa còn lại đổi mỗi khi trang báo vị trí mới.
+    LaunchedEffect(
+        uiState.showControls,
+        chapterBookmarks,
+        uiState.currentCfi,
+        uiState.currentPageInChapter,
+        uiState.totalPagesInChapter
+    ) {
+        if (!uiState.showControls) return@LaunchedEffect
+        val places = chapterBookmarks.map {
+            ReaderTextPosition.fromLocator(it.cfi) ?: ReaderTextPosition(paragraphIndex = 0, fraction = 0f)
+        }
+        bookmarksOnPage = chapterNavigator.findPlacesOnPage(places).map(chapterBookmarks::get)
     }
 
     val isChapterShown = !uiState.isLoading && uiState.displayedChapterHtml.isNotEmpty()
@@ -496,10 +517,14 @@ fun ReaderScreen(
                             tint = if (uiState.isTtsSpeaking) readerAccentColor else readerContentColor
                         )
                     }
-                    IconButton(onClick = { viewModel.addBookmark() }) {
+                    IconButton(onClick = { viewModel.toggleBookmark(bookmarksOnPage) }) {
+                        val isBookmarked = bookmarksOnPage.isNotEmpty()
                         Icon(
-                            Icons.Default.BookmarkBorder,
-                            contentDescription = stringResource(R.string.reader_save_bookmark)
+                            imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            contentDescription = stringResource(
+                                if (isBookmarked) R.string.reader_remove_bookmark else R.string.reader_save_bookmark
+                            ),
+                            tint = if (isBookmarked) readerAccentColor else readerContentColor
                         )
                     }
                     IconButton(onClick = { showTocDrawer = true }) {
@@ -773,6 +798,14 @@ fun ReaderScreen(
                 onSearchContent = { query ->
                     showTocDrawer = false
                     uiState.book?.let { onOpenSearch(it.id, query) }
+                },
+                bookmarks = uiState.bookBookmarks,
+                bookmarkExcerpts = uiState.bookmarkExcerpts,
+                highlights = uiState.bookHighlights,
+                onBookmarksShown = viewModel::loadBookmarkExcerpts,
+                onPlaceClick = { chapterIndex, locator ->
+                    viewModel.openSavedPlace(chapterIndex, locator)
+                    showTocDrawer = false
                 },
                 onDismiss = { showTocDrawer = false }
             )

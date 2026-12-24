@@ -1,6 +1,7 @@
 package com.epubpro.feature.reader
 
 import android.os.Bundle
+import com.epubpro.feature.reader.webview.ReaderTextPosition
 
 /**
  * Yêu cầu mở một chỗ khớp tìm kiếm trong Reader.
@@ -49,13 +50,13 @@ data class ReaderTextJump(
 }
 
 /**
- * Chỗ đang đọc trước khi nhảy sang nơi khác bằng mục lục, tìm kiếm hoặc thanh kéo trang.
+ * Chỗ đang đọc trước khi nhảy sang nơi khác bằng mục lục, tìm kiếm, chỗ đã lưu hoặc thanh kéo trang.
  *
  * @property chapterIndex Chương đang đọc lúc đó.
  * @property paragraphIndex Đoạn đầu trang lúc đó.
  * @property paragraphFraction Phần đoạn đã nằm ở trang trước.
  * @property jumpTargetChapterIndex Chương đã nhảy tới.
- * @property isFromSearch `true` nếu nhảy bằng tìm kiếm.
+ * @property isBrowsing `true` nếu đang xem lướt kết quả tìm kiếm hoặc chỗ đã lưu.
  * @property jumpTargetPage Trang đã nhảy tới trong chương đó, tính từ 1.
  */
 data class ReaderReturnPoint(
@@ -63,32 +64,32 @@ data class ReaderReturnPoint(
     val paragraphIndex: Int,
     val paragraphFraction: Float,
     val jumpTargetChapterIndex: Int,
-    val isFromSearch: Boolean,
+    val isBrowsing: Boolean,
     val jumpTargetPage: Int = 1
 )
 
 /**
  * Tính chỗ quay về cho lần nhảy sắp tới.
  *
- * Xem lần lượt nhiều kết quả tìm kiếm thì vẫn quay về chỗ đọc ban đầu. Còn chọn chương trong mục lục là chủ
+ * Xem lần lượt nhiều kết quả tìm kiếm hay chỗ đã lưu thì vẫn quay về chỗ đọc ban đầu. Còn chọn chương trong mục lục là chủ
  * động đổi chỗ đọc, nên lần nhảy sau lấy chỗ mới.
  *
  * @receiver Trạng thái Reader ngay trước khi nhảy.
  * @param jumpTargetChapterIndex Chương sắp nhảy tới.
- * @param isFromSearch `true` nếu nhảy bằng tìm kiếm.
+ * @param isBrowsing `true` nếu đang xem lướt kết quả tìm kiếm hoặc chỗ đã lưu.
  * @return Chỗ quay về mới.
  */
 internal fun ReaderUiState.returnPointForJump(
     jumpTargetChapterIndex: Int,
-    isFromSearch: Boolean
+    isBrowsing: Boolean
 ): ReaderReturnPoint =
-    activeReturnPoint?.takeIf { it.isFromSearch }?.copy(jumpTargetChapterIndex = jumpTargetChapterIndex)
+    activeReturnPoint?.takeIf { it.isBrowsing }?.copy(jumpTargetChapterIndex = jumpTargetChapterIndex)
         ?: ReaderReturnPoint(
             chapterIndex = currentChapterIndex,
             paragraphIndex = firstVisibleParagraphIndex,
             paragraphFraction = firstVisibleParagraphFraction,
             jumpTargetChapterIndex = jumpTargetChapterIndex,
-            isFromSearch = isFromSearch
+            isBrowsing = isBrowsing
         )
 
 /**
@@ -106,6 +107,23 @@ internal fun ReaderUiState.returnPointForPageJump(targetPage: Int): ReaderReturn
     } == true
     val point = activeReturnPoint?.takeIf { isStillAtLastJump }
         ?.copy(jumpTargetChapterIndex = currentChapterIndex)
-        ?: returnPointForJump(currentChapterIndex, isFromSearch = false)
+        ?: returnPointForJump(currentChapterIndex, isBrowsing = false)
     return point.copy(jumpTargetPage = targetPage)
+}
+
+/**
+ * Sắp các chỗ đã lưu theo thứ tự xuất hiện trong sách.
+ *
+ * @receiver Dấu trang hoặc đoạn tô màu của một cuốn sách.
+ * @param chapterIndex Lấy chương của một chỗ đã lưu.
+ * @param locator Lấy vị trí trong chương của một chỗ đã lưu.
+ * @return Danh sách đã sắp; chỗ có vị trí sai dạng đứng đầu chương của nó.
+ */
+internal fun <T> List<T>.sortedByPlace(chapterIndex: (T) -> Int, locator: (T) -> String): List<T> {
+    val positions = associateWith { ReaderTextPosition.fromLocator(locator(it)) }
+    return sortedWith(
+        compareBy<T> { chapterIndex(it) }
+            .thenBy { positions[it]?.paragraphIndex ?: 0 }
+            .thenBy { positions[it]?.fraction ?: 0f }
+    )
 }

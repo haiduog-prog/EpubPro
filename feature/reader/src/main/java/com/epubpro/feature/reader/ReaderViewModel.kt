@@ -219,6 +219,8 @@ data class ReaderUiState(
     val remoteSyncPrompt: RemoteReadingProgressPrompt? = null,
     val returnPoint: ReaderReturnPoint? = null,
     val bookHighlights: List<Highlight> = emptyList(),
+    val bookBookmarks: List<Bookmark> = emptyList(),
+    val bookmarkExcerpts: Map<String, String> = emptyMap(),
     val openedHighlightId: String? = null
 ) {
     /** Đoạn đã tô mà người đọc vừa chạm vào để xem hoặc sửa ghi chú; `null` khi không mở đoạn nào. */
@@ -621,7 +623,13 @@ class ReaderViewModel @Inject constructor(
 
         viewModelScope.launch {
             bookmarkRepository.getHighlightsForBook(bookId).collect { highlights ->
-                _uiState.update { it.copy(bookHighlights = highlights) }
+                _uiState.update { it.copy(bookHighlights = highlights.sortedByPlace(Highlight::chapterIndex, Highlight::startCfi)) }
+            }
+        }
+
+        viewModelScope.launch {
+            bookmarkRepository.getBookmarksForBook(bookId).collect { bookmarks ->
+                _uiState.update { it.copy(bookBookmarks = bookmarks.sortedByPlace(Bookmark::chapterIndex, Bookmark::cfi)) }
             }
         }
 
@@ -937,7 +945,7 @@ class ReaderViewModel @Inject constructor(
      * @param index Vị trí chương trong sách.
      */
     fun onTocChapterSelected(index: Int) {
-        _uiState.update { it.copy(returnPoint = it.returnPointForJump(index, isFromSearch = false)) }
+        _uiState.update { it.copy(returnPoint = it.returnPointForJump(index, isBrowsing = false)) }
         onChapterSelected(index)
     }
 
@@ -947,9 +955,23 @@ class ReaderViewModel @Inject constructor(
      * @param jump Chỗ khớp cần mở.
      */
     fun openTextMatch(jump: ReaderTextJump) {
-        _uiState.update { it.copy(returnPoint = it.returnPointForJump(jump.chapterIndex, isFromSearch = true)) }
+        _uiState.update { it.copy(returnPoint = it.returnPointForJump(jump.chapterIndex, isBrowsing = true)) }
         openChapterAt(jump.chapterIndex) { html ->
             ParagraphTextLocator.locate(html, jump.snippet, jump.matchStart, jump.matchLength)
+        }
+    }
+
+    /**
+     * Mở một dấu trang hoặc đoạn tô màu của sách và nhớ chỗ đang đọc để quay về được.
+     *
+     * @param chapterIndex Chương của chỗ đã lưu.
+     * @param locator Vị trí đã lưu trong chương; sai dạng thì mở đầu chương.
+     */
+    fun openSavedPlace(chapterIndex: Int, locator: String) {
+        if (chapterIndex !in _uiState.value.chapters.indices) return
+        _uiState.update { it.copy(returnPoint = it.returnPointForJump(chapterIndex, isBrowsing = true)) }
+        openChapterAt(chapterIndex) {
+            ReaderTextPosition.fromLocator(locator)?.let { EpubParagraphPosition(it.paragraphIndex, it.fraction) }
         }
     }
 
@@ -2112,9 +2134,62 @@ class ReaderViewModel @Inject constructor(
     }
 
     /**
+     * Bấm nút dấu trang: trang chưa có dấu thì đánh dấu, có rồi thì bỏ.
+     *
+     * @param bookmarksOnPage Các dấu trang nằm trên trang đang hiện.
+     */
+    fun toggleBookmark(bookmarksOnPage: List<Bookmark>) {
+        if (bookmarksOnPage.isEmpty()) {
+            addBookmark()
+            return
+        }
+        viewModelScope.launch {
+            bookmarksOnPage.forEach { bookmarkRepository.deleteBookmark(it.id) }
+            _uiState.update { it.copy(bookmarkMessageRes = R.string.reader_bookmark_removed) }
+        }
+    }
+
+    private var bookmarkExcerptJob: Job? = null
+
+    /**
+     * Nạp câu trích của các dấu trang chưa có, từng chương một, để danh sách phân biệt được các dấu cùng chương.
+     * Gọi khi danh sách dấu trang hiện ra.
+     */
+    fun loadBookmarkExcerpts() {
+        val file = bookFile ?: return
+        bookmarkExcerptJob?.cancel()
+        bookmarkExcerptJob = viewModelScope.launch {
+            val state = _uiState.value
+            val missing = state.bookBookmarks.filter { it.id !in state.bookmarkExcerpts }
+            missing.groupBy { it.chapterIndex }.forEach { (chapterIndex, bookmarks) ->
+                val entryName = state.chapters.getOrNull(chapterIndex)?.entryName ?: return@forEach
+                val excerpts = try {
+                    val html = withContext(Dispatchers.IO) { epubEngine.loadChapterHtml(file, entryName) }
+                    val shownHtml = convertChapterHtml(html)?.html ?: html
+                    withContext(Dispatchers.Default) {
+                        val positions = bookmarks.map {
+                            EpubParagraphPosition(parseParagraphLocator(it.cfi), parseParagraphFraction(it.cfi))
+                        }
+                        ParagraphTextLocator.excerpts(shownHtml, positions, BOOKMARK_EXCERPT_MAX_CHARS)
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // Không đọc được chương thì danh sách vẫn hiện tên chương và thời điểm lưu.
+                    Log.w("EpubPro_VM", "Failed to load bookmark excerpts of chapter $chapterIndex", error)
+                    return@forEach
+                }
+                _uiState.update { current ->
+                    current.copy(bookmarkExcerpts = current.bookmarkExcerpts + bookmarks.map { it.id }.zip(excerpts))
+                }
+            }
+        }
+    }
+
+    /**
      * Lưu dấu trang tại vị trí đang đọc và báo kết quả qua [ReaderUiState.bookmarkMessageRes].
      */
-    fun addBookmark() {
+    private fun addBookmark() {
         val state = _uiState.value
         if (state.isLoading || state.chapters.isEmpty()) return
         viewModelScope.launch {
@@ -2951,6 +3026,7 @@ class ReaderViewModel @Inject constructor(
         private const val STATE_TTS_PLAYER_REQUEST_CONSUMED = "tts_player_request_consumed"
         private const val STATE_SHOW_TTS_PLAYER = "show_tts_player_screen"
         private const val PARAGRAPH_LOCATOR_PREFIX = "epubpro:paragraph:"
+        private const val BOOKMARK_EXCERPT_MAX_CHARS = 160
         private const val DEFAULT_HIGHLIGHT_COLOR = "#FFEB3B"
         /** Chênh lệch phần đoạn coi như cùng vị trí (không cần nạp lại chương để nhảy tới mốc web). */
         private const val SAME_POSITION_FRACTION_TOLERANCE = 0.02f

@@ -24,7 +24,7 @@
 
     <!-- Library Screen -->
     <string name="library_search_placeholder">Tìm kiếm sách, tác giả...</string>
-    <string name="library_bookmarks_highlights">Bookmarks &amp; Highlights</string>
+    <string name="library_bookmarks_highlights">Dấu trang và đoạn tô màu</string>
     <string name="library_add_book">Thêm sách</string>
     <string name="library_add_epub">Thêm sách EPUB</string>
     <string name="library_empty_title">Kệ sách chưa có tác phẩm nào</string>
@@ -91,11 +91,11 @@
     <string name="reader_selection_selected">Đã chọn</string>
 
     <!-- Bookmark Screen -->
-    <string name="bookmark_title">Bookmarks &amp; Highlights</string>
-    <string name="bookmark_tab_format">Bookmarks (%1$d)</string>
-    <string name="highlight_tab_format">Highlights (%1$d)</string>
-    <string name="bookmark_empty">Chưa có bookmark nào</string>
-    <string name="highlight_empty">Chưa có đoạn highlight nào</string>
+    <string name="bookmark_title">Dấu trang và đoạn tô màu</string>
+    <string name="bookmark_tab_format">Dấu trang (%1$d)</string>
+    <string name="highlight_tab_format">Tô màu (%1$d)</string>
+    <string name="bookmark_empty">Chưa có dấu trang nào</string>
+    <string name="highlight_empty">Chưa có đoạn tô màu nào</string>
     <string name="bookmark_saved_place_format">%1$s · %2$s</string>
     <string name="highlight_note_format">Ghi chú: %1$s</string>
 
@@ -209,8 +209,7 @@
     <string name="reader_loading">Đang tải sách...</string>
     <string name="reader_error">Không thể mở sách</string>
     <string name="reader_toc">Mục lục</string>
-    <string name="reader_toc_count">%1$d chương</string>
-    <string name="reader_toc_search_hint">Tên hoặc số chương</string>
+    <string name="reader_toc_search_hint">Tên hoặc số (%1$d chương)</string>
     <string name="reader_toc_search_content">Tìm “%1$s” trong nội dung sách</string>
     <string name="reader_search_in_book">Tìm trong sách</string>
     <string name="reader_more_options">Tùy chọn khác</string>
@@ -219,9 +218,13 @@
     <string name="reader_toc_no_result">Không có chương nào khớp “%1$s”</string>
     <string name="reader_settings">Cài đặt đọc</string>
     <string name="reader_tts">Nghe đọc (TTS)</string>
-    <string name="reader_save_bookmark">Lưu Bookmark</string>
-    <string name="reader_bookmark_saved">Đã lưu bookmark</string>
-    <string name="reader_bookmark_save_error">Không thể lưu bookmark. Vui lòng thử lại.</string>
+    <string name="reader_save_bookmark">Đánh dấu trang này</string>
+    <string name="reader_bookmark_saved">Đã đánh dấu trang</string>
+    <string name="reader_remove_bookmark">Bỏ dấu trang này</string>
+    <string name="reader_bookmark_removed">Đã bỏ dấu trang</string>
+    <string name="reader_bookmarks_empty">Chưa có dấu trang nào. Bấm biểu tượng dấu trang ở thanh trên để đánh dấu trang đang đọc.</string>
+    <string name="reader_highlights_empty">Chưa có đoạn tô màu nào. Giữ vào chữ để chọn, rồi bấm “Tô màu”.</string>
+    <string name="reader_bookmark_save_error">Không thể lưu dấu trang. Vui lòng thử lại.</string>
     <string name="reader_display_settings">Cài đặt hiển thị</string>
     <string name="reader_prev_chapter">Chương trước</string>
     <string name="reader_next_chapter">Chương sau</string>

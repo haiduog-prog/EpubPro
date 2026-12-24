@@ -955,6 +955,25 @@ object CssInjector {
                     }
                 };
 
+                // Tìm những vị trí đang nằm trên trang người đọc nhìn thấy, để app biết trang này đã có dấu trang.
+                // places: mảng [chỉ số đoạn, phần đoạn]; trả về chỉ số các phần tử nằm trên trang.
+                window.epubproFindPlacesOnPage = function(places) {
+                    if (!isLayoutReady) return [];
+                    var paragraphs = getEpubproTtsParagraphs();
+                    var found = [];
+                    places.forEach(function(place, index) {
+                        var paragraph = paragraphs[place[0]];
+                        if (!paragraph) return;
+                        if (window.epubproIsHorizontal) {
+                            if (resolvePageForParagraphPosition(paragraph, place[1], 0) === currentPage) found.push(index);
+                            return;
+                        }
+                        var rect = getParagraphPointRect(paragraph, place[1]) || paragraph.getBoundingClientRect();
+                        if (rect.bottom > 0 && rect.top < window.innerHeight) found.push(index);
+                    });
+                    return found;
+                };
+
                 // Nhảy thẳng tới một trang của chương (thanh kéo của app). Kéo nhanh gửi nhiều yêu cầu liền nhau:
                 // đang cuộn dở thì chỉ giữ yêu cầu mới nhất, vì hai lần cuộn chồng nhau làm lệch mép trang.
                 var pendingPageJump = 0;

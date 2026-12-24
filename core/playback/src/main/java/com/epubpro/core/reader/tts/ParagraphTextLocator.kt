@@ -1,12 +1,44 @@
 package com.epubpro.core.reader.tts
 
 import java.text.Normalizer
+import kotlin.math.roundToInt
 
 /** Tìm lại vị trí của một đoạn trích trong chương, để mở Reader đúng chỗ của kết quả tìm kiếm. */
 object ParagraphTextLocator {
 
+    private val WHITESPACE = Regex("\\s+")
+
+    /** Dấu cho biết đoạn trích bắt đầu giữa đoạn văn. */
+    private const val CUT_MARK = "…"
+
     /** Số ký tự ngữ cảnh giữ lại khi đoạn trích đầy đủ không khớp. */
     private const val SHORT_CONTEXT = 12
+
+    /**
+     * Trích chữ bắt đầu tại các vị trí đã lưu, để người đọc nhận ra từng dấu trang.
+     * Hàm parse cả chương nên phải gọi ngoài main thread.
+     *
+     * @param html HTML chương.
+     * @param positions Các vị trí trong chương.
+     * @param maxChars Số ký tự tối đa của mỗi đoạn trích.
+     * @return Đoạn trích theo đúng thứ tự của [positions]; chuỗi rỗng khi vị trí không còn trong chương.
+     */
+    fun excerpts(html: String, positions: List<EpubParagraphPosition>, maxChars: Int): List<String> {
+        val paragraphs = TtsTextParser.paragraphTexts(html).map { it.trim().replace(WHITESPACE, " ") }
+        return positions.map { position ->
+            val paragraph = paragraphs.getOrNull(position.index) ?: return@map ""
+            // Phần đoạn đã bị làm tròn khi lưu nên lùi về đầu từ gần nhất.
+            var start = (position.fraction * paragraph.length).roundToInt().coerceIn(0, paragraph.length)
+            while (start in 1..<paragraph.length && paragraph[start - 1] != ' ') start--
+            val excerpt = StringBuilder(paragraph.substring(start).trim())
+            var next = position.index + 1
+            while (excerpt.length < maxChars && next < paragraphs.size) {
+                if (excerpt.isNotEmpty()) excerpt.append(' ')
+                excerpt.append(paragraphs[next++])
+            }
+            (if (start > 0) CUT_MARK else "") + excerpt.take(maxChars).trim()
+        }
+    }
 
     /**
      * Tìm đoạn chứa phần khớp của [snippet].
