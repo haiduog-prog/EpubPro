@@ -172,3 +172,11 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Trước đây ô chỉ đủ chỗ hiện "https://ww". Giờ bình thường hiện tên trang (ví dụ `rfc-editor.org`), chạm vào thì ô mở rộng, hiện đủ địa chỉ và có nút xóa nhanh.
 - Bấm ra ngoài khi đang gõ dở thì ô trở lại trang đang mở.
 - Kiểm tra: đã xem ảnh và thử sửa, xóa, bỏ dở, mở địa chỉ mới trên máy.
+
+### 24. Tự sao lưu thư viện mỗi tuần
+- Tab Cá nhân, nhóm "Dữ liệu thư viện", có mục "Tự sao lưu hằng tuần": chọn thư mục một lần, app lưu ngay một bản để chắc là ghi được, sau đó mỗi tuần một bản lúc máy đang sạc. Kèm file sách hay không là do bạn chọn.
+- Giữ 2 bản mới nhất. Bản mới ghi xong và đọc lại được rồi mới xóa bản cũ, và chỉ xóa file do chính app tạo.
+- Thư mục bị xóa hoặc mất quyền thì mục này báo rõ và bảo chọn lại, không im lặng.
+- Vì sao cần: Android có tự sao lưu dữ liệu app lên Google nhưng chỉ nhận tối đa 25 MB. App gửi cả sách, chỉ mục và gói giọng đọc nên thường vượt mức đó và cả gói bị bỏ.
+- Tham khảo cách giữ vài bản gần nhất của Mihon (Apache-2.0), không chép code.
+- Kiểm tra: 5 unit test mới; trên máy đã chọn thư mục thật, lưu bản đầu (18 sách, 36 MB), chạy lượt nền, tắt. Lượt nền được ép chạy ngay để thử (đã gỡ), **chưa chờ đủ một tuần thật** và chưa thử trường hợp mất thư mục trên máy.

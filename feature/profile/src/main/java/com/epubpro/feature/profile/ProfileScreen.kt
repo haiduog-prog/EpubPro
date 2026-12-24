@@ -94,7 +94,7 @@ fun ProfileScreen(
         onServerClick = { showServerSettingsDialog = true },
         onLogoutClick = { showLogoutConfirmDialog = true },
         appLockSection = { AppLockSettingsSection(manager = viewModel.appLockManager) },
-        libraryBackupSection = { LibraryBackupSection(manager = viewModel.libraryBackupManager) }
+        libraryBackupSection = { LibraryBackupSection(viewModel.libraryBackupManager, viewModel.libraryAutoBackup) }
     )
 
     if (showServerSettingsDialog) {

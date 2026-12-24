@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material3.AlertDialog
@@ -44,6 +45,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.storage.backup.AutoBackupSettings
+import com.epubpro.core.storage.backup.LibraryAutoBackup
 import com.epubpro.core.storage.backup.LibraryBackupError
 import com.epubpro.core.storage.backup.LibraryBackupManager
 import com.epubpro.core.storage.backup.LibraryBackupState
@@ -68,14 +71,22 @@ private const val MAX_LISTED_TITLES = 3
  * Tiến độ hiện ngay trong nhóm thay vì hộp thoại chặn màn hình, để người dùng vẫn đọc và nghe được trong lúc chờ.
  *
  * @param manager Bộ sao lưu và khôi phục.
+ * @param autoBackup Bộ tự sao lưu hằng tuần.
  * @param modifier Modifier cho nhóm.
  */
 @Composable
-fun LibraryBackupSection(manager: LibraryBackupManager, modifier: Modifier = Modifier) {
+fun LibraryBackupSection(
+    manager: LibraryBackupManager,
+    autoBackup: LibraryAutoBackup,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val state by manager.state.collectAsStateWithLifecycle()
     val lastBackupAt by manager.lastBackupAt.collectAsStateWithLifecycle()
+    val autoSettings by autoBackup.settings.collectAsStateWithLifecycle()
     var isSaveDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var isAutoSetupOpen by rememberSaveable { mutableStateOf(false) }
+    var isAutoDetailOpen by rememberSaveable { mutableStateOf(false) }
     var includeFiles by rememberSaveable { mutableStateOf(true) }
 
     val saveLauncher = rememberLauncherForActivityResult(
@@ -84,6 +95,9 @@ fun LibraryBackupSection(manager: LibraryBackupManager, modifier: Modifier = Mod
     val openLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) manager.open(uri) }
+    val folderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null) autoBackup.enable(uri, includeFiles) }
 
     ProfileSection(title = stringResource(R.string.profile_section_library_data), modifier = modifier) {
         val working = state as? LibraryBackupState.Working
@@ -101,6 +115,12 @@ fun LibraryBackupSection(manager: LibraryBackupManager, modifier: Modifier = Mod
                 onClick = { isSaveDialogOpen = true }
             )
             ProfileNavRow(
+                title = stringResource(R.string.library_auto_backup_title),
+                subtitle = autoBackupSubtitle(autoSettings),
+                icon = Icons.Outlined.EventRepeat,
+                onClick = { if (autoSettings == null) isAutoSetupOpen = true else isAutoDetailOpen = true }
+            )
+            ProfileNavRow(
                 title = stringResource(R.string.library_restore_title),
                 subtitle = stringResource(R.string.library_restore_subtitle),
                 icon = Icons.Outlined.SettingsBackupRestore,
@@ -109,9 +129,14 @@ fun LibraryBackupSection(manager: LibraryBackupManager, modifier: Modifier = Mod
         }
     }
 
+    val filesSize by produceState<Long?>(initialValue = null, manager, isSaveDialogOpen, isAutoSetupOpen) {
+        if (isSaveDialogOpen || isAutoSetupOpen) value = manager.bookFilesSize()
+    }
     if (isSaveDialogOpen) {
-        val filesSize by produceState<Long?>(initialValue = null, manager) { value = manager.bookFilesSize() }
         SaveBackupDialog(
+            title = stringResource(R.string.library_backup_title),
+            message = stringResource(R.string.library_backup_dialog_message),
+            confirmLabel = stringResource(R.string.library_backup_choose_place),
             filesSize = filesSize,
             includeFiles = includeFiles,
             onIncludeFilesChange = { includeFiles = it },
@@ -120,6 +145,39 @@ fun LibraryBackupSection(manager: LibraryBackupManager, modifier: Modifier = Mod
                 launchPicker(context) { saveLauncher.launch(backupFileName(System.currentTimeMillis())) }
             },
             onDismiss = { isSaveDialogOpen = false }
+        )
+    }
+
+    if (isAutoSetupOpen) {
+        SaveBackupDialog(
+            title = stringResource(R.string.library_auto_backup_title),
+            message = stringResource(R.string.library_auto_backup_message),
+            confirmLabel = stringResource(R.string.library_auto_backup_choose_folder),
+            filesSize = filesSize,
+            includeFiles = includeFiles,
+            onIncludeFilesChange = { includeFiles = it },
+            onConfirm = {
+                isAutoSetupOpen = false
+                launchPicker(context) { folderLauncher.launch(null) }
+            },
+            onDismiss = { isAutoSetupOpen = false }
+        )
+    }
+
+    val currentAuto = autoSettings
+    if (isAutoDetailOpen && currentAuto != null) {
+        AutoBackupDetailDialog(
+            settings = currentAuto,
+            onChange = {
+                isAutoDetailOpen = false
+                includeFiles = currentAuto.includeFiles
+                isAutoSetupOpen = true
+            },
+            onTurnOff = {
+                isAutoDetailOpen = false
+                autoBackup.disable()
+            },
+            onDismiss = { isAutoDetailOpen = false }
         )
     }
 
@@ -205,9 +263,65 @@ private fun BackupProgressRow(working: LibraryBackupState.Working, onStop: () ->
     }
 }
 
+/** Dòng phụ của mục tự sao lưu: đang tắt, đang lưu vào đâu, hoặc lượt gần nhất bị lỗi. */
+@Composable
+private fun autoBackupSubtitle(settings: AutoBackupSettings?): String = when {
+    settings == null -> stringResource(R.string.library_auto_backup_off)
+    settings.hasFailed -> stringResource(R.string.library_auto_backup_failed_format, settings.folderName)
+    else -> stringResource(R.string.library_auto_backup_on_format, settings.folderName)
+}
+
+/**
+ * Hộp thoại xem, đổi hoặc tắt tự sao lưu.
+ *
+ * @param settings Lựa chọn hiện tại.
+ * @param onChange Chọn lại thư mục và nội dung sao lưu.
+ * @param onTurnOff Tắt tự sao lưu.
+ * @param onDismiss Đóng hộp thoại.
+ */
+@Composable
+private fun AutoBackupDetailDialog(
+    settings: AutoBackupSettings,
+    onChange: () -> Unit,
+    onTurnOff: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.library_auto_backup_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = autoBackupSubtitle(settings))
+                Text(
+                    text = stringResource(
+                        if (settings.includeFiles) {
+                            R.string.library_auto_backup_detail_files
+                        } else {
+                            R.string.library_auto_backup_detail_data_only
+                        }
+                    )
+                )
+                Text(
+                    text = stringResource(R.string.library_auto_backup_turn_off_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onChange) { Text(text = stringResource(R.string.library_auto_backup_change)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onTurnOff) { Text(text = stringResource(R.string.library_auto_backup_turn_off)) }
+        }
+    )
+}
+
 /**
  * Hộp thoại chọn nội dung sao lưu trước khi mở bộ chọn nơi lưu.
  *
+ * @param title Tiêu đề.
+ * @param message Giải thích sẽ lưu gì, vào lúc nào.
+ * @param confirmLabel Chữ trên nút mở bộ chọn.
  * @param filesSize Dung lượng các file sách (byte); `null` khi đang tính.
  * @param includeFiles `true` nếu kèm file sách.
  * @param onIncludeFilesChange Đổi lựa chọn kèm file sách.
@@ -216,6 +330,9 @@ private fun BackupProgressRow(working: LibraryBackupState.Working, onStop: () ->
  */
 @Composable
 private fun SaveBackupDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
     filesSize: Long?,
     includeFiles: Boolean,
     onIncludeFilesChange: (Boolean) -> Unit,
@@ -225,13 +342,13 @@ private fun SaveBackupDialog(
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = stringResource(R.string.library_backup_title)) },
+        title = { Text(text = title) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(text = stringResource(R.string.library_backup_dialog_message))
+                Text(text = message)
                 CheckboxRow(
                     title = if (filesSize == null) {
                         stringResource(R.string.library_backup_include_files)
@@ -252,7 +369,7 @@ private fun SaveBackupDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(text = stringResource(R.string.library_backup_choose_place)) }
+            TextButton(onClick = onConfirm) { Text(text = confirmLabel) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(text = stringResource(R.string.action_cancel)) }

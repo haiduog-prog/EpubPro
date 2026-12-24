@@ -178,6 +178,17 @@
     <string name="library_backup_title">Sao lưu thư viện</string>
     <string name="library_backup_never">Chưa sao lưu lần nào</string>
     <string name="library_backup_last_format">Lần gần nhất: %1$s</string>
+    <string name="library_auto_backup_title">Tự sao lưu hằng tuần</string>
+    <string name="library_auto_backup_off">Đang tắt</string>
+    <string name="library_auto_backup_on_format">Vào thư mục %1$s</string>
+    <string name="library_auto_backup_failed_format">Lần gần nhất không ghi được vào %1$s. Hãy chọn lại thư mục.</string>
+    <string name="library_auto_backup_message">Mỗi tuần app lưu một bản vào thư mục bạn chọn, lúc máy đang sạc, và giữ 2 bản mới nhất. Chọn thư mục được đồng bộ hoặc thẻ nhớ thì mất máy vẫn còn.</string>
+    <string name="library_auto_backup_choose_folder">Chọn thư mục</string>
+    <string name="library_auto_backup_detail_files">Có kèm file sách. Chạy lúc máy đang sạc, giữ 2 bản mới nhất.</string>
+    <string name="library_auto_backup_detail_data_only">Không kèm file sách. Chạy lúc máy đang sạc, giữ 2 bản mới nhất.</string>
+    <string name="library_auto_backup_turn_off_hint">Khi tắt, các bản đã lưu vẫn còn trong thư mục.</string>
+    <string name="library_auto_backup_change">Đổi</string>
+    <string name="library_auto_backup_turn_off">Tắt</string>
     <string name="library_restore_title">Khôi phục thư viện</string>
     <string name="library_restore_subtitle">Từ file đã sao lưu</string>
     <string name="library_backup_dialog_message">Lưu chỗ đang đọc, dấu trang, đoạn tô màu và cài đặt đọc của mọi sách vào một file.</string>

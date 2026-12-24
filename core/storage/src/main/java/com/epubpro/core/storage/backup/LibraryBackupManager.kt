@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Việc đang làm với bản sao lưu. */
@@ -132,6 +134,9 @@ class LibraryBackupManager internal constructor(
     val lastBackupAt: StateFlow<Long> = _lastBackupAt.asStateFlow()
 
     private var job: Job? = null
+
+    /** Chỉ một việc được đọc hoặc ghi thư viện tại một thời điểm, kể cả lượt tự sao lưu chạy nền. */
+    private val workLock = Mutex()
     @Volatile
     private var pending: Pair<Uri, LibraryBackup>? = null
 
@@ -148,20 +153,53 @@ class LibraryBackupManager internal constructor(
      * @param uri Tài liệu đích.
      * @param includeFiles `true` để kèm file sách.
      */
-    fun save(uri: Uri, includeFiles: Boolean) = start(LibraryBackupTask.SAVE) {
+    fun save(uri: Uri, includeFiles: Boolean) = launchSave { write(uri, includeFiles, showsProgress = true) }
+
+    /**
+     * Chạy một lượt sao lưu có hiện tiến độ và kết quả cho người dùng. Bỏ qua khi đang có việc khác chạy.
+     *
+     * @param block Phần ghi, dùng [write].
+     */
+    internal fun launchSave(block: suspend () -> LibraryBackupState.Saved) = start(LibraryBackupTask.SAVE, block)
+
+    /**
+     * Ghi bản sao lưu rồi đọc lại để chắc là dùng được. Bị dừng hoặc lỗi thì xóa tài liệu dở dang.
+     *
+     * @param uri Tài liệu đích.
+     * @param includeFiles `true` để kèm file sách.
+     * @param showsProgress `true` để báo tiến độ ra [state].
+     * @return Kết quả sao lưu.
+     * @throws IOException Khi không ghi hoặc không đọc lại được.
+     */
+    internal suspend fun write(uri: Uri, includeFiles: Boolean, showsProgress: Boolean): LibraryBackupState.Saved {
         var isSaved = false
         try {
             val createdAt = clockMs()
             val backup = archive.write(documents.openOutput(uri), includeFiles, createdAt) { done, total ->
-                _state.value = LibraryBackupState.Working(LibraryBackupTask.SAVE, done, total)
+                if (showsProgress) _state.value = LibraryBackupState.Working(LibraryBackupTask.SAVE, done, total)
             }
             archive.verify(documents.openInput(uri), backup)
             isSaved = true
             preferences.edit().putLong(KEY_LAST_BACKUP_AT, createdAt).apply()
             _lastBackupAt.value = createdAt
-            LibraryBackupState.Saved(backup.books.size, backup.books.count { it.fileEntry != null })
+            return LibraryBackupState.Saved(backup.books.size, backup.books.count { it.fileEntry != null })
         } finally {
             if (!isSaved) documents.delete(uri)
+        }
+    }
+
+    /**
+     * Chạy một việc ở nền, chỉ khi không có việc sao lưu hay khôi phục nào khác đang chạy.
+     *
+     * @param block Việc cần chạy.
+     * @return Kết quả của [block], hoặc `null` nếu đang bận.
+     */
+    internal suspend fun <T : Any> runIfIdle(block: suspend () -> T): T? {
+        if (!workLock.tryLock()) return null
+        return try {
+            withContext(Dispatchers.IO) { block() }
+        } finally {
+            workLock.unlock()
         }
     }
 
@@ -228,7 +266,7 @@ class LibraryBackupManager internal constructor(
         _state.value = LibraryBackupState.Working(task)
         job = scope.launch {
             _state.value = try {
-                block()
+                workLock.withLock { block() }
             } catch (error: CancellationException) {
                 _state.value = LibraryBackupState.Idle
                 throw error
@@ -247,9 +285,9 @@ class LibraryBackupManager internal constructor(
         else -> LibraryBackupError.CANNOT_READ
     }
 
-    private companion object {
+    internal companion object {
         const val PREFERENCES_NAME = "library_backup_prefs"
-        const val KEY_LAST_BACKUP_AT = "last_backup_at"
+        private const val KEY_LAST_BACKUP_AT = "last_backup_at"
     }
 }
 
