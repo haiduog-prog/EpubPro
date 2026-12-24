@@ -9,7 +9,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +40,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -46,6 +58,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.EXTRA_DIM_THRESHOLD
+import kotlin.math.abs
 
 /**
  * Tìm kiếm [Activity] từ [Context] thông qua chuỗi phân giải [ContextWrapper].
@@ -127,7 +140,85 @@ fun BrightnessWindowEffect(
 }
 
 /**
+ * Kiểm tra một cú vuốt ở mép trái là để chỉnh độ sáng hay để lật trang.
+ *
+ * @param drag Quãng đường ngón tay đã đi kể từ lúc chạm.
+ * @return `true` nếu vuốt chủ yếu theo chiều dọc.
+ */
+internal fun isBrightnessDrag(drag: Offset): Boolean = abs(drag.y) > abs(drag.x)
+
+/**
+ * Nhận vuốt dọc để chỉnh độ sáng nhưng vẫn để lớp nằm dưới (trang sách) nhận cùng thao tác chạm.
+ *
+ * `pointerInput` thông thường giữ riêng mọi cử chỉ trong vùng của nó, nên chạm lật trang và vuốt ngang ở mép
+ * trái không tới được WebView. Khi đã xác định là vuốt dọc, cử chỉ được đánh dấu đã dùng và WebView nhận
+ * sự kiện hủy.
+ */
+private data class BrightnessDragElement(
+    val onBrightnessDelta: (Float) -> Unit,
+    val onDragEnd: () -> Unit
+) : ModifierNodeElement<BrightnessDragNode>() {
+    override fun create() = BrightnessDragNode(onBrightnessDelta, onDragEnd)
+
+    override fun update(node: BrightnessDragNode) {
+        node.onBrightnessDelta = onBrightnessDelta
+        node.onDragEnd = onDragEnd
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "brightnessDrag"
+    }
+}
+
+/** Node xử lý cử chỉ của [BrightnessDragElement]. */
+private class BrightnessDragNode(
+    var onBrightnessDelta: (Float) -> Unit,
+    var onDragEnd: () -> Unit
+) : DelegatingNode(), PointerInputModifierNode {
+
+    private val dragDetector = delegate(
+        SuspendingPointerInputModifierNode {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var isRejected = false
+                val drag = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                    // Đã là vuốt ngang thì bỏ hẳn cử chỉ này, không chờ tay lệch dọc về sau.
+                    if (!isRejected && isBrightnessDrag(change.position - down.position)) {
+                        change.consume()
+                    } else {
+                        isRejected = true
+                    }
+                } ?: return@awaitEachGesture
+
+                verticalDrag(drag.id) { change ->
+                    // Vuốt lên -> tăng sáng; vuốt xuống -> giảm sáng.
+                    val height = size.height.toFloat().takeIf { it > 0f } ?: DEFAULT_SENSOR_HEIGHT_PX
+                    onBrightnessDelta(-change.positionChange().y / height)
+                    change.consume()
+                }
+                onDragEnd()
+            }
+        }
+    )
+
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        dragDetector.onPointerEvent(pointerEvent, pass, bounds)
+    }
+
+    override fun onCancelPointerInput() {
+        dragDetector.onCancelPointerInput()
+    }
+
+    override fun sharePointerInputWithSiblings(): Boolean = true
+
+    private companion object {
+        const val DEFAULT_SENSOR_HEIGHT_PX = 1000f
+    }
+}
+
+/**
  * Cảm biến nhận diện cử chỉ vuốt dọc ở mép trái màn hình để điều chỉnh độ sáng nhanh chóng.
+ * Chạm và vuốt ngang ở mép vẫn tới trang sách bên dưới.
  *
  * @param onBrightnessDelta Callback phát ra độ chênh lệch độ sáng (delta) trong dải 0.0f..1.0f tương ứng với khoảng cách vuốt.
  * @param onDragEnd Callback được gọi khi kết thúc cử chỉ vuốt để tiến hành lưu cấu hình.
@@ -139,25 +230,7 @@ fun BrightnessEdgeSensor(
     onDragEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val currentOnBrightnessDelta by rememberUpdatedState(onBrightnessDelta)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-
-    Box(
-        modifier = modifier
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = { currentOnDragEnd() },
-                    onDragCancel = { currentOnDragEnd() },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        // Vuốt lên (dragAmount < 0) -> tăng sáng; Vuốt xuống (dragAmount > 0) -> giảm sáng
-                        val screenHeight = size.height.toFloat().takeIf { it > 0f } ?: 1000f
-                        val delta = -dragAmount / screenHeight
-                        currentOnBrightnessDelta(delta)
-                    }
-                )
-            }
-    )
+    Box(modifier = modifier.then(BrightnessDragElement(onBrightnessDelta, onDragEnd)))
 }
 
 /**
@@ -181,7 +254,7 @@ fun BrightnessHud(
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceColorAtAlpha(0.88f),
+            color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp,
             shadowElevation = 6.dp
         ) {
@@ -258,12 +331,4 @@ fun ExtraDimOverlay(
                 .background(Color.Black.copy(alpha = alpha.coerceIn(0.0f, 1.0f)))
         )
     }
-}
-
-/**
- * Hàm mở rộng tính toán màu bề mặt với alpha linh hoạt cho MaterialTheme.
- */
-@Composable
-private fun androidx.compose.material3.ColorScheme.surfaceColorAtAlpha(alpha: Float): Color {
-    return surface.copy(alpha = alpha)
 }

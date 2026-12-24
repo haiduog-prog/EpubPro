@@ -1,8 +1,10 @@
 package com.epubpro.feature.reader.brightness
 
+import androidx.compose.ui.geometry.Offset
 import com.epubpro.domain.model.EXTRA_DIM_THRESHOLD
 import com.epubpro.domain.model.calculateBrightnessOutput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,6 +12,15 @@ import org.junit.Test
  * Kiểm thử tính đúng đắn cho các trạng thái và tính toán delta độ sáng của Reader.
  */
 class ReaderBrightnessStateTest {
+
+    /** Vuốt ngang hơi lệch ở mép trái là lật trang, không được đổi độ sáng. */
+    @Test
+    fun onlyMostlyVerticalDragChangesBrightness() {
+        assertTrue(isBrightnessDrag(Offset(x = 6f, y = -40f)))
+        assertTrue(isBrightnessDrag(Offset(x = -10f, y = 30f)))
+        assertFalse(isBrightnessDrag(Offset(x = 60f, y = 25f)))
+        assertFalse(isBrightnessDrag(Offset(x = 20f, y = 20f)))
+    }
 
     @Test
     fun verticalDragDeltaIncreasesAndDecreasesCorrectly() {
