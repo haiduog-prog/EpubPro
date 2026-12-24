@@ -526,16 +526,18 @@
 
     <!-- Online Backend & Library -->
     <string name="add_book_source_title">Thêm sách mới</string>
+    <string name="add_book_group_device">Trong máy</string>
+    <string name="add_book_group_network">Qua mạng</string>
     <string name="add_book_online">Khám phá Kho Truyện Online</string>
-    <string name="add_book_online_desc">Duyệt và tải sách từ máy chủ backend</string>
+    <string name="add_book_online_desc">Tìm và tải truyện từ kho chung</string>
     <string name="add_book_local">Chọn file sách từ thiết bị</string>
     <string name="add_book_drive">Nhập từ Google Drive</string>
-    <string name="add_book_drive_desc">Chọn truyện trên Drive và tải về để đọc offline</string>
+    <string name="add_book_drive_desc">Tải về để đọc khi không có mạng</string>
     <string name="library_drive_import_help">Trong trình chọn tệp, mở menu bên trái và chọn Google Drive cùng tài khoản chứa truyện. Chọn file EPUB, PRC, MOBI, AZW3 (tối đa 100 MiB) hoặc TXT (tối đa 50 MiB) để nhập vào thư viện.\n\nNếu không thấy Drive, hãy cài ứng dụng Google Drive và đăng nhập trên điện thoại. Cần kết nối mạng để tải file chưa có trên thiết bị.</string>
     <string name="library_drive_open_picker">Chọn truyện</string>
     <string name="add_book_local_desc">EPUB, PRC, MOBI, AZW3, CBZ hoặc TXT</string>
     <string name="add_book_upload">Tải sách lên Server</string>
-    <string name="add_book_upload_desc">Gửi file bất kỳ lên backend để xử lý</string>
+    <string name="add_book_upload_desc">Gửi file từ máy lên kho chung để xử lý</string>
     <string name="epub_import_channel_name">Tiến trình nạp truyện</string>
     <string name="epub_import_channel_desc">Thông báo tiến trình tải và xử lý file EPUB lên máy chủ</string>
     <string name="epub_import_notification_title">Đang nạp truyện: %1$s</string>
@@ -901,11 +903,11 @@
     <string name="comic_reading_mode_rtl">Lật trang phải sang trái (manga)</string>
     <string name="comic_reading_mode_webtoon">Cuộn dọc (webtoon)</string>
     <string name="add_book_browser">Đọc từ trang web</string>
-    <string name="add_book_browser_desc">Mở trang truyện, bật chế độ đọc sạch hoặc lưu nhiều chương thành EPUB</string>
+    <string name="add_book_browser_desc">Đọc gọn hoặc lưu nhiều chương thành sách</string>
     <string name="add_book_scan">Quét sách giấy</string>
-    <string name="add_book_scan_desc">Chụp từng trang bằng camera, nhận dạng chữ để đọc và nghe TTS</string>
+    <string name="add_book_scan_desc">Chụp từng trang, app nhận dạng chữ</string>
     <string name="add_book_scan_photos">Tạo sách từ ảnh trang</string>
-    <string name="add_book_scan_photos_desc">Chọn ảnh các trang đã chụp, theo đúng thứ tự trang</string>
+    <string name="add_book_scan_photos_desc">Chọn ảnh theo đúng thứ tự trang</string>
     <string name="scan_book_dialog_title">Thông tin sách quét</string>
     <string name="scan_book_dialog_page_count">Đã chọn %1$d trang. Chữ được nhận dạng ngay trên máy, có thể mất vài phút.</string>
     <string name="scan_book_title_label">Tên sách</string>

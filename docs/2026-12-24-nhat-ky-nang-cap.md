@@ -185,3 +185,8 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Mở file từ app khác mà lỗi, trước đây hiện hai thông báo khác nhau cùng lúc; giờ chỉ còn một.
 - Nhập bằng nút "+" mà lỗi, trước đây chỉ có câu chung "Không thể chuyển đổi file sách". Giờ nêu tên file và lý do: file hỏng, có DRM, quá lớn, bố cục cố định hoặc máy hết chỗ.
 - Kiểm tra: test kho lưu, kệ sách, app đạt; trên máy thử file hỏng theo cả hai đường.
+
+### 26. Tấm "Thêm sách mới" gọn trong một màn
+- Trước đây là 7 thẻ to, dài hơn cả màn hình, và "Chọn file sách từ thiết bị" bị khuất phải kéo mới thấy. Giờ là danh sách gọn, chia hai nhóm "Trong máy" và "Qua mạng", file trong máy nằm đầu tiên, mở ra thấy hết.
+- Lời giải thích ngắn lại, bỏ chữ "backend".
+- Kiểm tra: test kệ sách đạt; trên máy xem ở cỡ chữ thường và 1.3, mở thử bộ chọn file. Chưa xem ở nền tối (chỉ dùng màu của theme).
