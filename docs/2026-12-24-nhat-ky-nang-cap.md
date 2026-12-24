@@ -190,3 +190,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Trước đây là 7 thẻ to, dài hơn cả màn hình, và "Chọn file sách từ thiết bị" bị khuất phải kéo mới thấy. Giờ là danh sách gọn, chia hai nhóm "Trong máy" và "Qua mạng", file trong máy nằm đầu tiên, mở ra thấy hết.
 - Lời giải thích ngắn lại, bỏ chữ "backend".
 - Kiểm tra: test kệ sách đạt; trên máy xem ở cỡ chữ thường và 1.3, mở thử bộ chọn file. Chưa xem ở nền tối (chỉ dùng màu của theme).
+
+### 27. Giọng đọc bỏ qua ký hiệu trang trí
+- Dòng ngắt cảnh như `***`, `———`, `◆◇◆` được bỏ qua. Trước đây giọng hệ thống có thể đọc tên ký hiệu, còn giọng Piper không tạo được âm thanh cho dòng đó và báo lỗi, phải thử lại rồi mới đi tiếp.
+- Trong câu: bỏ emoji, link, `~`, `*`, ngoặc kiểu Trung `「」《》【】`; gộp `!!!`, `......`, `——`. `100°C`, `3~5 ngày`, `C++`, `5%` vẫn đọc đủ. Chữ trên màn hình giữ nguyên.
+- Tham khảo: Legado (GPL-3.0) cũng bỏ đoạn chỉ có ký hiệu. Chỉ lấy ý, không chép code.
+- Kiểm tra: 3 unit test mới; trên máy nghe thử một truyện có đủ các ký hiệu trên bằng giọng câm (đã gỡ), câu đưa đi đọc đều đúng. Link có dấu `?` vẫn sót phần sau dấu đó. **Chưa nghe bằng giọng thật** vì máy không có giọng dùng được.

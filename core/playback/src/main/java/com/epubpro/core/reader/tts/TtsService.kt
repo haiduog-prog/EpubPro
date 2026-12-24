@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.R as ReaderR
 import com.epubpro.core.reader.filter.ContentSanitizer
+import com.epubpro.core.reader.filter.SpokenTextCleaner
 import com.epubpro.core.reader.tts.bubble.TtsBubbleCommand
 import com.epubpro.core.reader.tts.bubble.TtsBubbleRuntime
 import com.epubpro.core.reader.tts.bubble.TtsBubbleUiModel
@@ -484,29 +485,14 @@ class TtsService : Service() {
         if (chunks.isEmpty() || currentIndex !in chunks.indices) return
         ensureStartedSession()
 
-        val filterPrefs = readerPreferencesManager.getFilterPreferences()
-        var candidateIndex = currentIndex
-        var chunkToSpeak: TtsChunk? = null
-        while (candidateIndex in chunks.indices) {
-            val candidate = chunks[candidateIndex]
-            val text = if (filterPrefs.isFilterEnabled) {
-                ContentSanitizer.sanitize(candidate.text, filterPrefs)
-            } else {
-                candidate.text
-            }
-            if (text.isNotBlank()) {
-                currentIndex = candidateIndex
-                chunkToSpeak = candidate.copy(text = text)
-                break
-            }
-            candidateIndex++
-        }
-
-        if (chunkToSpeak == null) {
+        val speech = nextSpeech(chunks, currentIndex)
+        if (speech == null) {
             currentIndex = chunks.lastIndex
             finishChapter()
             return
         }
+        currentIndex = speech.index
+        val chunkToSpeak = speech.shown
 
         val originalChunk = chunks[currentIndex]
         preferencesManager.saveLastTtsChunkIndex(
@@ -567,7 +553,7 @@ class TtsService : Service() {
             engineIsAi = engineIsAi
         )
         currentEngine.speak(
-            chunk = chunkToSpeak,
+            chunk = speech.spoken,
             onChunkStart = { startedChunkId ->
                 serviceScope.launch {
                     if (!isCurrentPlayback(
@@ -581,11 +567,7 @@ class TtsService : Service() {
                         return@launch
                     }
 
-                    currentEngine.prefetchNextChunkIfSupported(
-                        chunks = chunks,
-                        currentIndex = expectedIndex,
-                        readerPreferencesManager = readerPreferencesManager
-                    )
+                    nextSpeech(chunks, expectedIndex + 1)?.let { currentEngine.prefetch(it.spoken) }
                     playbackStartedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
                     hasPlaybackStartedInSession = true
                     _playerState.value = TtsPlayerState.Playing(
@@ -1557,20 +1539,32 @@ class TtsService : Service() {
      */
     fun setSleepTimer(option: SleepTimerOption) = sleepTimer.set(option)
 
-    private fun TtsEngine.prefetchNextChunkIfSupported(
-        chunks: List<TtsChunk>,
-        currentIndex: Int,
-        readerPreferencesManager: ReaderPreferencesManager
-    ) {
-        val next = chunks.getOrNull(currentIndex + 1) ?: return
+    /**
+     * Đoạn kế tiếp có thể đọc thành tiếng.
+     *
+     * @property index Vị trí trong danh sách đoạn của chương.
+     * @property shown Đoạn đã áp bộ lọc của người dùng, để hiển thị.
+     * @property spoken Đoạn đã bỏ ký hiệu trang trí, để đưa cho máy đọc.
+     */
+    private class Speech(val index: Int, val shown: TtsChunk, val spoken: TtsChunk)
+
+    /**
+     * Tìm đoạn đầu tiên còn chữ để đọc, bỏ qua đoạn bị lọc hết hoặc chỉ có ký hiệu như `***`.
+     *
+     * @param chunks Các đoạn của chương.
+     * @param fromIndex Vị trí bắt đầu tìm.
+     * @return Đoạn cần đọc, hoặc `null` nếu từ đó tới cuối chương không còn gì để đọc.
+     */
+    private fun nextSpeech(chunks: List<TtsChunk>, fromIndex: Int): Speech? {
         val filterPrefs = readerPreferencesManager.getFilterPreferences()
-        val text = if (filterPrefs.isFilterEnabled) {
-            ContentSanitizer.sanitize(next.text, filterPrefs)
-        } else {
-            next.text
+        for (index in fromIndex..chunks.lastIndex) {
+            val shown = chunks[index].run { copy(text = ContentSanitizer.sanitize(text, filterPrefs)) }
+            val spoken = SpokenTextCleaner.clean(shown.text)
+            if (spoken.isNotEmpty()) return Speech(index, shown, shown.copy(text = spoken))
         }
-        if (text.isNotBlank()) prefetch(next.copy(text = text))
+        return null
     }
+
     private fun advancePastCurrentSentence() {
         if (sleepTimer.stopsAfterSentence) {
             stopAtNextSentence()
