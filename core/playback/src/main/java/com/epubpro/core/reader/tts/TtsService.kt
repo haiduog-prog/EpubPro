@@ -35,6 +35,7 @@ import com.epubpro.core.storage.TtsWidgetStateStore
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
 import com.epubpro.domain.model.SleepTimerOption
+import com.epubpro.domain.model.SleepTimerState
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
@@ -118,12 +119,18 @@ class TtsService : Service() {
     private var preferAiContent: Boolean = false
 
     private var activeSettings: TtsSettings = TtsSettings()
-    private var sleepTimerOption: SleepTimerOption = SleepTimerOption.OFF
-    private var sleepTimerJob: Job? = null
+    private val sleepTimer = TtsSleepTimer(
+        scope = serviceScope,
+        elapsedRealtimeMs = SystemClock::elapsedRealtime,
+        isSpeaking = ::isPlaybackRunning,
+        onTimeUp = ::stopSession
+    )
+
+    /** Hẹn giờ tắt đang chạy, giữ ở service để mở lại màn đọc vẫn thấy đúng thời gian còn lại. */
+    val sleepTimerState: StateFlow<SleepTimerState> get() = sleepTimer.state
     private var idleTimeoutJob: Job? = null
     private var notificationProgressJob: Job? = null
     private var chapterPreparation: Deferred<Result<Unit>>? = null
-    private var remainingSleepSeconds: Int = 0
     private var playbackGeneration: Long = 0
     private var pausedBySystem: Boolean = false
     private var chapterTransitionPlayWhenReady: Boolean = true
@@ -490,8 +497,7 @@ class TtsService : Service() {
 
         if (chunkToSpeak == null) {
             currentIndex = chunks.lastIndex
-            val expectedGeneration = playbackGeneration
-            serviceScope.launch { advanceToNextChapter(expectedGeneration) }
+            finishChapter()
             return
         }
 
@@ -922,7 +928,7 @@ class TtsService : Service() {
     }
 
     private fun stopSession() {
-        resetSleepTimer()
+        sleepTimer.reset()
         if (_playerState.value is TtsPlayerState.Idle && !isRestoringSnapshot) {
             mediaSessionManager.updateStoppedState(currentTimelinePositionMs)
             publishBubbleModel()
@@ -1006,6 +1012,57 @@ class TtsService : Service() {
     }
 
     fun seekToChunk(index: Int) = moveToChunk(index)
+
+    /**
+     * Chỗ đang nghe và độ dài chương, để màn nghe vẽ thanh tiến độ.
+     *
+     * @return Dòng thời gian tại lúc gọi.
+     */
+    fun timeline(): TtsTimeline = TtsTimeline(currentPlaybackPositionMs(), estimatedTotalDurationMs)
+
+    /**
+     * Nhảy tới câu nằm ở một thời điểm của chương.
+     *
+     * @param positionMs Thời điểm trên dòng thời gian của [timeline].
+     */
+    fun seekToPosition(positionMs: Long) {
+        val index = estimatedChunkStartPositionsMs.indexOfLast { it <= positionMs }
+        if (index >= 0) moveToChunk(index)
+    }
+
+    /** Sang đầu chương kế, bỏ phần còn lại của chương đang nghe. Chỉ có tác dụng khi phiên nghe đang mở. */
+    fun nextChapter() {
+        if (!canSkipChapter()) return
+        val expectedGeneration = playbackGeneration
+        serviceScope.launch { advanceToNextChapter(expectedGeneration) }
+    }
+
+    /**
+     * Về đầu chương đang nghe; nếu mới nghe được vài giây thì về đầu chương trước. Chỉ có tác dụng khi phiên
+     * nghe đang mở.
+     */
+    fun previousChapter() {
+        if (!canSkipChapter()) return
+        if (currentChapterIndex == 0 || currentPlaybackPositionMs() > RESTART_CHAPTER_AFTER_MS) {
+            moveToChunk(0)
+            return
+        }
+        val expectedGeneration = playbackGeneration
+        serviceScope.launch { advanceToPreviousChapter(expectedGeneration, startAtBeginning = true) }
+    }
+
+    /**
+     * Kiểm tra có chuyển chương được ngay không.
+     *
+     * @return `false` khi chưa có phiên nghe hoặc đang tải chương khác.
+     */
+    private fun canSkipChapter(): Boolean = chunks.isNotEmpty() && when (_playerState.value) {
+        is TtsPlayerState.Preparing,
+        is TtsPlayerState.Playing,
+        is TtsPlayerState.Paused,
+        is TtsPlayerState.Error -> true
+        else -> false
+    }
 
     private fun restoreSnapshotAndPlay(relativeMove: Int) {
         val targetMove = if (isRestoringSnapshot) {
@@ -1458,33 +1515,12 @@ class TtsService : Service() {
         }
     }
 
-    fun setSleepTimer(option: SleepTimerOption) {
-        sleepTimerOption = option
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        if (option == SleepTimerOption.OFF || option == SleepTimerOption.END_OF_CHAPTER) {
-            remainingSleepSeconds = 0
-            return
-        }
-
-        remainingSleepSeconds = option.minutes.coerceAtLeast(0) * 60
-        if (remainingSleepSeconds > 0) {
-            sleepTimerJob = serviceScope.launch {
-                while (remainingSleepSeconds > 0) {
-                    delay(1_000)
-                    remainingSleepSeconds--
-                }
-                stopSession()
-            }
-        }
-    }
-
-    private fun resetSleepTimer() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        remainingSleepSeconds = 0
-        sleepTimerOption = SleepTimerOption.OFF
-    }
+    /**
+     * Đặt hoặc bỏ hẹn giờ tắt.
+     *
+     * @param option Lựa chọn của người dùng.
+     */
+    fun setSleepTimer(option: SleepTimerOption) = sleepTimer.set(option)
 
     private fun TtsEngine.prefetchNextChunkIfSupported(
         chunks: List<TtsChunk>,
@@ -1501,22 +1537,40 @@ class TtsService : Service() {
         if (text.isNotBlank()) prefetch(next.copy(text = text))
     }
     private fun advancePastCurrentSentence() {
-        if (currentIndex < chunks.lastIndex) {
+        if (sleepTimer.stopsAfterSentence) {
+            stopAtNextSentence()
+        } else if (currentIndex < chunks.lastIndex) {
             currentIndex++
             playCurrentChunk()
         } else {
-            val expectedGeneration = playbackGeneration
-            serviceScope.launch { advanceToNextChapter(expectedGeneration) }
+            finishChapter()
         }
     }
 
-    private suspend fun advanceToNextChapter(expectedGeneration: Long) {
-        if (expectedGeneration != playbackGeneration) return
-        if (sleepTimerOption == SleepTimerOption.END_OF_CHAPTER) {
+    /** Hết giờ hẹn đúng lúc xong câu: dừng và để lần nghe sau bắt đầu từ câu chưa đọc. */
+    private fun stopAtNextSentence() {
+        if (currentIndex < chunks.lastIndex) {
+            currentIndex++
+            currentChunkStartPositionMs = estimatedChunkStartPositionsMs.getOrElse(currentIndex) { 0L }
+            currentTimelinePositionMs = currentChunkStartPositionMs
+        }
+        playbackStartedAtElapsedRealtimeMs = null
+        stopSession()
+    }
+
+    /** Chương đã đọc xong: tự sang chương kế, trừ khi người nghe hẹn dừng ở cuối chương. */
+    private fun finishChapter() {
+        if (sleepTimer.stopsAtChapterEnd) {
             saveListeningPosition()
             finishPlayback()
             return
         }
+        val expectedGeneration = playbackGeneration
+        serviceScope.launch { advanceToNextChapter(expectedGeneration) }
+    }
+
+    private suspend fun advanceToNextChapter(expectedGeneration: Long) {
+        if (expectedGeneration != playbackGeneration) return
 
         invalidatePlayback()
         val navigationGeneration = playbackGeneration
@@ -1587,7 +1641,13 @@ class TtsService : Service() {
         }
     }
 
-    private suspend fun advanceToPreviousChapter(expectedGeneration: Long) {
+    /**
+     * Nạp chương trước rồi đọc tiếp.
+     *
+     * @param expectedGeneration Lượt phát lúc ra lệnh; đã đổi thì bỏ qua.
+     * @param startAtBeginning `true` để nghe từ đầu chương, `false` để nghe câu cuối (lùi từng câu qua ranh giới chương).
+     */
+    private suspend fun advanceToPreviousChapter(expectedGeneration: Long, startAtBeginning: Boolean = false) {
         if (expectedGeneration != playbackGeneration || currentChapterIndex <= 0) return
 
         val originalIndex = currentIndex
@@ -1635,7 +1695,8 @@ class TtsService : Service() {
                 currentChapterIndex = previousChapter.chapterIndex
                 currentChapterTitle = previousChapter.chapterTitle
                 updateActiveChunks(previousChunks)
-                currentIndex = chunks.lastIndex
+                currentIndex = if (startAtBeginning) 0 else chunks.lastIndex
+                if (startAtBeginning) markListeningPositionSaved()
                 rebuildEstimatedTimeline(activeSettings.speed)
                 preferencesManager.saveLastTtsChunkIndex(
                     bookId,
@@ -1750,7 +1811,7 @@ class TtsService : Service() {
         currentTimelinePositionMs = estimatedTotalDurationMs
         saveCurrentSnapshot(currentTimelinePositionMs)
         invalidatePlayback()
-        resetSleepTimer()
+        sleepTimer.reset()
         cancelChapterPreparation()
         currentEngine.stop()
         audioFocusController.abandonFocus()
@@ -2175,7 +2236,7 @@ class TtsService : Service() {
         saveCurrentSnapshot(currentTimelinePositionMs)
         saveListeningPosition()
         invalidatePlayback()
-        resetSleepTimer()
+        sleepTimer.reset()
         cancelChapterPreparation()
         snapshotRestoreJob?.cancel()
         snapshotRestoreJob = null
@@ -2686,7 +2747,7 @@ class TtsService : Service() {
 
     override fun onDestroy() {
         saveListeningPosition()
-        sleepTimerJob?.cancel()
+        sleepTimer.reset()
         idleTimeoutJob?.cancel()
         chapterPreparation?.cancel()
         snapshotRestoreJob?.cancel()
@@ -2731,6 +2792,8 @@ class TtsService : Service() {
         private const val MIN_TIMELINE_SPEED = 0.5f
         private const val MIN_CHUNK_DURATION_MS = 2_000L
         private const val NOTIFICATION_PROGRESS_UPDATE_INTERVAL_MS = 1_000L
+        /** Nghe quá mức này thì nút chương trước về đầu chương đang nghe thay vì lùi một chương. */
+        private const val RESTART_CHAPTER_AFTER_MS = 5_000L
         private const val IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
         /** Giãn cách lưu chỗ nghe khi đang phát, phòng khi tiến trình bị hệ thống tắt giữa chừng. */
         private const val LISTENING_SAVE_INTERVAL_MS = 60_000L

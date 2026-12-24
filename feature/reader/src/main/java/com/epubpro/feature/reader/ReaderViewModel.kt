@@ -75,7 +75,6 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReadingProgress
-import com.epubpro.domain.model.SleepTimerOption
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
@@ -186,7 +185,6 @@ data class ReaderUiState(
     val showTtsPlayerScreen: Boolean = false,
     val ttsSettings: TtsSettings = TtsSettings(),
     val ttsPlayerState: TtsPlayerState = TtsPlayerState.Idle,
-    val selectedSleepTimer: SleepTimerOption = SleepTimerOption.OFF,
     val showAiBottomSheet: Boolean = false,
     val aiSettings: AiSettings = AiSettings(),
     val aiRules: List<AiRule> = emptyList(),
@@ -3036,15 +3034,6 @@ class ReaderViewModel @Inject constructor(
     private fun setTtsPlayerVisible(visible: Boolean) {
         savedStateHandle[STATE_SHOW_TTS_PLAYER] = visible
         _uiState.update { it.copy(showTtsPlayerScreen = visible) }
-    }
-
-    fun seekTtsChunk(index: Int, ttsService: TtsService?) {
-        ttsService?.seekToChunk(index)
-    }
-
-    fun setSleepTimerOption(option: SleepTimerOption, ttsService: TtsService?) {
-        _uiState.update { it.copy(selectedSleepTimer = option) }
-        ttsService?.setSleepTimer(option)
     }
 
     /**

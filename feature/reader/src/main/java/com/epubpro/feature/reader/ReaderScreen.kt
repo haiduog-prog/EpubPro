@@ -117,6 +117,7 @@ import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.core.designsystem.theme.LocalEpubProAccentColors
 import com.epubpro.core.reader.tts.TtsService
+import com.epubpro.core.reader.tts.TtsTimeline
 import com.epubpro.domain.model.EXTRA_DIM_THRESHOLD
 import com.epubpro.domain.model.MAX_PAGE_TURN_SPEED_MS
 import com.epubpro.domain.model.MIN_PAGE_TURN_SPEED_MS
@@ -124,6 +125,7 @@ import com.epubpro.domain.model.PAGE_TURN_SPEED_PRESETS_MS
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReaderThemeMode
 import com.epubpro.domain.model.pageColors
+import com.epubpro.domain.model.SleepTimerState
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.calculateBrightnessOutput
 import com.epubpro.feature.reader.brightness.BrightnessEdgeSensor
@@ -143,6 +145,7 @@ import com.epubpro.feature.reader.webview.ReaderTextPosition
 import com.epubpro.feature.reader.webview.rememberReaderChapterNavigator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1039,22 +1042,47 @@ fun ReaderScreen(
                     usePlatformDefaultWidth = false
                 )
             ) {
+                val sleepTimer by remember(ttsService) {
+                    ttsService?.sleepTimerState ?: MutableStateFlow(SleepTimerState())
+                }.collectAsState()
+                val listeningChapterIndex = when (val state = uiState.ttsPlayerState) {
+                    is TtsPlayerState.Preparing -> state.chapterIndex
+                    is TtsPlayerState.Playing -> state.chapterIndex
+                    is TtsPlayerState.Paused -> state.chapterIndex
+                    else -> uiState.currentChapterIndex
+                }
+                // Đã nghe xong hoặc chưa nghe: service còn giữ số liệu của chương cũ, và chuyển chương là việc của màn đọc.
+                val isListening = uiState.ttsPlayerState !is TtsPlayerState.Idle
                 TtsAudioPlayerScreen(
-                    bookTitle = uiState.book?.title ?: "EpubPro Book",
+                    bookTitle = uiState.book?.title ?: stringResource(R.string.tts_default_book_title),
                     author = uiState.book?.displayAuthor.orEmpty(),
+                    coverPath = uiState.book?.coverPath,
+                    chapterTitle = uiState.chapters.getOrNull(listeningChapterIndex)?.title.orEmpty(),
+                    hasNextChapter = listeningChapterIndex < uiState.chapters.lastIndex,
                     playerState = uiState.ttsPlayerState,
                     settings = uiState.ttsSettings,
-                    selectedSleepTimer = uiState.selectedSleepTimer,
+                    sleepTimer = sleepTimer,
+                    timeline = { ttsService?.takeIf { isListening }?.timeline() ?: TtsTimeline() },
                     onCollapse = viewModel::closeTtsPlayerScreen,
                     onPlayPause = { viewModel.toggleTtsPlayback(ttsService) },
                     onSkipNext = { viewModel.nextTtsChunk(ttsService) },
                     onSkipPrevious = { viewModel.prevTtsChunk(ttsService) },
                     onOpenSetup = { viewModel.openTtsSetupBottomSheet() },
-                    onSelectSleepTimer = { option ->
-                        viewModel.setSleepTimerOption(option, ttsService)
+                    onSelectSleepTimer = { option -> ttsService?.setSleepTimer(option) },
+                    onSeek = { positionMs -> ttsService?.seekToPosition(positionMs) },
+                    onPreviousChapter = {
+                        if (isListening) {
+                            ttsService?.previousChapter()
+                        } else if (listeningChapterIndex > 0) {
+                            viewModel.onChapterSelected(listeningChapterIndex - 1)
+                        }
                     },
-                    onSeekToChunk = { index ->
-                        viewModel.seekTtsChunk(index, ttsService)
+                    onNextChapter = {
+                        if (isListening) {
+                            ttsService?.nextChapter()
+                        } else {
+                            viewModel.onChapterSelected(listeningChapterIndex + 1)
+                        }
                     }
                 )
             }

@@ -132,3 +132,12 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Ô tìm trên kệ nhận chữ không dấu: gõ "ma thu lanh" ra "Ma Thú Lãnh Chúa". Trước đây phải gõ đúng dấu.
 - Sửa kèm: mục lọc không có sách từng báo "Không tìm thấy “”", nay báo "Chưa có sách nào ở mục này"; nhãn "Kho truyện" ở thanh dưới không còn xuống dòng khi để chữ lớn.
 - Kiểm tra: 5 unit test mới; thử trên máy bốn kiểu xếp, tìm không dấu, mục trống, chữ lớn, mở lại app vẫn giữ kiểu xếp.
+
+### 18. Làm lại màn nghe toàn màn hình
+- Hẹn giờ đếm ngược thật ngay trên nút ("14:32"). Hết giờ thì đọc nốt câu rồi mới dừng, lần sau nghe tiếp từ câu kế. Trước đây nút đứng yên ở "15 phút", ngắt giữa câu, và mở lại sách thì tưởng như chưa hẹn dù giờ vẫn chạy.
+- Hẹn "Hết chương" vẫn cho bấm sang chương khác; trước đây bấm tiếp ở câu cuối là dừng luôn.
+- Có tên chương đang nghe và nút chương trước / chương sau. Đang nghe giữa chương thì nút chương trước về đầu chương, bấm lần nữa mới lùi chương.
+- Kéo thanh tiến độ chỉ nhảy khi thả tay. Trước đây giọng đọc khởi động lại liên tục trong lúc kéo.
+- Thời gian đã nghe và còn lại khớp với thông báo và màn hình khóa. Trước đây ước thô 5 giây mỗi câu.
+- Hiện bìa thật của sách. Câu dài hoặc chữ lớn thì cuộn được, không bị cắt.
+- Kiểm tra: 5 unit test mới; thử trên máy bằng một giọng giả không phát tiếng (chỉ dùng lúc thử, đã gỡ): hết giờ khi đã rời sách, hết chương, đổi chương lúc đang nghe và lúc đã dừng, kéo thanh, mở lại sách, sách tên dài có bìa, chữ lớn, nền tối. Chưa thử bằng giọng thật vì máy chưa có giọng dùng được.

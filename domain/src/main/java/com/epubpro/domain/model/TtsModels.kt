@@ -243,11 +243,31 @@ sealed class TtsPlayerState {
     data class Error(val message: String, val bookId: String = "") : TtsPlayerState()
 }
 
-enum class SleepTimerOption(val label: String, val minutes: Int) {
-    OFF("Tắt", 0),
-    MIN_15("15 phút", 15),
-    MIN_30("30 phút", 30),
-    MIN_45("45 phút", 45),
-    MIN_60("60 phút", 60),
-    END_OF_CHAPTER("Hết chương", -1)
+/**
+ * Lựa chọn hẹn giờ tắt.
+ *
+ * @property minutes Số phút nghe trước khi dừng; 0 khi lựa chọn không tính theo phút.
+ */
+enum class SleepTimerOption(val minutes: Int) {
+    OFF(0),
+    MIN_15(15),
+    MIN_30(30),
+    MIN_45(45),
+    MIN_60(60),
+
+    /** Dừng khi đọc xong chương đang nghe. */
+    END_OF_CHAPTER(0)
 }
+
+/**
+ * Hẹn giờ đang chạy.
+ *
+ * @property option Lựa chọn hiện tại.
+ * @property remainingSeconds Số giây còn lại, chỉ có nghĩa với lựa chọn tính theo phút.
+ * @property isFinishingSentence `true` khi đã hết giờ và chỉ còn đọc nốt câu dở.
+ */
+data class SleepTimerState(
+    val option: SleepTimerOption = SleepTimerOption.OFF,
+    val remainingSeconds: Int = 0,
+    val isFinishingSentence: Boolean = false
+)

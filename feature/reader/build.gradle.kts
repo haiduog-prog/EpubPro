@@ -34,6 +34,7 @@ dependencies {
     implementation(project(":core:epub"))
     implementation(project(":core:reader-renderer"))
     implementation(project(":core:playback"))
+    implementation(libs.coil.compose)
     implementation(project(":core:ai"))
 
     implementation(platform(libs.androidx.compose.bom))
