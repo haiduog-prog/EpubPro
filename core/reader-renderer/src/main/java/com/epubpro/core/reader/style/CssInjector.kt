@@ -997,6 +997,9 @@ object CssInjector {
                                         : null;
                                     if (pointRect) window.scrollBy(0, pointRect.top);
                                 }
+                            } else if (!window.epubproIsHorizontal && targetInitPage > 1) {
+                                // Lùi chương xin mở ở trang cuối bằng số trang rất lớn: cuộn quá tay sẽ dừng ở cuối chương.
+                                window.scrollTo(0, (targetInitPage - 1) * window.innerHeight);
                             }
                             targetInitPage = Math.min(totalPages, Math.max(1, targetInitPage));
                             if (window.epubproIsHorizontal) {

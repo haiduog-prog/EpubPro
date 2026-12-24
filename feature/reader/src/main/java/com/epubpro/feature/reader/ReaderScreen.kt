@@ -102,6 +102,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -416,6 +417,15 @@ fun ReaderScreen(
             modifier = Modifier.align(Alignment.Center)
         )
 
+        ChapterPullHint(
+            navigator = chapterNavigator,
+            hasPreviousChapter = uiState.currentChapterIndex > 0,
+            hasNextChapter = uiState.currentChapterIndex < uiState.chapters.lastIndex || uiState.isWebNovel,
+            containerColor = readerBarBgColor,
+            contentColor = readerContentColor,
+            accentColor = readerAccentColor
+        )
+
         // Floating Top Header Bar Overlay
         AnimatedVisibility(
             visible = uiState.showControls,
@@ -710,8 +720,19 @@ fun ReaderScreen(
             Text(
                 text = progressText,
                 color = readerContentColor.copy(alpha = 0.7f),
+                textAlign = TextAlign.End,
                 modifier = Modifier
                     .navigationBarsPadding()
+                    .then(
+                        // Cuộn dọc: chữ của trang chạy bên dưới dòng này nên cần nền che lại cho đọc được.
+                        if (uiState.settings.isHorizontalPagination) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .background(readerBgColor)
+                        }
+                    )
                     .padding(end = 10.dp),
                 style = MaterialTheme.typography.labelSmall
             )

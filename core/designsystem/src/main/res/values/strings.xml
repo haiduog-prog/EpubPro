@@ -223,6 +223,12 @@
     <string name="reader_display_settings">Cài đặt hiển thị</string>
     <string name="reader_prev_chapter">Chương trước</string>
     <string name="reader_next_chapter">Chương sau</string>
+    <string name="reader_pull_next">Kéo tiếp để sang chương sau</string>
+    <string name="reader_pull_release_next">Thả tay để sang chương sau</string>
+    <string name="reader_pull_no_next">Bạn đang ở chương cuối</string>
+    <string name="reader_pull_previous">Kéo tiếp để về chương trước</string>
+    <string name="reader_pull_release_previous">Thả tay để về chương trước</string>
+    <string name="reader_pull_no_previous">Bạn đang ở chương đầu</string>
     <string name="reader_page_chapter_progress_format">Trang %1$d / %2$d • Chương %3$d</string>
     <string name="reader_page_progress_format">Trang %1$d / %2$d</string>
     <string name="reader_chapter_number_format">Chương %1$d</string>

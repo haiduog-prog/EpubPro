@@ -56,7 +56,7 @@ import java.util.Locale
 private const val CHAPTER_TRANSITION_TIMEOUT_MS = 2_500L
 
 /** Hướng chuyển chương EPUB (tiến hoặc lùi). */
-private enum class ChapterTransitionDirection {
+internal enum class ChapterTransitionDirection {
     NEXT,
     PREVIOUS
 }
@@ -84,6 +84,9 @@ private data class ChapterTransitionCover(
 @Stable
 class ReaderChapterNavigator internal constructor() {
     internal var handler: ((next: Boolean) -> Unit)? = null
+
+    /** Trạng thái kéo quá mép chương khi cuộn dọc, `null` khi không kéo. */
+    internal var pull by mutableStateOf<ChapterPull?>(null)
 
     /**
      * Yêu cầu chuyển sang chương kế tiếp có màn che chuyển cảnh.
@@ -327,6 +330,10 @@ fun EpubProWebView(
     var locallyCommittedHtmlKey by remember { mutableStateOf<String?>(null) }
     val currentAdjacentPayload by rememberUpdatedState(latestAdjacentPayload)
     val currentGenerationForPage by rememberUpdatedState(currentLoadedGeneration)
+    // Document đã dựng xong. Trước đó trang còn trống, đầu và cuối trang trùng nhau nên kéo sẽ bị hiểu nhầm.
+    var layoutReadyGeneration by remember { mutableStateOf(0) }
+    val currentHasPreviousChapter by rememberUpdatedState(hasPreviousChapter)
+    val currentHasNextChapter by rememberUpdatedState(hasNextChapter)
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var transitionCover by remember { mutableStateOf<ChapterTransitionCover?>(null) }
     var isTransitionCapturePending by remember { mutableStateOf(false) }
@@ -470,6 +477,7 @@ fun EpubProWebView(
             },
             onReaderLayoutReadyListener = { loadGeneration ->
                 mainHandler.post {
+                    layoutReadyGeneration = loadGeneration
                     val cover = transitionCover
                     if (
                         cover != null &&
@@ -575,7 +583,10 @@ fun EpubProWebView(
                 true
             )
         }
-        onDispose { chapterNavigator?.handler = null }
+        onDispose {
+            chapterNavigator?.handler = null
+            chapterNavigator?.pull = null
+        }
     }
 
     LaunchedEffect(activeTtsParagraphIndex) {
@@ -612,6 +623,24 @@ fun EpubProWebView(
                     webViewRef = this
                     this.onAddSelectionToFilter = { selectedText ->
                         currentOnAddSelectionToFilter(selectedText)
+                    }
+                    this.isChapterPullEnabled = {
+                        !currentReaderSettings.isHorizontalPagination &&
+                            transitionCover == null &&
+                            currentLoadedGeneration > 0 &&
+                            layoutReadyGeneration == currentLoadedGeneration
+                    }
+                    this.onChapterPullChanged = { pull -> chapterNavigator?.pull = pull }
+                    this.onChapterPulled = { direction ->
+                        when (direction) {
+                            ChapterTransitionDirection.NEXT -> when {
+                                !currentHasNextChapter -> Unit
+                                currentCanOpenNextChapter() -> requestChapterTransition(direction, false)
+                                else -> currentOnNextChapter()
+                            }
+                            ChapterTransitionDirection.PREVIOUS ->
+                                if (currentHasPreviousChapter) requestChapterTransition(direction, false)
+                        }
                     }
                     setLayerType(View.LAYER_TYPE_HARDWARE, null)
                     this.settings.javaScriptEnabled = true

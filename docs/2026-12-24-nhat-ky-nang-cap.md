@@ -47,3 +47,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Thanh trên hiện tên chương thay vì chỉ số chương.
 - Kiểm tra: 2 unit test mới; thử trên máy với máy chủ giả, đã xóa truyện thử và khôi phục địa chỉ máy chủ gốc.
 - Lưu ý: đổi cỡ chữ ở đây cũng đổi cỡ chữ của Reader.
+
+### 7. Cuộn dọc: kéo để sang chương
+- Ở cuối chương, kéo tiếp lên rồi thả tay thì sang chương sau. Ở đầu chương, kéo xuống thì về chương trước. Có gợi ý hiện trong lúc kéo, kéo ngược lại trước khi thả là hủy.
+- Một cú vuốt từ giữa chương chỉ đưa tới cuối chương, không nhảy luôn sang chương khác.
+- Lùi chương khi cuộn dọc giờ mở ở cuối chương trước. Trước đây luôn mở ở đầu chương.
+- Dòng "Chương 52 / 150" ở chân trang có nền, không còn đè lên chữ khi cuộn dọc.
+- Kiểm tra: 8 unit test mới; thử trên máy cả hai chiều, chương đầu, chương cuối, và lật ngang qua ranh giới chương.

@@ -1,17 +1,30 @@
 package com.epubpro.feature.reader.webview
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.ActionMode
 import android.view.Menu
+import android.view.HapticFeedbackConstants
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.WebView
 import com.epubpro.core.designsystem.R
 import org.json.JSONTokener
 
 private const val FILTER_SELECTION_MENU_ITEM_ID = 0x45504601
+
+/** Kéo quá mép chừng này thì hiện gợi ý chuyển chương. */
+private const val PULL_HINT_DISTANCE_DP = 32f
+
+/** Kéo quá mép chừng này rồi thả tay thì chuyển chương. */
+private const val PULL_TRIGGER_DISTANCE_DP = 120f
+
+/** Sai số khi so vị trí cuộn với mép trang, do WebView làm tròn pixel. */
+private const val SCROLL_EDGE_TOLERANCE_DP = 2f
 
 /**
  * WebView của màn đọc có thêm action của EpubPro vào thanh công cụ chọn văn bản hệ thống.
@@ -33,6 +46,76 @@ internal class ReaderSelectionWebView(
         set(value) {
             onOpenReplaceDialog = value
         }
+
+    /** Cho phép kéo quá mép để chuyển chương. Chỉ bật khi cuộn dọc và trang đã dựng xong. */
+    var isChapterPullEnabled: () -> Boolean = { false }
+
+    /** Báo trạng thái kéo để hiện gợi ý; `null` khi không còn kéo. */
+    var onChapterPullChanged: (ChapterPull?) -> Unit = {}
+
+    /** Người đọc đã kéo đủ xa rồi thả tay. */
+    var onChapterPulled: (ChapterTransitionDirection) -> Unit = {}
+
+    private val chapterPullDetector = resources.displayMetrics.density.let { density ->
+        ChapterPullDetector(
+            touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+            hintDistancePx = PULL_HINT_DISTANCE_DP * density,
+            triggerDistancePx = PULL_TRIGGER_DISTANCE_DP * density,
+            longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
+        )
+    }
+
+    /**
+     * Theo dõi cử chỉ kéo quá mép song song với việc cuộn của WebView.
+     *
+     * Làm ở đây thay vì trong JS vì WebView gửi `touchcancel` cho trang ngay khi nó bắt đầu cuộn.
+     *
+     * @param event Sự kiện chạm.
+     * @return Kết quả xử lý của WebView.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val released = trackChapterPull(event)
+        val isHandled = super.onTouchEvent(event)
+        released?.let(onChapterPulled)
+        return isHandled
+    }
+
+    /**
+     * Đưa sự kiện chạm qua [chapterPullDetector] và báo khi trạng thái kéo đổi.
+     *
+     * @param event Sự kiện chạm.
+     * @return Hướng chuyển chương nếu vừa thả tay sau khi kéo đủ xa, ngược lại `null`.
+     */
+    private fun trackChapterPull(event: MotionEvent): ChapterTransitionDirection? {
+        val pullBefore = chapterPullDetector.pull
+        var released: ChapterTransitionDirection? = null
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (isChapterPullEnabled()) {
+                val tolerance = SCROLL_EDGE_TOLERANCE_DP * resources.displayMetrics.density
+                val offset = computeVerticalScrollOffset()
+                val maxOffset = computeVerticalScrollRange() - computeVerticalScrollExtent()
+                chapterPullDetector.onDown(
+                    x = event.x,
+                    y = event.y,
+                    timeMs = event.eventTime,
+                    isAtTop = offset <= tolerance,
+                    isAtBottom = maxOffset - offset <= tolerance
+                )
+            } else {
+                chapterPullDetector.cancel()
+            }
+            MotionEvent.ACTION_MOVE -> chapterPullDetector.onMove(event.x, event.y, event.eventTime)
+            MotionEvent.ACTION_UP -> released = chapterPullDetector.onUp()
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> chapterPullDetector.cancel()
+        }
+        val pull = chapterPullDetector.pull
+        if (pull != pullBefore) {
+            if (pull?.isReady == true) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onChapterPullChanged(pull)
+        }
+        return released
+    }
 
     /**
      * Bọc callback ActionMode mặc định để giữ nguyên các action hệ thống và bổ sung action thay thế.
