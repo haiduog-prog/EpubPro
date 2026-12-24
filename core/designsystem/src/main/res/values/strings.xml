@@ -179,6 +179,9 @@
     <string name="library_backup_title">Sao lưu thư viện</string>
     <string name="library_backup_never">Chưa sao lưu lần nào</string>
     <string name="library_backup_last_format">Lần gần nhất: %1$s</string>
+    <string name="playback_interrupted_title">Lần nghe trước bị ngắt</string>
+    <string name="playback_interrupted_message">Máy đã tắt EpubPro lúc %1$s, khi bạn đang nghe. Chỗ nghe vẫn được lưu.\n\nĐể không bị ngắt khi tắt màn hình, mở Thông tin ứng dụng, vào mục pin rồi cho phép EpubPro chạy nền.</string>
+    <string name="playback_interrupted_open_settings">Mở Thông tin ứng dụng</string>
     <string name="library_auto_backup_title">Tự sao lưu hằng tuần</string>
     <string name="library_auto_backup_off">Đang tắt</string>
     <string name="library_auto_backup_on_format">Vào thư mục %1$s</string>

@@ -72,6 +72,11 @@ open class TtsPreferencesManager @Inject constructor(
         get() = prefs.getBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, false)
         set(value) = prefs.edit { putBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, value) }
 
+    /** Lần nghe bị máy tắt giữa chừng gần nhất đã báo cho người dùng (epoch ms). */
+    open var acknowledgedInterruptionAt: Long
+        get() = prefs.getLong(KEY_ACKNOWLEDGED_INTERRUPTION_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_ACKNOWLEDGED_INTERRUPTION_AT, value) }
+
     fun saveLastTtsChunkIndex(bookId: String, chapterIndex: Int, chunkIndex: Int) {
         prefs.edit { putInt("tts_chunk_${bookId}_$chapterIndex", chunkIndex) }
     }
@@ -103,5 +108,6 @@ open class TtsPreferencesManager @Inject constructor(
         private const val KEY_VIENEU_SWAY = "vieneu_sway"
         private const val KEY_VIENEU_THREADS = "vieneu_threads"
         private const val KEY_MEDIA_BUTTONS_SKIP_CHAPTER = "media_buttons_skip_chapter"
+        private const val KEY_ACKNOWLEDGED_INTERRUPTION_AT = "acknowledged_interruption_at"
     }
 }

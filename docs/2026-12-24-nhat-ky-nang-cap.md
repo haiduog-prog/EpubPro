@@ -196,3 +196,8 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Trong câu: bỏ emoji, link, `~`, `*`, ngoặc kiểu Trung `「」《》【】`; gộp `!!!`, `......`, `——`. `100°C`, `3~5 ngày`, `C++`, `5%` vẫn đọc đủ. Chữ trên màn hình giữ nguyên.
 - Tham khảo: Legado (GPL-3.0) cũng bỏ đoạn chỉ có ký hiệu. Chỉ lấy ý, không chép code.
 - Kiểm tra: 3 unit test mới; trên máy nghe thử một truyện có đủ các ký hiệu trên bằng giọng câm (đã gỡ), câu đưa đi đọc đều đúng. Link có dấu `?` vẫn sót phần sau dấu đó. **Chưa nghe bằng giọng thật** vì máy không có giọng dùng được.
+
+### 28. Báo khi máy tự tắt app lúc đang nghe
+- Nhiều hãng máy tự tắt app chạy nền để tiết kiệm pin, khi đó truyện ngừng đọc mà không rõ vì sao. Lần mở app sau, app báo lần nghe trước bị ngắt lúc mấy giờ và có nút mở thẳng trang Thông tin ứng dụng để cho chạy nền.
+- Chỉ báo khi chính hệ thống ghi nhận app bị tắt trong lúc đang đọc, mỗi lần một thông báo. App tự lỗi, bạn buộc dừng hoặc cài bản mới thì không báo. Cần Android 11 trở lên.
+- Kiểm tra: 1 unit test mới; trên máy cho app đang nghe nhận `SIGKILL` rồi mở lại: báo đúng, nút mở đúng trang, không báo lại lần hai. Mã thử đã gỡ. **Chưa gặp lần bị hãng máy tắt thật**; nếu máy tắt theo kiểu "buộc dừng" thì app không phân biệt được với bạn tự buộc dừng nên không báo.

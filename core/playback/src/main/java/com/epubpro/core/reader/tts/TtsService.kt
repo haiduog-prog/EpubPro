@@ -71,6 +71,9 @@ class TtsService : Service() {
     lateinit var readerPreferencesManager: ReaderPreferencesManager
 
     @Inject
+    lateinit var playbackInterruptions: PlaybackInterruptions
+
+    @Inject
     lateinit var piperTtsEngineWrapper: PiperTtsEngineWrapper
 
     @Inject
@@ -244,6 +247,7 @@ class TtsService : Service() {
         serviceScope.launch {
             _playerState.collect { state ->
                 playbackWakeLock.update(state)
+                playbackInterruptions.update(state)
             }
         }
         serviceScope.launch {
@@ -2792,6 +2796,7 @@ class TtsService : Service() {
         vieNeuTurboTtsEngineWrapper.shutdown()
         if (::bubbleRuntime.isInitialized) bubbleRuntime.close()
         if (::playbackWakeLock.isInitialized) playbackWakeLock.release()
+        playbackInterruptions.update(TtsPlayerState.Idle)
         serviceJob.cancel()
         mediaSessionManager.release()
         currentCoverBitmap = null

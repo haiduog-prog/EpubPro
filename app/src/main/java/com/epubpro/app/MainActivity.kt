@@ -143,6 +143,7 @@ class MainActivity : FragmentActivity() {
                         openBrowserRequests = intentViewModel.openBrowserRequests,
                         sessionExpiredEvents = authRepository.sessionExpiredEvents
                     )
+                    PlaybackInterruptionDialog()
                 }
             }
         }
