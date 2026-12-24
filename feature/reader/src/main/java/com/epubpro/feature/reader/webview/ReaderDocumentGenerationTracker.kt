@@ -3,6 +3,26 @@ package com.epubpro.feature.reader.webview
 internal class ReaderDocumentGenerationTracker {
     private var currentLoadGeneration: Int = 0
     private var pendingDestinationGeneration: Int? = null
+    private var shownReloadToken: Int = 0
+
+    /**
+     * Ghi nhận document hiện tại đang hiển thị cho lần nạp chương nào.
+     *
+     * @param reloadToken `chapterReloadToken` của nội dung mà document đang giữ.
+     */
+    fun markDocumentShown(reloadToken: Int) {
+        shownReloadToken = reloadToken
+    }
+
+    /**
+     * Lấy `chapterReloadToken` của document vừa báo vị trí. ViewModel so với token hiện tại để không gán vị trí
+     * của chương cũ cho chương vừa mở, khi trang cũ báo trễ trong lúc chương mới chưa nạp vào WebView.
+     *
+     * @param loadGeneration Mã document gửi báo cáo.
+     * @return Token của document, hoặc `null` nếu document đó đã bị thay.
+     */
+    fun reloadTokenOf(loadGeneration: Int): Int? =
+        shownReloadToken.takeIf { loadGeneration == currentLoadGeneration }
 
     /**
      * Cấp mã thế hệ cho document HTML sắp nạp. Nếu đang chờ đích của một lần chuyển chương mà có document

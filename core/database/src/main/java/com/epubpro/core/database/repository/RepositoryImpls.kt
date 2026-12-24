@@ -4,6 +4,7 @@ import com.epubpro.core.database.dao.AiChapterDao
 import com.epubpro.core.database.dao.AiRuleDao
 import com.epubpro.core.database.dao.BookDao
 import com.epubpro.core.database.dao.BookmarkDao
+import com.epubpro.core.database.dao.IndexedChapterText
 import com.epubpro.core.database.dao.SearchDao
 import com.epubpro.core.database.entity.*
 import com.epubpro.domain.model.*
@@ -12,7 +13,10 @@ import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookmarkRepository
 import com.epubpro.domain.repository.SearchRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -87,48 +91,81 @@ class BookmarkRepositoryImpl @Inject constructor(
 class SearchRepositoryImpl @Inject constructor(
     private val searchDao: SearchDao
 ) : SearchRepository {
-    override suspend fun searchInBook(bookId: String, query: String): List<SearchResultItem> {
-        val ftsQuery = buildFts4MatchQuery(query) ?: return emptyList()
-        return searchDao.searchInBook(bookId, ftsQuery).map { fts ->
-            SearchResultItem(
-                bookId = fts.bookId,
-                chapterIndex = fts.chapterIndex.toIntOrNull() ?: 0,
-                chapterTitle = fts.chapterTitle,
-                snippet = fts.snippet
+    /**
+     * Quét chữ của từng chương thay vì dùng `MATCH`: bộ tách từ của FTS4 phân biệt "đêm" với "Đêm" và không
+     * hiểu từ khóa gõ thiếu dấu.
+     */
+    override fun searchInBook(bookId: String, query: String): Flow<BookSearchProgress> = flow {
+        val textQuery = BookTextQuery.of(query)
+        if (textQuery == null) {
+            emit(BookSearchProgress(isFinished = true))
+            return@flow
+        }
+        val chapters = searchDao.getIndexedChapters(bookId)
+            .mapNotNull { row -> row.chapterIndex.toIntOrNull()?.let { index -> index to row.rowId } }
+            // Lần đánh chỉ mục bị ngắt giữa chừng có thể ghi lại một chương hai lần.
+            .distinctBy { (index, _) -> index }
+            .sortedBy { (index, _) -> index }
+        if (chapters.isEmpty()) {
+            emit(BookSearchProgress(isFinished = true, isIndexed = false))
+            return@flow
+        }
+
+        val matches = mutableListOf<SearchResultItem>()
+        for (batch in chapters.chunked(SEARCH_BATCH_SIZE)) {
+            val texts = searchDao.getChapterTexts(batch.map { it.second }, start = 1, length = TEXT_PART_LENGTH)
+                .associateBy { it.rowId }
+            for ((chapterIndex, rowId) in batch) {
+                val chapter = texts[rowId] ?: continue
+                val text = BookTextQuery.normalize(readRemainingText(chapter))
+                textQuery.findIn(text, limit = MAX_SEARCH_RESULTS - matches.size).mapTo(matches) { start ->
+                    val snippet = textQuery.snippetAt(text, start)
+                    SearchResultItem(
+                        bookId = bookId,
+                        chapterIndex = chapterIndex,
+                        chapterTitle = chapter.chapterTitle,
+                        snippet = snippet.text,
+                        matchStart = snippet.matchStart,
+                        matchLength = textQuery.matchLength
+                    )
+                }
+            }
+            if (matches.size >= MAX_SEARCH_RESULTS) break
+            emit(BookSearchProgress(matches = matches.toList()))
+        }
+        emit(
+            BookSearchProgress(
+                matches = matches.toList(),
+                isFinished = true,
+                reachedLimit = matches.size >= MAX_SEARCH_RESULTS
             )
+        )
+    }.flowOn(Dispatchers.Default)
+
+    /**
+     * Đọc nốt chương dài hơn một phần (sách gộp cả truyện vào một chương).
+     *
+     * @param chapter Phần đầu của chương.
+     * @return Toàn bộ nội dung chương.
+     */
+    private suspend fun readRemainingText(chapter: IndexedChapterText): String {
+        if (chapter.text.length < TEXT_PART_LENGTH) return chapter.text
+        val fullText = StringBuilder(chapter.text)
+        var start = 1 + TEXT_PART_LENGTH
+        while (true) {
+            val part = searchDao.getChapterTexts(listOf(chapter.rowId), start, TEXT_PART_LENGTH)
+                .firstOrNull()?.text.orEmpty()
+            fullText.append(part)
+            if (part.length < TEXT_PART_LENGTH) return fullText.toString()
+            start += TEXT_PART_LENGTH
         }
     }
 
-    companion object {
-        private val FTS_TOKEN_REGEX = Regex("[\\p{L}\\p{M}\\p{N}]+")
-        private val FTS_RESERVED_OPERATORS = setOf("AND", "OR", "NOT", "NEAR")
-
-        /**
-         * Chuẩn hóa từ khóa người dùng thành biểu thức `MATCH` hợp lệ cho SQLite FTS4.
-         *
-         * Chuẩn hóa Unicode sang dạng `NFC` (tránh tách rời dấu tiếng Việt NFD), loại bỏ ký tự
-         * phân tách/cú pháp FTS4 (gồm cả `_`, `*`, `:`, `"`, `-`, `^`), giữ nguyên chữ hoa tiếng Việt
-         * có dấu để khớp tokenizer `simple`, chỉ hạ thường toán tử FTS4 dự trữ (`AND`, `OR`, `NOT`,
-         * `NEAR`), và gắn hậu tố `*` cho tìm kiếm tiền tố hợp lệ.
-         *
-         * @param rawQuery Chuỗi từ khóa thô người dùng nhập.
-         * @return Biểu thức FTS4 hợp lệ, hoặc `null` nếu không có token nào tìm kiếm được.
-         */
-        internal fun buildFts4MatchQuery(rawQuery: String): String? {
-            val normalizedQuery = java.text.Normalizer.normalize(rawQuery, java.text.Normalizer.Form.NFC)
-            val tokens = FTS_TOKEN_REGEX.findAll(normalizedQuery)
-                .map { match ->
-                    val token = match.value
-                    val safeToken = if (token in FTS_RESERVED_OPERATORS) {
-                        token.lowercase(java.util.Locale.ROOT)
-                    } else {
-                        token
-                    }
-                    "$safeToken*"
-                }
-                .toList()
-            return if (tokens.isEmpty()) null else tokens.joinToString(" ")
-        }
+    private companion object {
+        /** Số chương đọc mỗi lượt; đủ nhỏ để kết quả đầu hiện sớm và hủy được khi người đọc gõ tiếp. */
+        const val SEARCH_BATCH_SIZE = 20
+        const val MAX_SEARCH_RESULTS = 300
+        const val TEXT_PART_LENGTH = 300_000
     }
 
     override suspend fun clearIndexForBook(bookId: String) =

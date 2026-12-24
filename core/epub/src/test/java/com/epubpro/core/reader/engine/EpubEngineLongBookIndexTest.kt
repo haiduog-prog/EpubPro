@@ -1,8 +1,10 @@
 package com.epubpro.core.reader.engine
 
 import android.content.Context
-import com.epubpro.domain.model.SearchResultItem
+import com.epubpro.domain.model.BookSearchProgress
 import com.epubpro.domain.repository.SearchRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -76,7 +78,7 @@ class EpubEngineLongBookIndexTest {
     private class CountingSearchRepository : SearchRepository {
         val indexed = mutableListOf<Int>()
 
-        override suspend fun searchInBook(bookId: String, query: String): List<SearchResultItem> = emptyList()
+        override fun searchInBook(bookId: String, query: String): Flow<BookSearchProgress> = emptyFlow()
 
         override suspend fun clearIndexForBook(bookId: String) = indexed.clear()
 

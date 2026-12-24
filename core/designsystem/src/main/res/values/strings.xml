@@ -195,8 +195,13 @@
     <string name="audio_bubble_notification_permission_warning">Bạn chưa cấp quyền thông báo. Khi TTS dừng, thông báo bong bóng có thể chỉ xuất hiện trong Trình quản lý tác vụ.</string>
 
     <!-- Search Screen -->
-    <string name="search_placeholder">Tìm từ khóa trong nội dung...</string>
-    <string name="search_no_results">Không tìm thấy kết quả nào</string>
+    <string name="search_placeholder">Tìm trong sách</string>
+    <string name="search_no_results">Không có đoạn nào chứa “%1$s”</string>
+    <string name="search_idle_hint">Gõ từ hoặc cụm từ cần tìm, không cần gõ dấu.</string>
+    <string name="search_not_indexed">Sách này chưa có dữ liệu để tìm. Hãy xóa rồi thêm lại sách.</string>
+    <string name="search_running">Đang tìm…</string>
+    <string name="search_summary">%1$d kết quả trong %2$d chương</string>
+    <string name="search_limit_reached">Chỉ hiện %1$d kết quả đầu. Gõ thêm từ để tìm sát hơn.</string>
 
     <!-- Reader Screen & Components -->
     <string name="reader_loading">Đang tải sách...</string>
@@ -204,6 +209,10 @@
     <string name="reader_toc">Mục lục</string>
     <string name="reader_toc_count">%1$d chương</string>
     <string name="reader_toc_search_hint">Tên hoặc số chương</string>
+    <string name="reader_toc_search_content">Tìm “%1$s” trong nội dung sách</string>
+    <string name="reader_search_in_book">Tìm trong sách</string>
+    <string name="reader_more_options">Tùy chọn khác</string>
+    <string name="reader_return_point">Về chỗ vừa đọc (chương %1$d)</string>
     <string name="reader_toc_go_current">Về chương đang đọc</string>
     <string name="reader_toc_no_result">Không có chương nào khớp “%1$s”</string>
     <string name="reader_settings">Cài đặt đọc</string>

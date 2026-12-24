@@ -48,6 +48,8 @@ import androidx.compose.material.icons.filled.NavigateBefore
 import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Translate
@@ -143,11 +145,21 @@ fun ReaderScreen(
     onNavigateBack: () -> Unit,
     onOpenBookBible: (bookId: String, chapterNumber: Int) -> Unit = { _, _ -> },
     onOpenWebChapter: (url: String, bookId: String) -> Unit = { _, _ -> },
+    onOpenSearch: (bookId: String, query: String?) -> Unit = { _, _ -> },
+    textJump: ReaderTextJump? = null,
+    onTextJumpHandled: () -> Unit = {},
     viewModel: ReaderViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val chapterNavigator = rememberReaderChapterNavigator()
     var showTocDrawer by remember { mutableStateOf(false) }
+    val isBookReady = !uiState.isLoading && uiState.chapters.isNotEmpty()
+    LaunchedEffect(textJump, isBookReady) {
+        if (textJump != null && isBookReady) {
+            viewModel.openTextMatch(textJump)
+            onTextJumpHandled()
+        }
+    }
     val chapterNumber = remember(uiState.chapters, uiState.currentChapterIndex) {
         displayChapterNumber(uiState.chapters, uiState.currentChapterIndex)
     }
@@ -167,6 +179,7 @@ fun ReaderScreen(
     var hudHideJob by remember { mutableStateOf<Job?>(null) }
 
     val brightnessOutput = remember(draftBrightness) { calculateBrightnessOutput(draftBrightness) }
+    KeepKeyboardOffPageEffect(window = context.findActivity()?.window)
     BrightnessWindowEffect(
         activity = context.findActivity(),
         hardwareBrightness = brightnessOutput.hardwareBrightness
@@ -481,13 +494,21 @@ fun ReaderScreen(
                         IconButton(onClick = { showReaderOverflowMenu = true }) {
                             Icon(
                                 Icons.Default.MoreVert,
-                                contentDescription = stringResource(R.string.book_bible_menu_action)
+                                contentDescription = stringResource(R.string.reader_more_options)
                             )
                         }
                         DropdownMenu(
                             expanded = showReaderOverflowMenu,
                             onDismissRequest = { showReaderOverflowMenu = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.reader_search_in_book)) },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                onClick = {
+                                    showReaderOverflowMenu = false
+                                    uiState.book?.let { onOpenSearch(it.id, null) }
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.book_bible_menu_action)) },
                                 leadingIcon = {
@@ -581,73 +602,84 @@ fun ReaderScreen(
                 shadowElevation = 4.dp,
                 modifier = Modifier.navigationBarsPadding()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        // Đi qua màn che PixelCopy của WebView để không nháy trắng khi nạp chương mới.
-                        onClick = {
-                            if (viewModel.canGoToAdjacentChapter(forward = false) &&
-                                !chapterNavigator.goToPreviousChapter()
-                            ) {
-                                viewModel.previousChapter()
-                            }
-                        },
-                        enabled = uiState.currentChapterIndex > 0
+                Column {
+                    uiState.activeReturnPoint?.let { point ->
+                        ReturnPointBar(
+                            chapterNumber = remember(uiState.chapters, point) {
+                                displayChapterNumber(uiState.chapters, point.chapterIndex)
+                            },
+                            accentColor = readerAccentColor,
+                            onClick = viewModel::returnToReadingPoint
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Default.NavigateBefore,
-                            contentDescription = stringResource(R.string.reader_prev_chapter)
-                        )
-                    }
+                        IconButton(
+                            // Đi qua màn che PixelCopy của WebView để không nháy trắng khi nạp chương mới.
+                            onClick = {
+                                if (viewModel.canGoToAdjacentChapter(forward = false) &&
+                                    !chapterNavigator.goToPreviousChapter()
+                                ) {
+                                    viewModel.previousChapter()
+                                }
+                            },
+                            enabled = uiState.currentChapterIndex > 0
+                        ) {
+                            Icon(
+                                Icons.Default.NavigateBefore,
+                                contentDescription = stringResource(R.string.reader_prev_chapter)
+                            )
+                        }
 
-                    val progressText = when {
-                        !uiState.settings.isHorizontalPagination -> stringResource(
-                            R.string.reader_chapter_progress_format,
-                            uiState.currentChapterIndex + 1,
-                            uiState.chapters.size.coerceAtLeast(1)
-                        )
-                        // Chương vừa commit trong DOM, JS chưa đo xong số trang: không hiện "1 / 1".
-                        uiState.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES -> stringResource(
-                            R.string.reader_chapter_number_format,
-                            chapterNumber
-                        )
-                        else -> stringResource(
-                            R.string.reader_page_chapter_progress_format,
-                            uiState.currentPageInChapter,
-                            uiState.totalPagesInChapter,
-                            chapterNumber
-                        )
-                    }
+                        val progressText = when {
+                            !uiState.settings.isHorizontalPagination -> stringResource(
+                                R.string.reader_chapter_progress_format,
+                                uiState.currentChapterIndex + 1,
+                                uiState.chapters.size.coerceAtLeast(1)
+                            )
+                            // Chương vừa commit trong DOM, JS chưa đo xong số trang: không hiện "1 / 1".
+                            uiState.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES -> stringResource(
+                                R.string.reader_chapter_number_format,
+                                chapterNumber
+                            )
+                            else -> stringResource(
+                                R.string.reader_page_chapter_progress_format,
+                                uiState.currentPageInChapter,
+                                uiState.totalPagesInChapter,
+                                chapterNumber
+                            )
+                        }
 
-                    if (uiState.settings.showStatusBar) {
-                        Text(
-                            text = progressText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                    IconButton(
-                        onClick = {
-                            // Chương chưa có thì không tạo màn che chuyển chương, chỉ yêu cầu lấy từ trang nguồn.
-                            if (!viewModel.canGoToAdjacentChapter(forward = true) ||
-                                !chapterNavigator.goToNextChapter()
-                            ) {
-                                viewModel.nextChapter()
-                            }
-                        },
-                        enabled = uiState.currentChapterIndex < uiState.chapters.size - 1 || uiState.isWebNovel
-                    ) {
-                        Icon(
-                            Icons.Default.NavigateNext,
-                            contentDescription = stringResource(R.string.reader_next_chapter)
-                        )
+                        if (uiState.settings.showStatusBar) {
+                            Text(
+                                text = progressText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        IconButton(
+                            onClick = {
+                                // Chương chưa có thì không tạo màn che chuyển chương, chỉ yêu cầu lấy từ trang nguồn.
+                                if (!viewModel.canGoToAdjacentChapter(forward = true) ||
+                                    !chapterNavigator.goToNextChapter()
+                                ) {
+                                    viewModel.nextChapter()
+                                }
+                            },
+                            enabled = uiState.currentChapterIndex < uiState.chapters.size - 1 || uiState.isWebNovel
+                        ) {
+                            Icon(
+                                Icons.Default.NavigateNext,
+                                contentDescription = stringResource(R.string.reader_next_chapter)
+                            )
+                        }
                     }
                 }
             }
@@ -690,8 +722,12 @@ fun ReaderScreen(
                 chapters = uiState.chapters,
                 currentChapterIndex = uiState.currentChapterIndex,
                 onChapterClick = { index ->
-                    viewModel.onChapterSelected(index)
+                    viewModel.onTocChapterSelected(index)
                     showTocDrawer = false
+                },
+                onSearchContent = { query ->
+                    showTocDrawer = false
+                    uiState.book?.let { onOpenSearch(it.id, query) }
                 },
                 onDismiss = { showTocDrawer = false }
             )
@@ -1361,5 +1397,27 @@ fun RowScope.ThemeChip(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
             )
         }
+    }
+}
+
+/**
+ * Dòng mời quay về chỗ đang đọc sau khi nhảy bằng mục lục hoặc tìm kiếm, nằm trên thanh dưới của Reader.
+ *
+ * @param chapterNumber Số chương của chỗ vừa đọc.
+ * @param accentColor Màu nhấn theo giao diện đọc.
+ * @param onClick Gọi khi người đọc muốn quay về.
+ */
+@Composable
+private fun ReturnPointBar(chapterNumber: Int, accentColor: Color, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(contentColor = accentColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(stringResource(R.string.reader_return_point, chapterNumber))
     }
 }

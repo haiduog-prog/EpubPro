@@ -42,6 +42,7 @@ import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.filter.EpubHtmlSanitizer
 import com.epubpro.core.reader.filter.SanitizedEpubHtml
 import com.epubpro.core.reader.tts.EpubParagraphPosition
+import com.epubpro.core.reader.tts.ParagraphTextLocator
 import com.epubpro.core.reader.tts.TtsOpenBookContract
 import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.core.reader.tts.TtsTextParser
@@ -133,6 +134,9 @@ internal fun shouldAutoLoadWebChapters(mode: WebNovelContinueMode, chapterIndex:
  */
 internal const val UNKNOWN_TOTAL_PAGES = 0
 
+/** Đọc cách chỗ nhảy tới từ chừng này chương trở lên thì không mời quay về chỗ cũ nữa. */
+private const val RETURN_POINT_CHAPTER_DISTANCE = 2
+
 enum class ReaderContentVersion {
     ORIGINAL,
     AI
@@ -209,8 +213,18 @@ data class ReaderUiState(
     val webNovelFailedUrl: String? = null,
     val isLoadingNextWebChapter: Boolean = false,
     val webVerifyUrl: String? = null,
-    val remoteSyncPrompt: RemoteReadingProgressPrompt? = null
+    val remoteSyncPrompt: RemoteReadingProgressPrompt? = null,
+    val returnPoint: ReaderReturnPoint? = null
 ) {
+    /**
+     * Chỗ để quay về sau khi nhảy bằng mục lục hoặc tìm kiếm. Đọc tiếp qua vài chương ở chỗ mới thì coi như
+     * đã chuyển hẳn sang đó, không mời quay về nữa.
+     */
+    val activeReturnPoint: ReaderReturnPoint?
+        get() = returnPoint?.takeIf {
+            abs(currentChapterIndex - it.jumpTargetChapterIndex) < RETURN_POINT_CHAPTER_DISTANCE
+        }
+
     /** true khi đang hiển thị bản Convert Hán-Việt của chương hiện tại. */
     val isShowingConverted: Boolean
         get() = contentVersion == ReaderContentVersion.ORIGINAL && convertEnabled && convertedChapterHtml != null
@@ -502,6 +516,8 @@ class ReaderViewModel @Inject constructor(
     private var webAnchorMapJobHtml: String? = null
     /** Mốc đoạn web cần áp dụng khi chương [PendingRemoteAnchor.epubChapterIndex] nạp xong. */
     private var pendingRemoteAnchor: PendingRemoteAnchor? = null
+    /** Chỗ cần mở trong chương sắp nạp, đặt khi nhảy từ tìm kiếm hoặc quay về chỗ vừa đọc. */
+    private var pendingOpenTarget: PendingOpenTarget? = null
 
     private val sanitizedChapterCache = object : LruCache<String, SanitizedEpubHtml>(
         SANITIZED_CHAPTER_CACHE_MAX_BYTES
@@ -885,6 +901,7 @@ class ReaderViewModel @Inject constructor(
     ) {
         // Người dùng tự chuyển chương thì không còn chờ chương kế của truyện web.
         advanceWhenAvailable = false
+        pendingOpenTarget = null
         loadChapter(
             index = index,
             openAtLastPage = openAtLastPage,
@@ -892,6 +909,70 @@ class ReaderViewModel @Inject constructor(
             ttsService = ttsService,
             preserveCommittedPosition = false
         )
+    }
+
+    /**
+     * Mở chương chọn từ mục lục và nhớ chỗ đang đọc để quay về được.
+     *
+     * @param index Vị trí chương trong sách.
+     */
+    fun onTocChapterSelected(index: Int) {
+        _uiState.update { it.copy(returnPoint = it.returnPointForJump(index, isFromSearch = false)) }
+        onChapterSelected(index)
+    }
+
+    /**
+     * Mở đúng đoạn chứa một chỗ khớp tìm kiếm; không tìm lại được đoạn thì mở đầu chương.
+     *
+     * @param jump Chỗ khớp cần mở.
+     */
+    fun openTextMatch(jump: ReaderTextJump) {
+        _uiState.update { it.copy(returnPoint = it.returnPointForJump(jump.chapterIndex, isFromSearch = true)) }
+        openChapterAt(jump.chapterIndex) { html ->
+            ParagraphTextLocator.locate(html, jump.snippet, jump.matchStart, jump.matchLength)
+        }
+    }
+
+    /** Quay về chỗ đang đọc trước lần nhảy gần nhất. */
+    fun returnToReadingPoint() {
+        val point = _uiState.value.returnPoint ?: return
+        _uiState.update { it.copy(returnPoint = null) }
+        openChapterAt(point.chapterIndex) {
+            EpubParagraphPosition(point.paragraphIndex, point.paragraphFraction)
+        }
+    }
+
+    /**
+     * Nạp chương và mở tại một vị trí tính từ nội dung chương.
+     *
+     * @param index Vị trí chương trong sách.
+     * @param locate Tìm vị trí từ HTML gốc của chương, chạy ngoài main thread; `null` là đầu chương.
+     */
+    private fun openChapterAt(index: Int, locate: (html: String) -> EpubParagraphPosition?) {
+        advanceWhenAvailable = false
+        pendingRemoteAnchor = null
+        pendingOpenTarget = PendingOpenTarget(index, locate)
+        loadChapter(
+            index = index,
+            openAtLastPage = false,
+            autoStartTts = false,
+            ttsService = null,
+            preserveCommittedPosition = false
+        )
+    }
+
+    /**
+     * Lấy và xóa vị trí đang chờ mở của chương vừa nạp.
+     *
+     * @param epubChapterIndex Chương đang nạp.
+     * @param originalHtml HTML gốc của chương.
+     * @return Vị trí cần mở, hoặc `null` nếu không có yêu cầu cho chương này hay không tìm thấy chỗ.
+     */
+    private suspend fun consumePendingOpenTarget(epubChapterIndex: Int, originalHtml: String): EpubParagraphPosition? {
+        val target = pendingOpenTarget ?: return null
+        pendingOpenTarget = null
+        if (target.chapterIndex != epubChapterIndex) return null
+        return withContext(Dispatchers.Default) { target.locate(originalHtml) }
     }
 
     /**
@@ -965,7 +1046,7 @@ class ReaderViewModel @Inject constructor(
                     sanitizedChapterCacheKey(fingerprint, entryName)
                 )
                 val convertedHtml = convertChapterHtml(currentHtml)
-                val remotePosition = consumePendingRemoteAnchor(
+                val openPosition = consumePendingOpenTarget(index, currentHtml) ?: consumePendingRemoteAnchor(
                     epubChapterIndex = index,
                     displayedHtml = if (state.convertEnabled && convertedHtml != null) convertedHtml.html else currentHtml
                 )
@@ -992,8 +1073,8 @@ class ReaderViewModel @Inject constructor(
                         initialPageRequest = if (openAtLastPage) Int.MAX_VALUE else 1,
                         // Chưa đo cho tới khi JS báo số trang của document mới; tránh nhãn nháy "1 / 1".
                         totalPagesInChapter = UNKNOWN_TOTAL_PAGES,
-                        firstVisibleParagraphIndex = remotePosition?.index ?: 0,
-                        firstVisibleParagraphFraction = remotePosition?.fraction ?: 0f,
+                        firstVisibleParagraphIndex = openPosition?.index ?: 0,
+                        firstVisibleParagraphFraction = openPosition?.fraction ?: 0f,
                         chapterReloadToken = if (preserveCommittedPosition) {
                             it.chapterReloadToken
                         } else {
@@ -1214,9 +1295,17 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    fun updatePageMetrics(currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int) {
+    /**
+     * Cập nhật và lưu vị trí do trang đang hiển thị báo về.
+     *
+     * @param currentPage Trang hiện tại, tính từ 1.
+     * @param totalPages Tổng số trang của chương.
+     * @param firstVisibleChunkIndex Chỉ số đoạn đầu trang.
+     * @param reloadToken Lần nạp chương mà trang đang giữ; khác lần nạp hiện tại nghĩa là trang của chương cũ.
+     */
+    fun updatePageMetrics(currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int, reloadToken: Int) {
         val currentState = _uiState.value
-        if (currentState.isLoading) return
+        if (currentState.isLoading || reloadToken != currentState.chapterReloadToken) return
 
         // Save the visible chunk index for TTS resuming
         if (!currentState.chapters.isEmpty()) {
@@ -1280,9 +1369,15 @@ class ReaderViewModel @Inject constructor(
         _uiState.update { it.copy(showControls = !it.showControls) }
     }
 
-    fun updateCfiPosition(cfi: String) {
+    /**
+     * Cập nhật locator chính xác của đầu trang.
+     *
+     * @param cfi Locator của đoạn đầu trang.
+     * @param reloadToken Lần nạp chương mà trang đang giữ, như ở [updatePageMetrics].
+     */
+    fun updateCfiPosition(cfi: String, reloadToken: Int) {
         val state = _uiState.value
-        if (state.isLoading) return
+        if (state.isLoading || reloadToken != state.chapterReloadToken) return
         _uiState.update {
             if (isParagraphLocatorFor(cfi, it.firstVisibleParagraphIndex)) {
                 it.copy(currentCfi = cfi, firstVisibleParagraphFraction = parseParagraphFraction(cfi))
@@ -2763,4 +2858,15 @@ private data class PushedReaderPosition(
 private data class PendingRemoteAnchor(
     val epubChapterIndex: Int,
     val anchor: ReadingParagraphAnchor
+)
+
+/**
+ * Chỗ cần mở trong một chương chưa nạp xong.
+ *
+ * @property chapterIndex Chương đích.
+ * @property locate Tìm vị trí từ HTML gốc của chương; `null` là mở đầu chương.
+ */
+private class PendingOpenTarget(
+    val chapterIndex: Int,
+    val locate: (html: String) -> EpubParagraphPosition?
 )

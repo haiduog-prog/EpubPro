@@ -662,7 +662,7 @@ object CssInjector {
                         // Dạng epubpro:paragraph:N hoặc epubpro:paragraph:N@phần-đoạn-đã-đọc
                         var locator = 'epubpro:paragraph:' + Math.max(0, paragraphIndex);
                         if (fraction > 0.0005) locator += '@' + fraction.toFixed(4);
-                        window.ReaderJsBridge.onCfiChanged(locator);
+                        window.ReaderJsBridge.onCfiChanged(locator, $loadGeneration);
                     }
                 }
 
@@ -699,7 +699,7 @@ object CssInjector {
                         if (window.ReaderJsBridge && window.ReaderJsBridge.onPageChanged) {
                             var verticalPosition = measureVerticalPosition();
                             window.ReaderJsBridge.onPageChanged(
-                                verticalPosition.page, verticalPosition.total, verticalParagraphIndex);
+                                verticalPosition.page, verticalPosition.total, verticalParagraphIndex, $loadGeneration);
                         }
                         return;
                     }
@@ -717,7 +717,7 @@ object CssInjector {
                     notifyPositionChanged(visibleIndex);
 
                     if (window.ReaderJsBridge && window.ReaderJsBridge.onPageChanged) {
-                        window.ReaderJsBridge.onPageChanged(currentPage, totalPages, visibleIndex);
+                        window.ReaderJsBridge.onPageChanged(currentPage, totalPages, visibleIndex, $loadGeneration);
                     }
                 }
 
@@ -730,7 +730,7 @@ object CssInjector {
                     if (window.ReaderJsBridge && window.ReaderJsBridge.onPageChanged) {
                         var visibleIndex = getReportedParagraphIndex();
                         notifyPositionChanged(visibleIndex);
-                        window.ReaderJsBridge.onPageChanged(currentPage, totalPages, visibleIndex);
+                        window.ReaderJsBridge.onPageChanged(currentPage, totalPages, visibleIndex, $loadGeneration);
                     }
                 }
 

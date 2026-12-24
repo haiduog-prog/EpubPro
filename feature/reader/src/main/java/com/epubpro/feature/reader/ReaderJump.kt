@@ -1,0 +1,90 @@
+package com.epubpro.feature.reader
+
+import android.os.Bundle
+
+/**
+ * Yêu cầu mở một chỗ khớp tìm kiếm trong Reader.
+ *
+ * @property chapterIndex Vị trí chương trong sách.
+ * @property snippet Đoạn trích nguyên văn quanh chỗ khớp.
+ * @property matchStart Vị trí phần khớp trong [snippet].
+ * @property matchLength Độ dài phần khớp.
+ */
+data class ReaderTextJump(
+    val chapterIndex: Int,
+    val snippet: String,
+    val matchStart: Int,
+    val matchLength: Int
+) {
+    /** @return Bundle để gửi qua `SavedStateHandle` của back stack entry. */
+    fun toBundle(): Bundle = Bundle().apply {
+        putInt(KEY_CHAPTER, chapterIndex)
+        putString(KEY_SNIPPET, snippet)
+        putInt(KEY_START, matchStart)
+        putInt(KEY_LENGTH, matchLength)
+    }
+
+    companion object {
+        /** Khóa đặt yêu cầu trong `SavedStateHandle` của Reader. */
+        const val RESULT_KEY = "reader_text_jump"
+
+        private const val KEY_CHAPTER = "chapter"
+        private const val KEY_SNIPPET = "snippet"
+        private const val KEY_START = "start"
+        private const val KEY_LENGTH = "length"
+
+        /**
+         * Đọc lại yêu cầu từ Bundle.
+         *
+         * @param bundle Bundle do [toBundle] tạo.
+         * @return Yêu cầu mở chỗ khớp.
+         */
+        fun fromBundle(bundle: Bundle) = ReaderTextJump(
+            chapterIndex = bundle.getInt(KEY_CHAPTER),
+            snippet = bundle.getString(KEY_SNIPPET).orEmpty(),
+            matchStart = bundle.getInt(KEY_START),
+            matchLength = bundle.getInt(KEY_LENGTH)
+        )
+    }
+}
+
+/**
+ * Chỗ đang đọc trước khi nhảy sang nơi khác bằng mục lục hoặc tìm kiếm.
+ *
+ * @property chapterIndex Chương đang đọc lúc đó.
+ * @property paragraphIndex Đoạn đầu trang lúc đó.
+ * @property paragraphFraction Phần đoạn đã nằm ở trang trước.
+ * @property jumpTargetChapterIndex Chương đã nhảy tới.
+ * @property isFromSearch `true` nếu nhảy bằng tìm kiếm.
+ */
+data class ReaderReturnPoint(
+    val chapterIndex: Int,
+    val paragraphIndex: Int,
+    val paragraphFraction: Float,
+    val jumpTargetChapterIndex: Int,
+    val isFromSearch: Boolean
+)
+
+/**
+ * Tính chỗ quay về cho lần nhảy sắp tới.
+ *
+ * Xem lần lượt nhiều kết quả tìm kiếm thì vẫn quay về chỗ đọc ban đầu. Còn chọn chương trong mục lục là chủ
+ * động đổi chỗ đọc, nên lần nhảy sau lấy chỗ mới.
+ *
+ * @receiver Trạng thái Reader ngay trước khi nhảy.
+ * @param jumpTargetChapterIndex Chương sắp nhảy tới.
+ * @param isFromSearch `true` nếu nhảy bằng tìm kiếm.
+ * @return Chỗ quay về mới.
+ */
+internal fun ReaderUiState.returnPointForJump(
+    jumpTargetChapterIndex: Int,
+    isFromSearch: Boolean
+): ReaderReturnPoint =
+    activeReturnPoint?.takeIf { it.isFromSearch }?.copy(jumpTargetChapterIndex = jumpTargetChapterIndex)
+        ?: ReaderReturnPoint(
+            chapterIndex = currentChapterIndex,
+            paragraphIndex = firstVisibleParagraphIndex,
+            paragraphFraction = firstVisibleParagraphFraction,
+            jumpTargetChapterIndex = jumpTargetChapterIndex,
+            isFromSearch = isFromSearch
+        )

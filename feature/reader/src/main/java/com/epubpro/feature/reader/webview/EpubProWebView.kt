@@ -250,7 +250,8 @@ private fun WebView.captureTransitionFrame(
  * @param filterPreferences Cấu hình bộ lọc từ ngữ nhạy cảm.
  * @param activeTtsParagraphIndex Chỉ số đoạn văn đang được TTS đọc và tô màu highlight.
  * @param onPageTapped Callback gọi khi người dùng nhấp chạm vào vùng giữa màn hình để ẩn/hiện thanh công cụ.
- * @param onPageChanged Callback báo chỉ số trang hiện tại, tổng số trang và index đoạn văn hiển thị đầu tiên.
+ * @param onPageChanged Callback báo chỉ số trang hiện tại, tổng số trang, index đoạn văn hiển thị đầu tiên và
+ *        `chapterReloadToken` của nội dung mà trang đang giữ.
  * @param canOpenNextChapter Chương kế đã có sẵn để mở ngay; false thì chỉ gọi [onNextChapter] mà không tạo màn che,
  *        vì chưa có lần nạp nào để gỡ màn che.
  * @param onNextChapter Callback yêu cầu chuyển sang chương kế tiếp.
@@ -262,7 +263,7 @@ private fun WebView.captureTransitionFrame(
  * @param chapterNavigator Navigator để nút chuyển chương bên ngoài đi qua luồng màn che chuyển cảnh.
  * @param onTextSelected Callback khi người dùng bôi đen chọn đoạn văn bản.
  * @param onAddSelectionToFilter Callback thêm đoạn văn bản đang chọn vào bộ lọc nội dung.
- * @param onCfiChanged Callback báo mã vị trí CFI thay đổi.
+ * @param onCfiChanged Callback báo mã vị trí CFI thay đổi, kèm `chapterReloadToken` như [onPageChanged].
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
@@ -286,7 +287,7 @@ fun EpubProWebView(
     filterPreferences: ContentFilterPreferences = ContentFilterPreferences(),
     activeTtsParagraphIndex: Int? = null,
     onPageTapped: () -> Unit,
-    onPageChanged: (currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int) -> Unit,
+    onPageChanged: (currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int, reloadToken: Int) -> Unit,
     canOpenNextChapter: () -> Boolean = { true },
     onNextChapter: () -> Unit,
     onPreviousChapter: () -> Unit,
@@ -296,7 +297,7 @@ fun EpubProWebView(
     chapterNavigator: ReaderChapterNavigator? = null,
     onTextSelected: (String) -> Unit,
     onAddSelectionToFilter: (String) -> Unit = {},
-    onCfiChanged: (String) -> Unit
+    onCfiChanged: (cfi: String, reloadToken: Int) -> Unit
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val generationTracker = remember { ReaderDocumentGenerationTracker() }
@@ -419,15 +420,19 @@ fun EpubProWebView(
             onTextSelectedListener = { selectionJson ->
                 mainHandler.post { currentOnTextSelected(selectionJson) }
             },
-            onCfiChangedListener = { cfi ->
-                mainHandler.post { currentOnCfiChanged(cfi) }
+            onCfiChangedListener = { cfi, loadGeneration ->
+                mainHandler.post {
+                    generationTracker.reloadTokenOf(loadGeneration)?.let { currentOnCfiChanged(cfi, it) }
+                }
             },
             onPageTappedListener = {
                 mainHandler.post { currentOnPageTapped() }
             },
-            onPageChangedListener = { currentPage, totalPages, firstVisibleChunkIndex ->
+            onPageChangedListener = { currentPage, totalPages, firstVisibleChunkIndex, loadGeneration ->
                 mainHandler.post {
-                    currentOnPageChanged(currentPage, totalPages, firstVisibleChunkIndex)
+                    generationTracker.reloadTokenOf(loadGeneration)?.let { reloadToken ->
+                        currentOnPageChanged(currentPage, totalPages, firstVisibleChunkIndex, reloadToken)
+                    }
                 }
             },
             onNextChapterListener = {
@@ -730,6 +735,7 @@ fun EpubProWebView(
                     // đó sẽ bỏ qua reload và WebView hiển thị sai chương.
                     val committedKey = locallyCommittedHtmlKey
                     locallyCommittedHtmlKey = null
+                    generationTracker.markDocumentShown(chapterReloadToken)
                     if (committedKey == newHtmlKey) {
                         Log.d("EpubPro_HTML", "Skipping WebView reload because chapter was committed in the existing DOM")
                     } else {

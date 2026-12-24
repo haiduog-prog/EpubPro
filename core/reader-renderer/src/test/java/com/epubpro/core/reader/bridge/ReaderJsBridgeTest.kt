@@ -10,7 +10,7 @@ class ReaderJsBridgeTest {
         var receivedGeneration = -1
         val bridge = ReaderJsBridge(
             onTextSelectedListener = {},
-            onCfiChangedListener = {},
+            onCfiChangedListener = { _, _ -> },
             onPageTappedListener = {},
             onReaderLayoutReadyListener = { receivedGeneration = it }
         )
@@ -27,7 +27,7 @@ class ReaderJsBridgeTest {
         var previousPrefetchCount = 0
         val bridge = ReaderJsBridge(
             onTextSelectedListener = {},
-            onCfiChangedListener = {},
+            onCfiChangedListener = { _, _ -> },
             onPageTappedListener = {},
             onNextChapterPrefetchListener = { nextPrefetchCount++ },
             onPreviousChapterPrefetchListener = { previousPrefetchCount++ }

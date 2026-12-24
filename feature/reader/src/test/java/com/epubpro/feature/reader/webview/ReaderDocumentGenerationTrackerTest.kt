@@ -1,10 +1,26 @@
 package com.epubpro.feature.reader.webview
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderDocumentGenerationTrackerTest {
+
+    @Test
+    fun reportsFromReplacedDocumentHaveNoReloadToken() {
+        val tracker = ReaderDocumentGenerationTracker()
+        val oldDocument = tracker.nextLoadGeneration()
+        tracker.markDocumentShown(reloadToken = 4)
+        assertEquals(4, tracker.reloadTokenOf(oldDocument))
+
+        val newDocument = tracker.nextLoadGeneration()
+        tracker.markDocumentShown(reloadToken = 5)
+
+        assertNull(tracker.reloadTokenOf(oldDocument))
+        assertEquals(5, tracker.reloadTokenOf(newDocument))
+    }
 
     @Test
     fun staleDocumentCannotCompletePendingTransition() {

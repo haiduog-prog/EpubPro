@@ -75,7 +75,14 @@ interface BookmarkRepository {
 }
 
 interface SearchRepository {
-    suspend fun searchInBook(bookId: String, query: String): List<SearchResultItem>
+    /**
+     * Tìm cụm từ trong toàn bộ nội dung một cuốn sách, quét lần lượt từ chương đầu.
+     *
+     * @param bookId ID sách.
+     * @param query Chữ người đọc gõ; xem quy tắc khớp ở [BookTextQuery].
+     * @return Luồng kết quả tăng dần, phần tử cuối có [BookSearchProgress.isFinished] bằng `true`.
+     */
+    fun searchInBook(bookId: String, query: String): Flow<BookSearchProgress>
     suspend fun clearIndexForBook(bookId: String)
     suspend fun indexBookContent(bookId: String, chapters: List<Pair<Int, Pair<String, String>>>) // index: (title, textContent)
 }

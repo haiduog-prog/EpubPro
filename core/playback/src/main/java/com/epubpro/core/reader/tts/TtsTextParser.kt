@@ -35,6 +35,50 @@ object TtsTextParser {
     }
 
     /**
+     * Tách chương thành các đoạn, cùng cách đánh số với `walkParagraphs` trong WebView.
+     *
+     * @param htmlContent HTML chương.
+     * @return Chữ của từng đoạn, chưa gộp khoảng trắng.
+     */
+    internal fun paragraphTexts(htmlContent: String): List<String> {
+        val blockTagsSet = setOf("body", "section", "article", "main", "center", "td", "th", "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "div")
+        val paragraphs = mutableListOf<String>()
+        var currentBlock: org.jsoup.nodes.Element? = null
+        var currentText = java.lang.StringBuilder()
+
+        Jsoup.parse(htmlContent).body().traverse(object : org.jsoup.select.NodeVisitor {
+            override fun head(node: org.jsoup.nodes.Node, depth: Int) {
+                if (node is org.jsoup.nodes.TextNode) {
+                    var block: org.jsoup.nodes.Element? = node.parent() as? org.jsoup.nodes.Element
+                    while (block != null && !blockTagsSet.contains(block.tagName().lowercase())) {
+                        block = block.parent() as? org.jsoup.nodes.Element
+                    }
+                    if (block != null) {
+                        if (block != currentBlock) {
+                            if (currentBlock != null && currentText.toString().trim().length > 1) {
+                                paragraphs.add(currentText.toString())
+                            }
+                            currentBlock = block
+                            currentText = java.lang.StringBuilder()
+                        }
+                        currentText.append(node.wholeText)
+                    }
+                } else if (node is org.jsoup.nodes.Element && node.tagName().lowercase() == "br") {
+                    if (currentBlock != null) {
+                        currentText.append(" ")
+                    }
+                }
+            }
+            override fun tail(node: org.jsoup.nodes.Node, depth: Int) {}
+        })
+
+        if (currentBlock != null && currentText.toString().trim().length > 1) {
+            paragraphs.add(currentText.toString())
+        }
+        return paragraphs
+    }
+
+    /**
      * Parse XHTML/HTML content of an EPUB chapter into a list of TtsChunks.
      * Each chunk represents a clean sentence or paragraph with plain text.
      */
@@ -44,47 +88,11 @@ object TtsTextParser {
         val chunks = mutableListOf<TtsChunk>()
         
         try {
-            val document = Jsoup.parse(htmlContent)
-            val blockTagsSet = setOf("body", "section", "article", "main", "center", "td", "th", "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "div")
-            val paragraphs = mutableListOf<Pair<org.jsoup.nodes.Element, String>>()
-            var currentBlock: org.jsoup.nodes.Element? = null
-            var currentText = java.lang.StringBuilder()
-
-            document.body().traverse(object : org.jsoup.select.NodeVisitor {
-                override fun head(node: org.jsoup.nodes.Node, depth: Int) {
-                    if (node is org.jsoup.nodes.TextNode) {
-                        var block: org.jsoup.nodes.Element? = node.parent() as? org.jsoup.nodes.Element
-                        while (block != null && !blockTagsSet.contains(block.tagName().lowercase())) {
-                            block = block.parent() as? org.jsoup.nodes.Element
-                        }
-                        if (block != null) {
-                            if (block != currentBlock) {
-                                if (currentBlock != null && currentText.toString().trim().length > 1) {
-                                    paragraphs.add(Pair(currentBlock!!, currentText.toString()))
-                                }
-                                currentBlock = block
-                                currentText = java.lang.StringBuilder()
-                            }
-                            currentText.append(node.wholeText)
-                        }
-                    } else if (node is org.jsoup.nodes.Element && node.tagName().lowercase() == "br") {
-                        if (currentBlock != null) {
-                            currentText.append(" ")
-                        }
-                    }
-                }
-                override fun tail(node: org.jsoup.nodes.Node, depth: Int) {}
-            })
-
-            if (currentBlock != null && currentText.toString().trim().length > 1) {
-                paragraphs.add(Pair(currentBlock!!, currentText.toString()))
-            }
-            
             var chunkId = 0
             var paragraphIndex = 0
 
-            for (pair in paragraphs) {
-                val plainText = pair.second.replace(Regex("\\s+"), " ").trim()
+            for (paragraph in paragraphTexts(htmlContent)) {
+                val plainText = paragraph.replace(Regex("\\s+"), " ").trim()
                 if (plainText.isNotBlank() && plainText.length > 1) {
                     splitTextForSpeech(plainText).forEach { speechText ->
                         chunks.add(

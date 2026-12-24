@@ -182,22 +182,43 @@ interface BookmarkDao {
     suspend fun deleteHighlight(id: String)
 }
 
-data class FtsSearchResult(
-    val bookId: String,
-    val chapterIndex: String,
+/** Vị trí một chương trong chỉ mục tìm kiếm. */
+data class IndexedChapterRow(
+    val rowId: Long,
+    val chapterIndex: String
+)
+
+/** Một phần nội dung chương đọc từ chỉ mục tìm kiếm. */
+data class IndexedChapterText(
+    val rowId: Long,
     val chapterTitle: String,
-    val textContent: String,
-    val snippet: String
+    val text: String
 )
 
 @Dao
 interface SearchDao {
+    /**
+     * Liệt kê các chương của sách trong chỉ mục.
+     *
+     * @param bookId ID sách.
+     * @return Các chương, chưa sắp theo thứ tự.
+     */
+    @Query("SELECT rowid AS rowId, chapterIndex FROM book_search_fts WHERE bookId = :bookId")
+    suspend fun getIndexedChapters(bookId: String): List<IndexedChapterRow>
+
+    /**
+     * Đọc một phần nội dung của các chương. Đọc theo phần vì mỗi dòng trả về không được vượt CursorWindow (2MB).
+     *
+     * @param rowIds Các chương cần đọc.
+     * @param start Vị trí ký tự bắt đầu, tính từ 1.
+     * @param length Số ký tự tối đa mỗi chương.
+     * @return Nội dung từng chương, không theo thứ tự của [rowIds].
+     */
     @Query("""
-        SELECT bookId, chapterIndex, chapterTitle, textContent, snippet(book_search_fts, '<b>', '</b>', '...', -1, 30) as snippet 
-        FROM book_search_fts 
-        WHERE book_search_fts MATCH :query AND bookId = :bookId
+        SELECT rowid AS rowId, chapterTitle, substr(textContent, :start, :length) AS text
+        FROM book_search_fts WHERE rowid IN (:rowIds)
     """)
-    suspend fun searchInBook(bookId: String, query: String): List<FtsSearchResult>
+    suspend fun getChapterTexts(rowIds: List<Long>, start: Int, length: Int): List<IndexedChapterText>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSearchIndex(indices: List<BookSearchEntity>)

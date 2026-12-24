@@ -5,9 +5,14 @@ import android.webkit.JavascriptInterface
 
 class ReaderJsBridge(
     private val onTextSelectedListener: (selectionJson: String) -> Unit,
-    private val onCfiChangedListener: (cfi: String) -> Unit,
+    private val onCfiChangedListener: (cfi: String, loadGeneration: Int) -> Unit,
     private val onPageTappedListener: () -> Unit,
-    private val onPageChangedListener: (currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int) -> Unit = { _, _, _ -> },
+    private val onPageChangedListener: (
+        currentPage: Int,
+        totalPages: Int,
+        firstVisibleChunkIndex: Int,
+        loadGeneration: Int
+    ) -> Unit = { _, _, _, _ -> },
     private val onNextChapterListener: () -> Unit = {},
     private val onPreviousChapterListener: () -> Unit = {},
     private val onNextChapterPrefetchListener: () -> Unit = {},
@@ -20,9 +25,15 @@ class ReaderJsBridge(
         onTextSelectedListener(selectionJson)
     }
 
+    /**
+     * Nhận vị trí đọc hiện tại từ trang.
+     *
+     * @param cfi Locator của đoạn đầu trang.
+     * @param loadGeneration Mã document đang báo, để bỏ báo cáo của trang đã bị thay.
+     */
     @JavascriptInterface
-    fun onCfiChanged(cfi: String) {
-        onCfiChangedListener(cfi)
+    fun onCfiChanged(cfi: String, loadGeneration: Int) {
+        onCfiChangedListener(cfi, loadGeneration)
     }
 
     @JavascriptInterface
@@ -30,9 +41,17 @@ class ReaderJsBridge(
         onPageTappedListener()
     }
 
+    /**
+     * Nhận số trang và đoạn đầu trang từ trang đang hiển thị.
+     *
+     * @param currentPage Trang hiện tại, tính từ 1.
+     * @param totalPages Tổng số trang của chương.
+     * @param firstVisibleChunkIndex Chỉ số đoạn đầu trang.
+     * @param loadGeneration Mã document đang báo, để bỏ báo cáo của trang đã bị thay.
+     */
     @JavascriptInterface
-    fun onPageChanged(currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int) {
-        onPageChangedListener(currentPage, totalPages, firstVisibleChunkIndex)
+    fun onPageChanged(currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int, loadGeneration: Int) {
+        onPageChangedListener(currentPage, totalPages, firstVisibleChunkIndex, loadGeneration)
     }
 
     @JavascriptInterface

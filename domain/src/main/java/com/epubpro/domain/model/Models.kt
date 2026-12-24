@@ -62,12 +62,38 @@ data class Highlight(
     val createdAt: Long
 )
 
+/**
+ * Một chỗ khớp từ khóa trong nội dung sách.
+ *
+ * @property bookId ID sách.
+ * @property chapterIndex Vị trí chương trong sách (bắt đầu từ 0).
+ * @property chapterTitle Tên chương.
+ * @property snippet Chữ trích nguyên văn quanh chỗ khớp, cũng dùng để tìm lại đúng đoạn khi mở Reader.
+ * @property matchStart Vị trí bắt đầu phần khớp trong [snippet].
+ * @property matchLength Độ dài phần khớp.
+ */
 data class SearchResultItem(
     val bookId: String,
     val chapterIndex: Int,
     val chapterTitle: String,
     val snippet: String,
-    val cfi: String? = null
+    val matchStart: Int,
+    val matchLength: Int
+)
+
+/**
+ * Kết quả tìm trong sách tính tới lúc này; sách dài được quét dần nên danh sách lớn lên theo thời gian.
+ *
+ * @property matches Các chỗ khớp đã tìm được, theo thứ tự trong sách.
+ * @property isFinished `true` khi đã quét xong hoặc đã đủ số kết quả tối đa.
+ * @property isIndexed `false` nếu sách chưa có dữ liệu tìm kiếm.
+ * @property reachedLimit `true` nếu dừng sớm vì quá nhiều kết quả.
+ */
+data class BookSearchProgress(
+    val matches: List<SearchResultItem> = emptyList(),
+    val isFinished: Boolean = false,
+    val isIndexed: Boolean = true,
+    val reachedLimit: Boolean = false
 )
 
 enum class ReaderEngineType {

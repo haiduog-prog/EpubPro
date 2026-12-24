@@ -11,7 +11,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.epubpro.core.storage.OnlineComicProgressStore
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.widget.Toast
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -50,11 +53,16 @@ import com.epubpro.feature.profile.ReadingDefaultsScreen
 import com.epubpro.feature.profile.PageTurnControlScreen
 import com.epubpro.feature.profile.auth.LoginScreen
 import com.epubpro.feature.reader.ReaderScreen
+import com.epubpro.feature.reader.ReaderTextJump
 import com.epubpro.feature.reader.ReaderViewModel
 import com.epubpro.feature.search.SearchScreen
+import com.epubpro.feature.search.SearchViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emptyFlow
+
+/** Từ khóa tìm trong sách gần nhất, lưu cùng Reader đang mở. */
+private const val LAST_SEARCH_QUERY_KEY = "last_search_query"
 
 @Composable
 fun AppNavHost(
@@ -358,9 +366,21 @@ fun AppNavHost(
                         defaultValue = null
                     }
                 )
-            ) {
+            ) { readerEntry ->
+                val textJump by readerEntry.savedStateHandle
+                    .getStateFlow<Bundle?>(ReaderTextJump.RESULT_KEY, null)
+                    .collectAsState()
                 ReaderScreen(
                     onNavigateBack = { navController.popBackStack() },
+                    onOpenSearch = { bookId, query ->
+                        // Không kèm từ khóa mới thì mở lại từ khóa vừa tìm trong lần đọc này.
+                        val lastQuery = readerEntry.savedStateHandle.get<String>(LAST_SEARCH_QUERY_KEY)
+                        navController.navigate(Screen.Search.createRoute(bookId, query ?: lastQuery.orEmpty())) {
+                            launchSingleTop = true
+                        }
+                    },
+                    textJump = remember(textJump) { textJump?.let(ReaderTextJump::fromBundle) },
+                    onTextJumpHandled = { readerEntry.savedStateHandle[ReaderTextJump.RESULT_KEY] = null },
                     onOpenWebChapter = { url, bookId -> navController.navigate(Screen.Browser.createRoute(url, bookId)) },
                     onOpenBookBible = { bookId, chapterNumber ->
                         navController.navigate(Screen.BookBible.createRoute("LOCAL_EPUB", bookId, chapterNumber))
@@ -466,17 +486,28 @@ fun AppNavHost(
 
             composable(
                 route = Screen.Search.route,
-                arguments = listOf(navArgument("bookId") { type = NavType.StringType })
-            ) { backStackEntry ->
-                val routeBookId = backStackEntry.arguments?.getString("bookId").orEmpty()
+                arguments = listOf(
+                    navArgument(SearchViewModel.ARG_BOOK_ID) { type = NavType.StringType },
+                    navArgument(SearchViewModel.ARG_QUERY) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                )
+            ) {
                 SearchScreen(
                     onNavigateBack = { navController.popBackStack() },
-                    onSearchResultClick = { chapterIndex, _ ->
-                        if (routeBookId.isNotBlank()) {
-                            navController.navigate(Screen.Reader.createRoute(routeBookId, chapterIndex))
-                        } else {
-                            navController.popBackStack()
+                    onResultClick = { result, query ->
+                        // Trả kết quả về Reader đang mở bên dưới thay vì chồng thêm một Reader mới.
+                        navController.previousBackStackEntry?.savedStateHandle?.let { readerState ->
+                            readerState[LAST_SEARCH_QUERY_KEY] = query
+                            readerState[ReaderTextJump.RESULT_KEY] = ReaderTextJump(
+                                chapterIndex = result.chapterIndex,
+                                snippet = result.snippet,
+                                matchStart = result.matchStart,
+                                matchLength = result.matchLength
+                            ).toBundle()
                         }
+                        navController.popBackStack()
                     }
                 )
             }
@@ -589,8 +620,16 @@ sealed class Screen(val route: String) {
         fun createRoute(bookId: String) = "bookmark/${Uri.encode(bookId)}"
     }
 
-    object Search : Screen("search/{bookId}") {
-        fun createRoute(bookId: String) = "search/${Uri.encode(bookId)}"
+    object Search : Screen("search/{${SearchViewModel.ARG_BOOK_ID}}?${SearchViewModel.ARG_QUERY}={${SearchViewModel.ARG_QUERY}}") {
+        /**
+         * Tạo route tìm trong nội dung một cuốn sách.
+         *
+         * @param bookId ID sách cần tìm.
+         * @param query Từ khóa điền sẵn; rỗng để người đọc tự gõ.
+         * @return Route đã mã hóa tham số.
+         */
+        fun createRoute(bookId: String, query: String = "") =
+            "search/${Uri.encode(bookId)}?${SearchViewModel.ARG_QUERY}=${Uri.encode(query)}"
     }
 
     object Browse : Screen("browse")

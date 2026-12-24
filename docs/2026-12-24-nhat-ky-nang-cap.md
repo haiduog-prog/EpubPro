@@ -25,3 +25,11 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Mục lục mở ngay tại chương đang đọc, có nút quay về chương đó.
 - Thanh dưới ghi số theo tên chương. Trước đây sách có trang bìa bị lệch, ví dụ đọc chương 120 mà ghi 122.
 - Kiểm tra: đã thử với sách 150 chương trên máy, gồm trường hợp không có kết quả và khi bàn phím mở.
+
+### 4. Tìm trong nội dung sách ngay từ Reader
+- Menu ⋮ có mục "Tìm trong sách"; ô tìm của mục lục cũng có dòng tìm trong nội dung. Gõ không dấu vẫn ra.
+- Kết quả gom theo chương, tô đậm chỗ khớp; bấm vào mở đúng trang chứa đoạn đó.
+- Sau khi nhảy bằng tìm kiếm hoặc mục lục, thanh dưới có nút "Về chỗ vừa đọc". Đọc tiếp qua 2 chương thì nút tự ẩn.
+- Sửa kèm: trang cũ báo vị trí trễ có thể ghi đè chỗ vừa mở; bàn phím không còn che trang sách khi quay về Reader.
+- Kiểm tra: toàn bộ unit test đạt; trên máy, sách 800 chương (8,5 triệu ký tự) tìm hết trong chưa tới 2 giây.
+- Lưu ý: hiện tối đa 300 kết quả đầu. Sách chưa lập chỉ mục xong thì màn tìm sẽ báo.

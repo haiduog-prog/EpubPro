@@ -17,9 +17,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.reader.engine.EpubChapterHeader
+import com.epubpro.domain.model.BookTextQuery
 import kotlinx.coroutines.launch
 
 /** Số dòng chừa lại phía trên chương đang đọc để người đọc thấy vài chương liền trước. */
@@ -57,6 +60,7 @@ private const val CONTEXT_ROWS_ABOVE_CURRENT = 2
  * @param chapters Danh sách chương của sách.
  * @param currentChapterIndex Vị trí chương đang đọc trong [chapters].
  * @param onChapterClick Gọi khi chọn một chương, kèm vị trí trong [chapters].
+ * @param onSearchContent Gọi khi muốn tìm từ khóa trong nội dung sách thay vì trong tên chương.
  * @param onDismiss Gọi khi người đọc đóng bảng.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +69,7 @@ internal fun TocBottomSheet(
     chapters: List<EpubChapterHeader>,
     currentChapterIndex: Int,
     onChapterClick: (Int) -> Unit,
+    onSearchContent: (query: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -143,6 +148,20 @@ internal fun TocBottomSheet(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             )
+            if (query.trim().length >= BookTextQuery.MIN_LENGTH) {
+                ListItem(
+                    headlineContent = {
+                        Text(
+                            text = stringResource(R.string.reader_toc_search_content, query.trim()),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingContent = { Icon(Icons.Default.ManageSearch, contentDescription = null) },
+                    modifier = Modifier.clickable { onSearchContent(query.trim()) }
+                )
+                HorizontalDivider()
+            }
             if (visiblePositions.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp)) {
                     Text(

@@ -1,28 +1,32 @@
 package com.epubpro.core.database.repository
 
-import com.epubpro.core.database.dao.FtsSearchResult
+import com.epubpro.core.database.dao.IndexedChapterRow
+import com.epubpro.core.database.dao.IndexedChapterText
 import com.epubpro.core.database.dao.SearchDao
 import com.epubpro.core.database.entity.BookSearchEntity
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchRepositoryImplTest {
 
-    private class FakeSearchDao(
-        private val results: List<FtsSearchResult> = emptyList()
-    ) : SearchDao {
-        var searchCalls = 0
-        var lastBookId: String? = null
-        var lastQuery: String? = null
+    /** Chỉ mục giả giữ chương theo thứ tự ghi, `rowId` là thứ tự đó. */
+    private class FakeSearchDao(private val rows: List<Triple<String, String, String>>) : SearchDao {
+        var readCount = 0
 
-        override suspend fun searchInBook(bookId: String, query: String): List<FtsSearchResult> {
-            searchCalls++
-            lastBookId = bookId
-            lastQuery = query
-            return results
+        override suspend fun getIndexedChapters(bookId: String) =
+            rows.mapIndexed { rowId, (index, _, _) -> IndexedChapterRow(rowId.toLong(), index) }
+
+        override suspend fun getChapterTexts(rowIds: List<Long>, start: Int, length: Int): List<IndexedChapterText> {
+            readCount++
+            return rowIds.reversed().map { rowId ->
+                val (_, title, text) = rows[rowId.toInt()]
+                IndexedChapterText(rowId, title, text.drop(start - 1).take(length))
+            }
         }
 
         override suspend fun insertSearchIndex(indices: List<BookSearchEntity>) = Unit
@@ -33,53 +37,65 @@ class SearchRepositoryImplTest {
     }
 
     @Test
-    fun `buildFts4MatchQuery strips leading wildcards and FTS operators`() {
-        assertEquals("tu* tiên*", SearchRepositoryImpl.buildFts4MatchQuery("  tu tiên  "))
-        assertEquals("chương* 1* mở* đầu*", SearchRepositoryImpl.buildFts4MatchQuery("chương 1: mở-đầu*"))
-        assertEquals("Đấu* Phá*", SearchRepositoryImpl.buildFts4MatchQuery("\"Đấu Phá\""))
-        assertEquals("and* or* not* near*", SearchRepositoryImpl.buildFts4MatchQuery("AND OR NOT NEAR"))
-        assertNull(SearchRepositoryImpl.buildFts4MatchQuery("   :::***---\"\"_   "))
-    }
-
-    @Test
-    fun `buildFts4MatchQuery normalizes NFD Vietnamese and splits underscores`() {
-        // "Việt Nam" ở dạng Unicode NFD (e + circumflex + dot below)
-        val nfdInput = "Vie\u0302\u0323t Nam"
-        assertEquals("Việt* Nam*", SearchRepositoryImpl.buildFts4MatchQuery(nfdInput))
-        assertEquals("chuong* 1* mo* dau*", SearchRepositoryImpl.buildFts4MatchQuery("chuong_1_mo_dau"))
-    }
-
-    @Test
-    fun `searchInBook returns empty list without calling dao when query has no tokens`() = runBlocking {
-        val searchDao = FakeSearchDao()
-        val repository = SearchRepositoryImpl(searchDao)
-
-        val results = repository.searchInBook("book-1", " : * \" - ")
-
-        assertTrue(results.isEmpty())
-        assertEquals(0, searchDao.searchCalls)
-    }
-
-    @Test
-    fun `searchInBook sends sanitized FTS4 prefix query to dao`() = runBlocking {
-        val searchDao = FakeSearchDao(
-            results = listOf(
-                FtsSearchResult(
-                    bookId = "book-1",
-                    chapterIndex = "0",
-                    chapterTitle = "Chương 1",
-                    textContent = "Nội dung",
-                    snippet = "<b>Chương</b> <b>1</b>"
-                )
+    fun `finds every match in chapter order with highlight range`() = runBlocking {
+        val dao = FakeSearchDao(
+            listOf(
+                Triple("10", "Chương 11", "Kiếm khí ngút trời."),
+                Triple("2", "Chương 3", "Rút kiếm. Tra kiếm vào vỏ."),
+                Triple("2", "Chương 3", "Rút kiếm. Tra kiếm vào vỏ.")
             )
         )
-        val repository = SearchRepositoryImpl(searchDao)
 
-        val results = repository.searchInBook("book-1", "chương 1:")
+        val result = SearchRepositoryImpl(dao).searchInBook("book", "KIẾM").last()
 
-        assertEquals(1, results.size)
-        assertEquals(0, results.first().chapterIndex)
-        assertEquals("book-1", searchDao.lastBookId)
-        assertEquals("chương* 1*", searchDao.lastQuery)
+        assertTrue(result.isFinished)
+        assertEquals(listOf(2, 2, 10), result.matches.map { it.chapterIndex })
+        result.matches.forEach { match ->
+            assertEquals(
+                "kiếm",
+                match.snippet.substring(match.matchStart, match.matchStart + match.matchLength).lowercase()
+            )
+        }
+    }
+
+    @Test
+    fun `reports a book without index separately from no match`() = runBlocking {
+        val withoutIndex = SearchRepositoryImpl(FakeSearchDao(emptyList())).searchInBook("book", "kiếm").last()
+        val withoutMatch = SearchRepositoryImpl(FakeSearchDao(listOf(Triple("0", "Một", "Bình yên"))))
+            .searchInBook("book", "kiếm").last()
+
+        assertFalse(withoutIndex.isIndexed)
+        assertTrue(withoutMatch.isIndexed)
+        assertTrue(withoutMatch.matches.isEmpty())
+    }
+
+    @Test
+    fun `too short query does not read the index`() = runBlocking {
+        val dao = FakeSearchDao(listOf(Triple("0", "Một", "a b c")))
+
+        assertTrue(SearchRepositoryImpl(dao).searchInBook("book", " a ").last().isFinished)
+        assertEquals(0, dao.readCount)
+    }
+
+    @Test
+    fun `emits early results and stops at the limit`() = runBlocking {
+        val dao = FakeSearchDao(List(100) { Triple(it.toString(), "Chương $it", "kiếm ".repeat(10)) })
+
+        val emissions = SearchRepositoryImpl(dao).searchInBook("book", "kiếm").toList()
+
+        assertEquals(200, emissions.first().matches.size)
+        assertFalse(emissions.first().isFinished)
+        assertEquals(300, emissions.last().matches.size)
+        assertTrue(emissions.last().reachedLimit)
+        assertEquals(2, dao.readCount)
+    }
+
+    @Test
+    fun `finds text beyond the first part of a very long chapter`() = runBlocking {
+        val dao = FakeSearchDao(listOf(Triple("0", "Cả truyện", "abc ".repeat(150_000) + "Hàn Băng kiếm")))
+
+        val match = SearchRepositoryImpl(dao).searchInBook("book", "han bang").last().matches.single()
+
+        assertTrue(match.snippet.endsWith("Hàn Băng kiếm"))
     }
 }
