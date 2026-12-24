@@ -78,3 +78,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Đang nghe mà ra khỏi sách thì cả bốn tab chính đều có thanh nghe ở đáy: tên sách, câu đang đọc, phát/tạm dừng, tắt. Chạm vào thanh để mở lại màn nghe.
 - Chưa thiết lập giọng thì nút "Nghe" mở phần thiết lập trước, xong vẫn đọc từ đúng chỗ.
 - Kiểm tra: 4 unit test mới; thử trên máy nút Nghe, vị trí bắt đầu, thanh nghe ở bốn tab, mở lại, tắt, nền sáng và tối. Máy thử không có giọng dùng được nên chỉ thấy thanh nghe ở trạng thái báo lỗi, chưa thấy lúc đang phát.
+
+### 11. Thanh kéo tới trang bất kỳ
+- Thanh dưới của Reader có thanh kéo giữa hai nút chuyển chương. Kéo tới đâu trang phía sau đổi tới đó, dùng được cả khi lật ngang và cuộn dọc.
+- Kéo xong hiện nút "Về chỗ vừa đọc". Kéo thêm vài lần để chỉnh cho đúng chỗ vẫn quay về được trang đọc ban đầu.
+- Sửa kèm: thanh nghe không còn đè lên dòng "Về chỗ vừa đọc"; thanh trên và thanh dưới có nền đặc, chữ sách không lộ mờ qua.
+- Kiểm tra: 3 unit test mới; thử trên máy kéo chậm, kéo rất nhanh (mép trang vẫn khớp), quay về, lật sang chương sau ngay khi vừa kéo, cuộn dọc và nền tối.

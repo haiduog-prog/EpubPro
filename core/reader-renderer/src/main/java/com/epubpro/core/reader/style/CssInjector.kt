@@ -955,6 +955,33 @@ object CssInjector {
                     }
                 };
 
+                // Nhảy thẳng tới một trang của chương (thanh kéo của app). Kéo nhanh gửi nhiều yêu cầu liền nhau:
+                // đang cuộn dở thì chỉ giữ yêu cầu mới nhất, vì hai lần cuộn chồng nhau làm lệch mép trang.
+                var pendingPageJump = 0;
+                window.epubproGoToPage = function(page) {
+                    if (!window.epubproIsHorizontal) {
+                        isLeavingVerticalChapter = false;
+                        var scroll = readVerticalScroll();
+                        var isLastPage = page >= measureVerticalPosition().total;
+                        window.scrollTo(0, isLastPage ? scroll.contentHeight : (page - 1) * scroll.viewportHeight);
+                        return;
+                    }
+                    if (!isLayoutReady || isDraggingPage || isCoverOverlayActive) return;
+                    if (isExecutingScroll) {
+                        if (pendingPageJump === 0) {
+                            setTimeout(function() {
+                                var pendingPage = pendingPageJump;
+                                pendingPageJump = 0;
+                                window.epubproGoToPage(pendingPage);
+                            }, 30);
+                        }
+                        pendingPageJump = page;
+                        return;
+                    }
+                    var targetPage = Math.min(totalPages, Math.max(1, page));
+                    if (targetPage !== currentPage) scrollToPage(targetPage, false);
+                };
+
                 window.epubproUpdateMetrics = updatePageMetrics;
 
                 // App gọi ngay khi bắt đầu chuyển chương. Nếu không chuyển được thì lần chạm hoặc cuộn trang

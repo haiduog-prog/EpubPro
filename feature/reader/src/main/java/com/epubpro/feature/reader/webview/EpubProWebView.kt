@@ -86,6 +86,7 @@ private data class ChapterTransitionCover(
 @Stable
 class ReaderChapterNavigator internal constructor() {
     internal var handler: ((next: Boolean) -> Unit)? = null
+    internal var pageHandler: ((page: Int) -> Unit)? = null
 
     /** Trạng thái kéo quá mép chương khi cuộn dọc, `null` khi không kéo. */
     internal var pull by mutableStateOf<ChapterPull?>(null)
@@ -103,6 +104,15 @@ class ReaderChapterNavigator internal constructor() {
      * @return `true` nếu WebView đã nhận yêu cầu; `false` nếu chưa có WebView để xử lý.
      */
     fun goToPreviousChapter(): Boolean = handler?.let { it(false); true } ?: false
+
+    /**
+     * Nhảy thẳng tới một trang trong chương đang hiện, không nạp lại chương. Không làm gì khi chưa có WebView.
+     *
+     * @param page Trang cần tới, tính từ 1; cuộn dọc thì mỗi "trang" cao bằng một màn hình.
+     */
+    fun goToPage(page: Int) {
+        pageHandler?.invoke(page)
+    }
 }
 
 /**
@@ -593,8 +603,12 @@ fun EpubProWebView(
                 true
             )
         }
+        chapterNavigator?.pageHandler = { page ->
+            webViewRef?.evaluateJavascript("window.epubproGoToPage && window.epubproGoToPage($page);", null)
+        }
         onDispose {
             chapterNavigator?.handler = null
+            chapterNavigator?.pageHandler = null
             chapterNavigator?.pull = null
         }
     }

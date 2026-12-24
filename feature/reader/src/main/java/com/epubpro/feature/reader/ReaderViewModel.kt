@@ -953,6 +953,29 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    /** Trạng thái lúc bắt đầu kéo thanh trang; trong lúc kéo, trang đang hiện đổi liên tục. */
+    private var pageJumpOrigin: ReaderUiState? = null
+
+    /** Ghi nhận chỗ đang đọc trước khi người đọc kéo thanh trang. */
+    fun onPageJumpStarted() {
+        pageJumpOrigin = _uiState.value
+    }
+
+    /**
+     * Kết thúc kéo thanh trang: nếu đã sang trang khác thì nhớ chỗ cũ để quay về được.
+     *
+     * @param page Trang dừng lại, tính từ 1.
+     */
+    fun onPageJumpFinished(page: Int) {
+        val origin = pageJumpOrigin ?: return
+        pageJumpOrigin = null
+        if (page == origin.currentPageInChapter) return
+        _uiState.update {
+            if (it.currentChapterIndex != origin.currentChapterIndex) it
+            else it.copy(returnPoint = origin.returnPointForPageJump(page))
+        }
+    }
+
     /** Quay về chỗ đang đọc trước lần nhảy gần nhất. */
     fun returnToReadingPoint() {
         val point = _uiState.value.returnPoint ?: return

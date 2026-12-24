@@ -232,6 +232,7 @@
     <string name="reader_pull_release_previous">Thả tay để về chương trước</string>
     <string name="reader_pull_no_previous">Bạn đang ở chương đầu</string>
     <string name="reader_page_chapter_progress_format">Trang %1$d / %2$d • Chương %3$d</string>
+    <string name="reader_page_slider">Kéo để tới trang khác trong chương</string>
     <string name="reader_page_progress_format">Trang %1$d / %2$d</string>
     <string name="reader_chapter_number_format">Chương %1$d</string>
     <string name="reader_chapter_progress_format">Chương %1$d / %2$d</string>

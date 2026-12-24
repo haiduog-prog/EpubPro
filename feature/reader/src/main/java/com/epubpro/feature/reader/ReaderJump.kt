@@ -49,20 +49,22 @@ data class ReaderTextJump(
 }
 
 /**
- * Chỗ đang đọc trước khi nhảy sang nơi khác bằng mục lục hoặc tìm kiếm.
+ * Chỗ đang đọc trước khi nhảy sang nơi khác bằng mục lục, tìm kiếm hoặc thanh kéo trang.
  *
  * @property chapterIndex Chương đang đọc lúc đó.
  * @property paragraphIndex Đoạn đầu trang lúc đó.
  * @property paragraphFraction Phần đoạn đã nằm ở trang trước.
  * @property jumpTargetChapterIndex Chương đã nhảy tới.
  * @property isFromSearch `true` nếu nhảy bằng tìm kiếm.
+ * @property jumpTargetPage Trang đã nhảy tới trong chương đó, tính từ 1.
  */
 data class ReaderReturnPoint(
     val chapterIndex: Int,
     val paragraphIndex: Int,
     val paragraphFraction: Float,
     val jumpTargetChapterIndex: Int,
-    val isFromSearch: Boolean
+    val isFromSearch: Boolean,
+    val jumpTargetPage: Int = 1
 )
 
 /**
@@ -88,3 +90,22 @@ internal fun ReaderUiState.returnPointForJump(
             jumpTargetChapterIndex = jumpTargetChapterIndex,
             isFromSearch = isFromSearch
         )
+
+/**
+ * Tính chỗ quay về khi kéo tới trang khác trong cùng chương.
+ *
+ * Vừa nhảy tới đây mà chưa đọc tiếp (kéo thêm để chỉnh cho đúng chỗ) thì vẫn giữ chỗ đọc trước lần nhảy đầu.
+ *
+ * @receiver Trạng thái Reader ngay trước khi kéo.
+ * @param targetPage Trang đã kéo tới.
+ * @return Chỗ quay về mới.
+ */
+internal fun ReaderUiState.returnPointForPageJump(targetPage: Int): ReaderReturnPoint {
+    val isStillAtLastJump = activeReturnPoint?.let {
+        it.jumpTargetChapterIndex == currentChapterIndex && it.jumpTargetPage == currentPageInChapter
+    } == true
+    val point = activeReturnPoint?.takeIf { isStillAtLastJump }
+        ?.copy(jumpTargetChapterIndex = currentChapterIndex)
+        ?: returnPointForJump(currentChapterIndex, isFromSearch = false)
+    return point.copy(jumpTargetPage = targetPage)
+}

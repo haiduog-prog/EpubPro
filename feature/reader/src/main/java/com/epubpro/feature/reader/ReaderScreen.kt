@@ -95,7 +95,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -596,7 +598,7 @@ fun ReaderScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = readerBarBgColor.copy(alpha = 0.98f),
+                    containerColor = readerBarBgColor,
                     titleContentColor = readerContentColor,
                     actionIconContentColor = readerContentColor,
                     navigationIconContentColor = readerContentColor
@@ -605,14 +607,17 @@ fun ReaderScreen(
         }
 
         // Floating Bottom Navigation Bar Overlay
+        var bottomBarHeightPx by remember { mutableIntStateOf(0) }
         AnimatedVisibility(
             visible = uiState.showControls,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { if (it.height > 0) bottomBarHeightPx = it.height }
         ) {
             Surface(
-                color = readerBarBgColor.copy(alpha = 0.98f),
+                color = readerBarBgColor,
                 contentColor = readerContentColor,
                 tonalElevation = 8.dp,
                 shadowElevation = 4.dp,
@@ -628,10 +633,39 @@ fun ReaderScreen(
                             onClick = viewModel::returnToReadingPoint
                         )
                     }
+                    val progressText = when {
+                        !uiState.settings.isHorizontalPagination -> stringResource(
+                            R.string.reader_chapter_progress_format,
+                            uiState.currentChapterIndex + 1,
+                            uiState.chapters.size.coerceAtLeast(1)
+                        )
+                        // Chương vừa commit trong DOM, JS chưa đo xong số trang: không hiện "1 / 1".
+                        uiState.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES -> stringResource(
+                            R.string.reader_chapter_number_format,
+                            chapterNumber
+                        )
+                        else -> stringResource(
+                            R.string.reader_page_chapter_progress_format,
+                            uiState.currentPageInChapter,
+                            uiState.totalPagesInChapter,
+                            chapterNumber
+                        )
+                    }
+                    if (uiState.settings.showStatusBar) {
+                        Text(
+                            text = progressText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -652,34 +686,18 @@ fun ReaderScreen(
                             )
                         }
 
-                        val progressText = when {
-                            !uiState.settings.isHorizontalPagination -> stringResource(
-                                R.string.reader_chapter_progress_format,
-                                uiState.currentChapterIndex + 1,
-                                uiState.chapters.size.coerceAtLeast(1)
-                            )
-                            // Chương vừa commit trong DOM, JS chưa đo xong số trang: không hiện "1 / 1".
-                            uiState.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES -> stringResource(
-                                R.string.reader_chapter_number_format,
-                                chapterNumber
-                            )
-                            else -> stringResource(
-                                R.string.reader_page_chapter_progress_format,
-                                uiState.currentPageInChapter,
-                                uiState.totalPagesInChapter,
-                                chapterNumber
-                            )
-                        }
-
-                        if (uiState.settings.showStatusBar) {
-                            Text(
-                                text = progressText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        ChapterPageSlider(
+                            currentPage = uiState.currentPageInChapter,
+                            totalPages = uiState.totalPagesInChapter,
+                            accentColor = readerAccentColor,
+                            trackColor = readerContentColor.copy(alpha = 0.2f),
+                            onJumpStarted = viewModel::onPageJumpStarted,
+                            onPageChange = chapterNavigator::goToPage,
+                            onJumpFinished = viewModel::onPageJumpFinished,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 8.dp)
+                        )
                         IconButton(
                             onClick = {
                                 // Chương chưa có thì không tạo màn che chuyển chương, chỉ yêu cầu lấy từ trang nguồn.
@@ -944,10 +962,12 @@ fun ReaderScreen(
         }
         // Floating Mini Player Bar at bottom
         if (!uiState.showTtsPlayerScreen && uiState.ttsPlayerState !is TtsPlayerState.Idle) {
+            // Thanh dưới cao thấp tùy có dòng "Về chỗ vừa đọc" hay không, nên đặt thanh nghe theo chiều cao thật.
+            val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = if (uiState.showControls) 64.dp else 12.dp)
+                    .padding(bottom = if (uiState.showControls) bottomBarHeight else 12.dp)
             ) {
                 TtsMiniPlayerBar(
                     playerState = uiState.ttsPlayerState,
