@@ -201,6 +201,7 @@ data class ReaderUiState(
     val convertHasDictionary: Boolean = false,
     val convertSuggested: Boolean = false,
     @androidx.annotation.StringRes val convertMessageRes: Int? = null,
+    @androidx.annotation.StringRes val bookmarkMessageRes: Int? = null,
     val isWebNovel: Boolean = false,
     val isAppendingChapters: Boolean = false,
     @androidx.annotation.StringRes val webNovelMessageRes: Int? = null,
@@ -348,7 +349,7 @@ internal fun calculateReaderProgress(state: ReaderUiState): Float {
 /**
  * Kiểm tra trạng thái reader hiện tại đã đủ thông tin tin cậy để ghi tiến độ đọc xuống DB hay chưa.
  *
- * Khi ở chế độ lật trang ngang mà tổng số trang chưa đo xong ([UNKNOWN_TOTAL_PAGES]):
+ * Khi tổng số trang của chương chưa đo xong ([UNKNOWN_TOTAL_PAGES]), dù lật ngang hay cuộn dọc:
  * - Lần lưu định kỳ (`isFlush = false`) luôn chờ JS báo số trang thật rồi mới ghi, tránh ghi tạm `pageIndex = 1`
  *   khi vừa lùi về trang cuối chương trước.
  * - Lần lưu khẩn khi thoát màn đọc (`isFlush = true`) vẫn cho phép ghi nếu đang mở từ trang đầu chương
@@ -361,7 +362,7 @@ internal fun calculateReaderProgress(state: ReaderUiState): Float {
  */
 internal fun shouldPersistReadingProgress(state: ReaderUiState, isFlush: Boolean = false): Boolean {
     if (state.isLoading || state.chapters.isEmpty()) return false
-    if (state.settings.isHorizontalPagination && state.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES) {
+    if (state.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES) {
         return isFlush && state.initialPageRequest <= 1
     }
     return true
@@ -706,17 +707,19 @@ class ReaderViewModel @Inject constructor(
 
                 val savedProgress = bookRepository.getReadingProgress(bookId).firstOrNull()
                 val requestedIndex = requestedChapterIndex?.takeIf { it in headers.indices }
+                val requestedLocator = pendingRequestedLocator().takeIf { requestedIndex != null }
                 val initialIndex = requestedIndex
                     ?: (savedProgress?.chapterIndex ?: 0)
                         .coerceIn(0, (headers.size - 1).coerceAtLeast(0))
-                val canRestoreSavedLocation = savedProgress?.chapterIndex == initialIndex
+                val canRestoreSavedLocation =
+                    requestedLocator == null && savedProgress?.chapterIndex == initialIndex
                 val initialPage = if (canRestoreSavedLocation) {
                     (savedProgress?.pageIndex ?: 1).coerceAtLeast(1)
                 } else {
                     1
                 }
-                val initialCfi =
-                    savedProgress?.currentCfi.takeIf { canRestoreSavedLocation }.orEmpty()
+                val initialCfi = requestedLocator
+                    ?: savedProgress?.currentCfi.takeIf { canRestoreSavedLocation }.orEmpty()
                 val shouldOpenTtsPlayer = consumeOpenTtsPlayerRequest()
                 val savedSettings = preferencesManager.getSettings()
 
@@ -770,6 +773,8 @@ class ReaderViewModel @Inject constructor(
                         convertSuggested = suggestConvert,
                         currentPageInChapter = initialPage,
                         initialPageRequest = initialPage,
+                        // Chưa đo cho tới khi JS báo: để mặc định 1 trang thì chương cuối bị tính là đọc xong.
+                        totalPagesInChapter = UNKNOWN_TOTAL_PAGES,
                         firstVisibleParagraphIndex = parseParagraphLocator(initialCfi),
                         firstVisibleParagraphFraction = parseParagraphFraction(initialCfi),
                         currentCfi = initialCfi,
@@ -779,6 +784,9 @@ class ReaderViewModel @Inject constructor(
                         loadError = null
                     )
                 }
+
+                // Đã mở tới dấu trang: lần nạp sau (tiến trình bị hủy rồi mở lại) dùng tiến độ đã lưu.
+                if (requestedLocator != null) savedStateHandle[STATE_LOCATOR_CONSUMED] = true
 
                 if (cachedSnapshot == null || restoredSanitizedHtml == null) {
                     scheduleResumeSnapshot(
@@ -1962,22 +1970,39 @@ class ReaderViewModel @Inject constructor(
         }.getOrDefault("")
     }
 
+    /**
+     * Lưu dấu trang tại vị trí đang đọc và báo kết quả qua [ReaderUiState.bookmarkMessageRes].
+     */
     fun addBookmark() {
+        val state = _uiState.value
+        if (state.isLoading || state.chapters.isEmpty()) return
         viewModelScope.launch {
-            val state = _uiState.value
             val chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title
                 ?: context.getString(R.string.reader_chapter_number_format, state.currentChapterIndex + 1)
-            bookmarkRepository.addBookmark(
-                Bookmark(
-                    id = UUID.randomUUID().toString(),
-                    bookId = bookId,
-                    chapterIndex = state.currentChapterIndex,
-                    chapterTitle = chapterTitle,
-                    cfi = state.currentCfi,
-                    createdAt = System.currentTimeMillis()
-                )
+            val bookmark = Bookmark(
+                id = UUID.randomUUID().toString(),
+                bookId = bookId,
+                chapterIndex = state.currentChapterIndex,
+                chapterTitle = chapterTitle,
+                cfi = state.currentCfi.ifBlank { paragraphLocator(state.firstVisibleParagraphIndex) },
+                createdAt = System.currentTimeMillis()
             )
+            val messageRes = try {
+                bookmarkRepository.addBookmark(bookmark)
+                R.string.reader_bookmark_saved
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("EpubPro_VM", "Failed to save bookmark for book $bookId", error)
+                R.string.reader_bookmark_save_error
+            }
+            _uiState.update { it.copy(bookmarkMessageRes = messageRes) }
         }
+    }
+
+    /** Xóa thông báo lưu dấu trang đã hiển thị. */
+    fun consumeBookmarkMessage() {
+        _uiState.update { it.copy(bookmarkMessageRes = null) }
     }
 
     fun addHighlight(selectedText: String, colorHex: String = "#FFEB3B", note: String? = null) {
@@ -2508,6 +2533,17 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Lấy vị trí được yêu cầu mở kèm route (từ dấu trang/highlight) nếu chưa dùng.
+     *
+     * @return Locator đoạn hợp lệ, hoặc `null` nếu route không yêu cầu, sai định dạng hoặc đã mở rồi.
+     */
+    private fun pendingRequestedLocator(): String? {
+        if (savedStateHandle.get<Boolean>(STATE_LOCATOR_CONSUMED) == true) return null
+        return savedStateHandle.get<String>(ARG_LOCATOR)
+            ?.takeIf { it.startsWith(PARAGRAPH_LOCATOR_PREFIX) }
+    }
+
     private fun consumeOpenTtsPlayerRequest(): Boolean {
         if (savedStateHandle.get<Boolean>(TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER) != true) {
             return false
@@ -2638,14 +2674,17 @@ class ReaderViewModel @Inject constructor(
         ttsService?.previousChunk()
     }
 
-    private companion object {
-        const val STATE_TTS_PLAYER_REQUEST_CONSUMED = "tts_player_request_consumed"
-        const val STATE_SHOW_TTS_PLAYER = "show_tts_player_screen"
-        const val PARAGRAPH_LOCATOR_PREFIX = "epubpro:paragraph:"
+    companion object {
+        /** Tham số điều hướng: vị trí cần mở trong chương yêu cầu (`epubpro:paragraph:N@F`). */
+        const val ARG_LOCATOR = "locator"
+        private const val STATE_LOCATOR_CONSUMED = "locator_request_consumed"
+        private const val STATE_TTS_PLAYER_REQUEST_CONSUMED = "tts_player_request_consumed"
+        private const val STATE_SHOW_TTS_PLAYER = "show_tts_player_screen"
+        private const val PARAGRAPH_LOCATOR_PREFIX = "epubpro:paragraph:"
         /** Chênh lệch phần đoạn coi như cùng vị trí (không cần nạp lại chương để nhảy tới mốc web). */
-        const val SAME_POSITION_FRACTION_TOLERANCE = 0.02f
+        private const val SAME_POSITION_FRACTION_TOLERANCE = 0.02f
         /** Ngăn cách chỉ số đoạn và phần đoạn đã đọc trong locator (`epubpro:paragraph:N@F`). */
-        const val PARAGRAPH_FRACTION_SEPARATOR = '@'
+        private const val PARAGRAPH_FRACTION_SEPARATOR = '@'
     }
 
     private fun setTtsPlayerVisible(visible: Boolean) {

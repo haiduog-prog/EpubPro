@@ -879,6 +879,13 @@ fun ReaderScreen(
             }
         }
 
+        LaunchedEffect(uiState.bookmarkMessageRes) {
+            uiState.bookmarkMessageRes?.let { messageRes ->
+                Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
+                viewModel.consumeBookmarkMessage()
+            }
+        }
+
         LaunchedEffect(uiState.convertSuggested) {
             if (uiState.convertSuggested) {
                 Toast.makeText(context, context.getString(R.string.convert_suggestion), Toast.LENGTH_LONG).show()

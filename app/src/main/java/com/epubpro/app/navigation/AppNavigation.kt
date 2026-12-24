@@ -37,6 +37,7 @@ import com.epubpro.core.reader.tts.TtsOpenBookContract
 import com.epubpro.core.reader.tts.TtsOpenBookRequest
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.feature.bookmark.BookmarkScreen
+import com.epubpro.feature.bookmark.BookmarkViewModel
 import com.epubpro.feature.browser.BrowserScreen
 import com.epubpro.feature.browser.BrowserViewModel
 import com.epubpro.feature.comic.ComicReaderScreen
@@ -49,6 +50,7 @@ import com.epubpro.feature.profile.ReadingDefaultsScreen
 import com.epubpro.feature.profile.PageTurnControlScreen
 import com.epubpro.feature.profile.auth.LoginScreen
 import com.epubpro.feature.reader.ReaderScreen
+import com.epubpro.feature.reader.ReaderViewModel
 import com.epubpro.feature.search.SearchScreen
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -252,7 +254,7 @@ fun AppNavHost(
                         }
                     },
                     onNavigateToBookmarks = {
-                        navController.navigate(Screen.Bookmark.createRoute("global"))
+                        navController.navigate(Screen.Bookmark.createRoute(BookmarkViewModel.ALL_BOOKS_ID))
                     },
                     onNavigateToOnlineLibrary = {
                         navController.navigate(Screen.Browse.route) {
@@ -349,6 +351,11 @@ fun AppNavHost(
                     navArgument(TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER) {
                         type = NavType.BoolType
                         defaultValue = false
+                    },
+                    navArgument(ReaderViewModel.ARG_LOCATOR) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
                     }
                 )
             ) {
@@ -433,18 +440,23 @@ fun AppNavHost(
                 val routeBookId = backStackEntry.arguments?.getString("bookId").orEmpty()
                 BookmarkScreen(
                     onNavigateBack = { navController.popBackStack() },
-                    onJumpToCfi = { chapterIndex, _ ->
-                        if (routeBookId.isNotBlank() && routeBookId != "global") {
-                            navController.navigate(Screen.Reader.createRoute(routeBookId, chapterIndex))
+                    onJumpToCfi = { chapterIndex, cfi ->
+                        if (routeBookId.isNotBlank() && routeBookId != BookmarkViewModel.ALL_BOOKS_ID) {
+                            navController.navigate(
+                                Screen.Reader.createRoute(routeBookId, chapterIndex, locator = cfi)
+                            )
                         } else {
                             navController.popBackStack()
                         }
                     },
-                    onJumpToBookChapter = { itemBookId, chapterIndex, _ ->
-                        val resolvedBookId = itemBookId.takeIf { it.isNotBlank() && it != "global" }
-                            ?: routeBookId.takeIf { it.isNotBlank() && it != "global" }
+                    onJumpToBookChapter = { itemBookId, chapterIndex, cfi ->
+                        val resolvedBookId = itemBookId
+                            .takeIf { it.isNotBlank() && it != BookmarkViewModel.ALL_BOOKS_ID }
+                            ?: routeBookId.takeIf { it.isNotBlank() && it != BookmarkViewModel.ALL_BOOKS_ID }
                         if (resolvedBookId != null) {
-                            navController.navigate(Screen.Reader.createRoute(resolvedBookId, chapterIndex))
+                            navController.navigate(
+                                Screen.Reader.createRoute(resolvedBookId, chapterIndex, locator = cfi)
+                            )
                         } else {
                             navController.popBackStack()
                         }
@@ -499,12 +511,24 @@ sealed class Screen(val route: String) {
             "${TtsOpenBookContract.NAV_ARGUMENT_CHAPTER_INDEX}=" +
             "{${TtsOpenBookContract.NAV_ARGUMENT_CHAPTER_INDEX}}&" +
             "${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}=" +
-            "{${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}}"
+            "{${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}}&" +
+            "${ReaderViewModel.ARG_LOCATOR}={${ReaderViewModel.ARG_LOCATOR}}"
     ) {
+        /**
+         * Tạo route mở Reader.
+         *
+         * @param bookId ID sách cần mở.
+         * @param chapterIndex Chỉ số chương cần mở, `null` để mở lại chỗ đang đọc.
+         * @param openTtsPlayer `true` để mở luôn màn hình nghe.
+         * @param locator Vị trí trong [chapterIndex] (`epubpro:paragraph:N@F`), ví dụ từ dấu trang;
+         *        bỏ qua khi không có [chapterIndex].
+         * @return Route điều hướng đã mã hóa tham số.
+         */
         fun createRoute(
             bookId: String,
             chapterIndex: Int? = null,
-            openTtsPlayer: Boolean = false
+            openTtsPlayer: Boolean = false,
+            locator: String? = null
         ): String {
             val baseRoute = "reader/${Uri.encode(bookId)}"
             if (chapterIndex == null && !openTtsPlayer) return baseRoute
@@ -514,7 +538,10 @@ sealed class Screen(val route: String) {
                 ?: TtsOpenBookContract.NO_CHAPTER_OVERRIDE
             return "$baseRoute?" +
                 "${TtsOpenBookContract.NAV_ARGUMENT_CHAPTER_INDEX}=$safeChapterIndex&" +
-                "${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}=$openTtsPlayer"
+                "${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}=$openTtsPlayer" +
+                locator?.takeIf { it.isNotBlank() }
+                    ?.let { "&${ReaderViewModel.ARG_LOCATOR}=${Uri.encode(it)}" }
+                    .orEmpty()
         }
     }
 

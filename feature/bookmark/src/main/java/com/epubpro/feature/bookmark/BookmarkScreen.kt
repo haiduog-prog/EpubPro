@@ -1,5 +1,6 @@
 package com.epubpro.feature.bookmark
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,8 +13,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -88,7 +91,7 @@ fun BookmarkScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(bm.chapterTitle, fontWeight = FontWeight.Bold)
-                                            Text(stringResource(R.string.bookmark_cfi_format, bm.cfi), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            SavedPlaceLabel(uiState.bookTitles[bm.bookId], bm.createdAt)
                                         }
                                         IconButton(onClick = { viewModel.deleteBookmark(bm.id) }) {
                                             Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
@@ -109,7 +112,13 @@ fun BookmarkScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 4.dp)
-                                        .clickable { onJumpToCfi(hl.chapterIndex, hl.startCfi) },
+                                        .clickable {
+                                            if (onJumpToBookChapter != null) {
+                                                onJumpToBookChapter(hl.bookId, hl.chapterIndex, hl.startCfi)
+                                            } else {
+                                                onJumpToCfi(hl.chapterIndex, hl.startCfi)
+                                            }
+                                        },
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
@@ -118,6 +127,7 @@ fun BookmarkScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium
                                         )
+                                        SavedPlaceLabel(uiState.bookTitles[hl.bookId], hl.createdAt)
                                         val note = hl.note
                                         if (!note.isNullOrBlank()) {
                                             Spacer(modifier = Modifier.height(4.dp))
@@ -142,6 +152,35 @@ fun BookmarkScreen(
             }
         }
     }
+}
+
+/**
+ * Dòng phụ cho biết mục đã lưu thuộc sách nào và lưu lúc nào.
+ *
+ * @param bookTitle Tên sách, hoặc `null` nếu sách không còn trong thư viện (khi đó chỉ hiện thời điểm).
+ * @param createdAt Thời điểm lưu (epoch millis).
+ */
+@Composable
+private fun SavedPlaceLabel(bookTitle: String?, createdAt: Long) {
+    val context = LocalContext.current
+    val savedAt = remember(context, createdAt) {
+        DateUtils.formatDateTime(
+            context,
+            createdAt,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL
+        )
+    }
+    Text(
+        text = if (bookTitle.isNullOrBlank()) {
+            savedAt
+        } else {
+            stringResource(R.string.bookmark_saved_place_format, savedAt, bookTitle)
+        },
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable

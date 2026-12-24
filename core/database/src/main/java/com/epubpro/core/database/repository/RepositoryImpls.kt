@@ -62,6 +62,9 @@ class BookmarkRepositoryImpl @Inject constructor(
     override fun getBookmarksForBook(bookId: String): Flow<List<Bookmark>> =
         bookmarkDao.getBookmarksForBook(bookId).map { list -> list.map { it.toDomain() } }
 
+    override fun getAllBookmarks(): Flow<List<Bookmark>> =
+        bookmarkDao.getAllBookmarks().map { list -> list.map { it.toDomain() } }
+
     override suspend fun addBookmark(bookmark: Bookmark) =
         bookmarkDao.addBookmark(BookmarkEntity.fromDomain(bookmark))
 
@@ -70,6 +73,9 @@ class BookmarkRepositoryImpl @Inject constructor(
 
     override fun getHighlightsForBook(bookId: String): Flow<List<Highlight>> =
         bookmarkDao.getHighlightsForBook(bookId).map { list -> list.map { it.toDomain() } }
+
+    override fun getAllHighlights(): Flow<List<Highlight>> =
+        bookmarkDao.getAllHighlights().map { list -> list.map { it.toDomain() } }
 
     override suspend fun addHighlight(highlight: Highlight) =
         bookmarkDao.addHighlight(HighlightEntity.fromDomain(highlight))

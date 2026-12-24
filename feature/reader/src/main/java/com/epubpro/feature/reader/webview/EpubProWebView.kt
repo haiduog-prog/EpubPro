@@ -381,6 +381,7 @@ fun EpubProWebView(
             Log.d("EpubPro_TRANSITION", "Ignoring duplicate boundary request")
         } else {
             isTransitionCapturePending = true
+            webView.evaluateJavascript("window.epubproLeaveChapter && window.epubproLeaveChapter();", null)
             webView.post {
                 webView.captureTransitionFrame(mainHandler) { capturedBitmap ->
                     isTransitionCapturePending = false

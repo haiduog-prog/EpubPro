@@ -1,6 +1,7 @@
 package com.epubpro.feature.reader
 
 import com.epubpro.core.reader.engine.EpubChapterHeader
+import com.epubpro.domain.model.ReaderSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -110,5 +111,26 @@ class ReaderProgressTest {
         val measured = backwardUnmeasured.copy(currentPageInChapter = 11, totalPagesInChapter = 11)
         assertEquals(true, shouldPersistReadingProgress(measured, isFlush = false))
         assertEquals(true, shouldPersistReadingProgress(measured, isFlush = true))
+    }
+
+    /**
+     * Cuộn dọc cũng phải chờ JS đo xong mới ghi, và chương cuối chỉ đạt 100% khi đã cuộn tới cuối.
+     */
+    @Test
+    fun verticalScrollProgressFollowsScrollPosition() {
+        val unmeasured = ReaderUiState(
+            chapters = List(4) { index -> EpubChapterHeader(index, "Chapter", "chapter.xhtml") },
+            currentChapterIndex = 3,
+            settings = ReaderSettings(isHorizontalPagination = false),
+            totalPagesInChapter = UNKNOWN_TOTAL_PAGES,
+            isLoading = false
+        )
+        assertEquals(false, shouldPersistReadingProgress(unmeasured, isFlush = false))
+
+        val opened = unmeasured.copy(currentPageInChapter = 1, totalPagesInChapter = 5)
+        assertEquals(true, shouldPersistReadingProgress(opened, isFlush = false))
+        assertEquals(0.75f, calculateReaderProgress(opened), 0.001f)
+        assertEquals(0.875f, calculateReaderProgress(opened.copy(currentPageInChapter = 3)), 0.001f)
+        assertEquals(1f, calculateReaderProgress(opened.copy(currentPageInChapter = 5)), 0.001f)
     }
 }

@@ -52,10 +52,24 @@ interface BookRepository {
 
 interface BookmarkRepository {
     fun getBookmarksForBook(bookId: String): Flow<List<Bookmark>>
+
+    /**
+     * Theo dõi dấu trang của tất cả sách, mới nhất trước.
+     *
+     * @return Luồng danh sách dấu trang; rỗng khi chưa lưu dấu trang nào.
+     */
+    fun getAllBookmarks(): Flow<List<Bookmark>>
     suspend fun addBookmark(bookmark: Bookmark)
     suspend fun deleteBookmark(id: String)
 
     fun getHighlightsForBook(bookId: String): Flow<List<Highlight>>
+
+    /**
+     * Theo dõi highlight của tất cả sách, mới nhất trước.
+     *
+     * @return Luồng danh sách highlight; rỗng khi chưa có highlight nào.
+     */
+    fun getAllHighlights(): Flow<List<Highlight>>
     suspend fun addHighlight(highlight: Highlight)
     suspend fun deleteHighlight(id: String)
 }

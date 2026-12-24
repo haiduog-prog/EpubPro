@@ -94,7 +94,7 @@
     <string name="highlight_tab_format">Highlights (%1$d)</string>
     <string name="bookmark_empty">Chưa có bookmark nào</string>
     <string name="highlight_empty">Chưa có đoạn highlight nào</string>
-    <string name="bookmark_cfi_format">CFI: %1$s</string>
+    <string name="bookmark_saved_place_format">%1$s · %2$s</string>
     <string name="highlight_note_format">Ghi chú: %1$s</string>
 
     <!-- Profile Screen -->
@@ -205,6 +205,8 @@
     <string name="reader_settings">Cài đặt đọc</string>
     <string name="reader_tts">Nghe đọc (TTS)</string>
     <string name="reader_save_bookmark">Lưu Bookmark</string>
+    <string name="reader_bookmark_saved">Đã lưu bookmark</string>
+    <string name="reader_bookmark_save_error">Không thể lưu bookmark. Vui lòng thử lại.</string>
     <string name="reader_display_settings">Cài đặt hiển thị</string>
     <string name="reader_prev_chapter">Chương trước</string>
     <string name="reader_next_chapter">Chương sau</string>

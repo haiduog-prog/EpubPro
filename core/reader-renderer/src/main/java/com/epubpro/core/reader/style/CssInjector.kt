@@ -331,6 +331,10 @@ object CssInjector {
                 var isLayoutReady = !window.epubproIsHorizontal;
                 var hasInitializedLayout = false;
                 var hasNotifiedLayoutReady = false;
+                // Cuộn dọc: chưa cuộn tới chỗ đọc đã lưu thì không báo vị trí, tránh ghi nhầm đầu chương.
+                var hasRestoredVerticalPosition = false;
+                // Cuộn dọc: đang rời sang chương khác. Trang cũ báo vị trí lúc này sẽ bị ghi cho chương mới.
+                var isLeavingVerticalChapter = false;
                 var scrollExtentElement = null;
                 var scrollExtentBaseWidth = 0;
                 var scrollExtentWidth = 0;
@@ -607,7 +611,10 @@ object CssInjector {
                 function getParagraphPointRect(paragraph, fraction) {
                     var total = walkParagraphText(paragraph, null, -1, -1).total;
                     if (total <= 0) return null;
-                    var point = walkParagraphText(paragraph, null, -1, Math.floor(fraction * total)).found;
+                    // Phần đoạn đã bị làm tròn khi lưu: lấy ký tự gần nhất, vì làm tròn xuống sẽ rơi vào ký tự
+                    // liền trước, tức cuối trang trước, và mỗi lần mở lại bị lùi một trang.
+                    var targetCount = Math.min(total - 1, Math.round(fraction * total));
+                    var point = walkParagraphText(paragraph, null, -1, targetCount).found;
                     if (!point) return null;
                     var range = document.createRange();
                     range.setStart(point.node, point.offset);
@@ -659,12 +666,40 @@ object CssInjector {
                     }
                 }
 
+                // Vị trí cuộn dọc. Chương EPUB thường thiếu DOCTYPE (quirks mode): scrollingElement có thể là
+                // null và documentElement.scrollTop luôn bằng 0, nên phải đọc từ window.scrollY.
+                function readVerticalScroll() {
+                    var contentHeight = document.documentElement.scrollHeight;
+                    var viewportHeight = window.innerHeight || document.documentElement.clientHeight || 1;
+                    var top = Math.max(0, window.scrollY || 0);
+                    return {
+                        top: top,
+                        contentHeight: contentHeight,
+                        viewportHeight: viewportHeight,
+                        atEnd: top + viewportHeight >= contentHeight - 2
+                    };
+                }
+
+                // Cuộn dọc không có trang thật: quy vị trí cuộn về "trang" cao bằng một khung nhìn để app tính
+                // tiến độ như lật ngang. Chỉ cuộn tới cuối chương mới là trang cuối.
+                function measureVerticalPosition() {
+                    var scroll = readVerticalScroll();
+                    if (scroll.contentHeight - scroll.viewportHeight <= 2) return { page: 1, total: 1 };
+                    var total = Math.max(2, Math.ceil(scroll.contentHeight / scroll.viewportHeight));
+                    if (scroll.atEnd) return { page: total, total: total };
+                    var page = Math.floor(scroll.top / scroll.viewportHeight) + 1;
+                    return { page: Math.min(total - 1, page), total: total };
+                }
+
                 function updatePageMetrics(force) {
                     if (!window.epubproIsHorizontal) {
+                        if (!hasRestoredVerticalPosition || isLeavingVerticalChapter) return;
                         var verticalParagraphIndex = getFirstVisibleParagraphIndex();
                         notifyPositionChanged(verticalParagraphIndex);
                         if (window.ReaderJsBridge && window.ReaderJsBridge.onPageChanged) {
-                            window.ReaderJsBridge.onPageChanged(1, 1, verticalParagraphIndex);
+                            var verticalPosition = measureVerticalPosition();
+                            window.ReaderJsBridge.onPageChanged(
+                                verticalPosition.page, verticalPosition.total, verticalParagraphIndex);
                         }
                         return;
                     }
@@ -858,11 +893,10 @@ object CssInjector {
 
                 window.epubproGoNextPage = function() {
                     if (!window.epubproIsHorizontal) {
-                        var root = document.scrollingElement || document.documentElement;
-                        var atEnd = root.scrollTop + window.innerHeight >= root.scrollHeight - 2;
-                        if (atEnd && window.ReaderJsBridge && window.ReaderJsBridge.onNextChapterRequested) {
+                        if (readVerticalScroll().atEnd && window.ReaderJsBridge && window.ReaderJsBridge.onNextChapterRequested) {
                             window.ReaderJsBridge.onNextChapterRequested();
                         } else {
+                            isLeavingVerticalChapter = false;
                             window.scrollBy({ top: window.innerHeight * 0.85, behavior: transitionSpeedMs > 0 ? 'smooth' : 'auto' });
                         }
                         return;
@@ -879,10 +913,10 @@ object CssInjector {
 
                 window.epubproGoPrevPage = function() {
                     if (!window.epubproIsHorizontal) {
-                        var root = document.scrollingElement || document.documentElement;
-                        if (root.scrollTop <= 2 && window.ReaderJsBridge && window.ReaderJsBridge.onPreviousChapterRequested) {
+                        if (readVerticalScroll().top <= 2 && window.ReaderJsBridge && window.ReaderJsBridge.onPreviousChapterRequested) {
                             window.ReaderJsBridge.onPreviousChapterRequested();
                         } else {
+                            isLeavingVerticalChapter = false;
                             window.scrollBy({ top: -window.innerHeight * 0.85, behavior: transitionSpeedMs > 0 ? 'smooth' : 'auto' });
                         }
                         return;
@@ -897,11 +931,20 @@ object CssInjector {
 
                 window.epubproUpdateMetrics = updatePageMetrics;
 
+                // App gọi ngay khi bắt đầu chuyển chương. Nếu không chuyển được thì lần chạm hoặc cuộn trang
+                // kế tiếp sẽ cho báo vị trí trở lại.
+                window.epubproLeaveChapter = function() {
+                    isLeavingVerticalChapter = !window.epubproIsHorizontal;
+                };
+
                 var scrollTimeout = null;
-                window.addEventListener('scroll', function() {
-                    if (ignoreScrollMetrics || isDraggingPage || isCoverOverlayActive) return;
+                function schedulePageMetrics() {
                     if (scrollTimeout) clearTimeout(scrollTimeout);
                     scrollTimeout = setTimeout(updatePageMetrics, 80);
+                }
+                window.addEventListener('scroll', function() {
+                    if (ignoreScrollMetrics || isDraggingPage || isCoverOverlayActive) return;
+                    schedulePageMetrics();
                 }, { passive: true });
 
                 window.addEventListener('resize', function() {
@@ -960,6 +1003,7 @@ object CssInjector {
                                 isLayoutReady = true;
                                 scrollToPage(targetInitPage, false, notifyReaderLayoutReady);
                             } else {
+                                hasRestoredVerticalPosition = true;
                                 updatePageMetrics();
                                 notifyReaderLayoutReady();
                             }
@@ -1296,6 +1340,9 @@ object CssInjector {
                 }
                 document.addEventListener('touchstart', function(e) {
                     pinnedParagraphIndex = -1;
+                    // Trang tải mãi chưa xong (ảnh từ mạng) mà người đọc đã tự cuộn thì vị trí đó là thật.
+                    hasRestoredVerticalPosition = true;
+                    isLeavingVerticalChapter = false;
                     if (e.touches && e.touches.length === 1) {
                         isGestureBlockedByLayout = !!window.epubproIsHorizontal && !isLayoutReady;
                         if (isGestureBlockedByLayout) {
@@ -1412,6 +1459,8 @@ object CssInjector {
                                 handleConfiguredTap(endX, endY);
                             }
                         }
+                        // Sự kiện scroll bị bỏ qua lúc ngón tay còn chạm: kéo rồi nhấc tay phải tự đo lại.
+                        schedulePageMetrics();
                         return;
                     }
 
@@ -1617,7 +1666,12 @@ object CssInjector {
                         isGestureBlockedByLayout = false;
                         return;
                     }
-                    if (!window.epubproIsHorizontal) return;
+                    if (!window.epubproIsHorizontal) {
+                        // WebView giành cử chỉ để cuộn: bỏ cờ kéo, nếu không mọi lần cuộn sau đều không được đo.
+                        isDraggingPage = false;
+                        schedulePageMetrics();
+                        return;
+                    }
                     gestureToken += 1;
                     window.scrollTo(startScrollX, 0);
                     cleanupCoverOverlay();

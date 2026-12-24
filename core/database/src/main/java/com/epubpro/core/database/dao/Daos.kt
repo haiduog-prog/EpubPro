@@ -150,6 +150,14 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY createdAt DESC")
     fun getBookmarksForBook(bookId: String): Flow<List<BookmarkEntity>>
 
+    /**
+     * Theo dõi dấu trang của mọi sách, mới nhất trước, cho màn hình tổng hợp mở từ thư viện.
+     *
+     * @return Luồng danh sách dấu trang; rỗng khi chưa lưu dấu trang nào.
+     */
+    @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
+    fun getAllBookmarks(): Flow<List<BookmarkEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addBookmark(bookmark: BookmarkEntity)
 
@@ -158,6 +166,14 @@ interface BookmarkDao {
 
     @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY createdAt DESC")
     fun getHighlightsForBook(bookId: String): Flow<List<HighlightEntity>>
+
+    /**
+     * Theo dõi highlight của mọi sách, mới nhất trước, cho màn hình tổng hợp mở từ thư viện.
+     *
+     * @return Luồng danh sách highlight; rỗng khi chưa có highlight nào.
+     */
+    @Query("SELECT * FROM highlights ORDER BY createdAt DESC")
+    fun getAllHighlights(): Flow<List<HighlightEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addHighlight(highlight: HighlightEntity)

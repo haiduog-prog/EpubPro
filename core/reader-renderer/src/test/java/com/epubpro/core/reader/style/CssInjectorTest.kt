@@ -204,6 +204,41 @@ class CssInjectorTest {
     }
 
     /**
+     * Cuộn dọc phải báo vị trí theo chiều cao chương, không cố định trang 1/1: báo 1/1 làm chương cuối vừa mở
+     * đã bị tính là đọc xong cả sách.
+     */
+    @Test
+    fun verticalModeReportsMeasuredPositionInsteadOfSinglePage() {
+        val script = CssInjector.generateJsBridgeScript(
+            isHorizontalPagination = false,
+            settings = ReaderSettings(isHorizontalPagination = false)
+        )
+
+        assertFalse(script.contains("onPageChanged(1, 1"))
+        assertTrue(script.contains("function measureVerticalPosition()"))
+        // Chương thiếu DOCTYPE chạy ở quirks mode: scrollingElement có thể null, scrollTop của html luôn bằng 0.
+        assertTrue(script.contains("Math.max(0, window.scrollY || 0)"))
+        assertFalse(script.contains("document.scrollingElement"))
+        assertTrue(script.contains("verticalPosition.page, verticalPosition.total, verticalParagraphIndex"))
+        assertTrue(script.contains("if (!hasRestoredVerticalPosition || isLeavingVerticalChapter) return;"))
+        assertTrue(script.contains("window.epubproLeaveChapter = function()"))
+    }
+
+    /**
+     * Phần đoạn đã lưu bị làm tròn 4 chữ số: phải lấy ký tự gần nhất khi mở lại, nếu không sẽ lùi một trang.
+     */
+    @Test
+    fun savedParagraphFractionResolvesToNearestCharacter() {
+        val script = CssInjector.generateJsBridgeScript(
+            isHorizontalPagination = true,
+            settings = ReaderSettings()
+        )
+
+        assertTrue(script.contains("Math.min(total - 1, Math.round(fraction * total))"))
+        assertFalse(script.contains("Math.floor(fraction * total)"))
+    }
+
+    /**
      * Kiểm tra script chỉ parse một lần danh sách rule đã quote và chạy sau khi DOM sẵn sàng.
      */
     @Test
