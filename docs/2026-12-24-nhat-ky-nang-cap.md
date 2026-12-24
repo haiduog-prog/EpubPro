@@ -162,3 +162,8 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Mọi lần chuyển chương bằng nút (cả trong màn nghe) đều ghi lại chỗ đang nghe vào Lịch sử nghe, nên lỡ bấm vẫn quay về được. Bấm lướt nhiều chương liền thì không ghi mốc thừa.
 - Khi thông báo của app bị tắt trong máy, thẻ này nói rõ vì sao màn hình khóa không có nút điều khiển, kèm nút mở thẳng trang cài đặt thông báo.
 - Kiểm tra: phím trước/sau giả lập tai nghe chạy đúng ở cả hai chế độ trên máy. **Chưa xem được nhãn nút trên thông báo**, vì máy thử đang tắt thông báo của EpubPro và tôi không tự bật; phần này dùng chung một hàm với nút tai nghe.
+
+### 22. Trình duyệt trong app nhận link truyện .txt
+- Trang có link `.txt`, hoặc đang mở thẳng một file `.txt`, giờ có thanh "Tải TXT" để thêm vào kệ; trước đây file chỉ hiện thành trang chữ, không lấy về được.
+- Bỏ qua các file kỹ thuật của website (`robots.txt`, `license.txt`…). Trang nào đọc thẳng được bằng Reader thì vẫn ưu tiên gợi ý đọc.
+- Kiểm tra: unit test nhận link; trên máy mở một file `.txt` công khai, thanh gợi ý và hộp thoại xác nhận hiện đúng. **Chưa bấm tải thật**, vì tôi không tự tải file về máy bạn; phần nhập TXT sau khi tải là phần đã thử ở mục 15.

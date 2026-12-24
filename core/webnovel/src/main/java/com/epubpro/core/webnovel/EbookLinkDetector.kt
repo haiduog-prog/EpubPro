@@ -7,7 +7,7 @@ import org.jsoup.nodes.Element
 
 /** Định dạng ebook ứng dụng nhập được, theo thứ tự ưu tiên khi trang có nhiều định dạng. */
 enum class EbookFormat(val extension: String) {
-    EPUB("epub"), AZW3("azw3"), MOBI("mobi"), PRC("prc"), CBZ("cbz")
+    EPUB("epub"), AZW3("azw3"), MOBI("mobi"), PRC("prc"), CBZ("cbz"), TXT("txt")
 }
 
 /**
@@ -37,6 +37,11 @@ object EbookLinkDetector {
     private val fileHosts = setOf(
         "drive.google.com", "drive.usercontent.google.com", "docs.google.com", "mediafire.com", "dropbox.com",
         "1drv.ms", "onedrive.live.com", "archive.org", "box.com", "app.box.com", "pcloud.com"
+    )
+    /** File .txt phục vụ website hoặc phần mềm, không phải truyện. */
+    private val technicalTextFiles = setOf(
+        "robots", "ads", "app-ads", "humans", "security", "llms", "llms-full", "sitemap", "license", "licence",
+        "copying", "notice", "readme", "changelog", "requirements"
     )
     private val driveFile = Regex("^https?://(?:drive|docs)\\.google\\.com/file/d/([\\w-]+)")
     private val driveOpen = Regex("^https?://drive\\.google\\.com/open\\?(?:.*&)?id=([\\w-]+)")
@@ -70,7 +75,9 @@ object EbookLinkDetector {
         val uri = runCatching { URI(href) }.getOrNull() ?: return null
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return null
-        formatOf(uri.path.orEmpty().substringAfterLast('/'))?.let { return EbookLink(it, href) }
+        formatOf(uri.path.orEmpty().substringAfterLast('/'))?.let { format ->
+            return EbookLink(format, href).takeUnless { format == EbookFormat.TXT && !isTextFile(href) }
+        }
         val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
         if (host !in fileHosts) return null
         val label = listOf(anchor.text(), anchor.attr("title"), anchor.attr("download"))
@@ -79,6 +86,30 @@ object EbookLinkDetector {
             Regex("(?i)(?:^|[^a-z0-9])${format.extension}(?:$|[^a-z0-9])").containsMatchIn(label)
         } ?: return null
         return EbookLink(format, directUrl(href))
+    }
+
+    /**
+     * Kiểm tra URL trỏ thẳng tới một file chữ có thể là truyện. Trình duyệt mở file này thành trang chữ thay vì
+     * tải về, nên phải chủ động tải.
+     *
+     * @param url URL cần kiểm tra.
+     * @return true nếu là file .txt và không phải file kỹ thuật như `robots.txt`.
+     */
+    fun isTextFile(url: String): Boolean {
+        val name = runCatching { URI(url).path }.getOrNull().orEmpty().substringAfterLast('/')
+        return formatOf(name) == EbookFormat.TXT && name.substringBeforeLast('.').lowercase() !in technicalTextFiles
+    }
+
+    /**
+     * Gợi ý cho file chữ đang mở. Chỉ dùng địa chỉ, không đọc nội dung, vì file có thể nặng hàng chục MB.
+     *
+     * @param url URL đang mở.
+     * @return Trang có một liên kết trỏ tới chính nó, hoặc null nếu không phải file chữ.
+     */
+    fun textFilePage(url: String): EbookPage? {
+        if (!isTextFile(url)) return null
+        val fileName = EbookFileName.resolve(url, null, null) ?: return null
+        return EbookPage(fileName.substringBeforeLast('.'), listOf(EbookLink(EbookFormat.TXT, url)))
     }
 
     /**
@@ -133,6 +164,7 @@ object EbookFileName {
             "application/x-mobipocket-ebook" -> EbookFormat.MOBI
             "application/vnd.amazon.mobi8-ebook", "application/vnd.amazon.ebook" -> EbookFormat.AZW3
             "application/vnd.comicbook+zip", "application/x-cbz" -> EbookFormat.CBZ
+            "text/plain" -> EbookFormat.TXT
             else -> null
         } ?: return null
         return shorten("$name.${extension.extension}")

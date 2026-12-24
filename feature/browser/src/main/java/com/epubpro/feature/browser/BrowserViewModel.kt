@@ -432,6 +432,22 @@ class BrowserViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Gợi ý thêm vào thư viện khi trang đang mở chính là một file chữ.
+     *
+     * @param url URL đang mở.
+     * @return true nếu là file chữ, không cần quét nội dung trang nữa.
+     */
+    fun suggestTextFile(url: String): Boolean {
+        val page = EbookLinkDetector.textFilePage(url) ?: return false
+        if (dismissedSuggestionUrl?.let { isSamePage(it, url) } != true) {
+            _uiState.update {
+                it.copy(ebookSuggestion = BrowserEbookSuggestion(page, url, canAddSite = !ebookSiteStore.contains(url)))
+            }
+        }
+        return true
+    }
+
     /** Ẩn gợi ý đọc cho trang đang mở. */
     fun dismissSuggestion() {
         dismissedSuggestionUrl = _uiState.value.suggestion?.url ?: _uiState.value.ebookSuggestion?.url

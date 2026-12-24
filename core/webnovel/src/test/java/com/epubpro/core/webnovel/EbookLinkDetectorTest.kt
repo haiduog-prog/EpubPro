@@ -35,6 +35,24 @@ class EbookLinkDetectorTest {
         assertEquals("Sách", page?.title)
     }
 
+    /** File chữ đứng sau các định dạng ebook; file kỹ thuật của website không được nhận. */
+    @Test
+    fun detectsTextNovelsButNotTechnicalFiles() {
+        val html = """<h1>Đế Bá</h1><a href="/robots.txt">robots</a><a href="/files/De%20Ba.txt">TXT</a>
+            <a href="/files/de-ba.epub">EPUB</a>"""
+        assertEquals(
+            listOf(
+                EbookLink(EbookFormat.EPUB, "https://a.com/files/de-ba.epub"),
+                EbookLink(EbookFormat.TXT, "https://a.com/files/De%20Ba.txt")
+            ),
+            EbookLinkDetector.detect(html, "https://a.com/de-ba")?.links
+        )
+        assertEquals("De Ba", EbookLinkDetector.textFilePage("https://a.com/files/De%20Ba.txt?v=2")?.title)
+        listOf("https://a.com/robots.txt", "https://a.com/LICENSE.txt", "https://a.com/de-ba", "https://a.com/a.epub")
+            .forEach { assertNull(it, EbookLinkDetector.textFilePage(it)) }
+        assertEquals("De Ba.txt", EbookFileName.resolve("https://x/y", "attachment; filename=\"De Ba\"", "text/plain; charset=utf-8"))
+    }
+
     /** Trang không có link tải, hoặc link Drive không ghi định dạng, thì không gợi ý. */
     @Test
     fun ignoresUnrelatedLinks() {

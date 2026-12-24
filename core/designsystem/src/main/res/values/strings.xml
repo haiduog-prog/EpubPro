@@ -966,7 +966,7 @@
     <string name="ebook_download_error_network">Không tải được file. Link có thể đã hết hạn hoặc mạng bị gián đoạn.</string>
     <string name="ebook_download_error_too_large">File vượt quá dung lượng cho phép.</string>
     <string name="ebook_download_error_not_ebook">File tải về không phải ebook ứng dụng đọc được.</string>
-    <string name="ebook_unsupported_file">Ứng dụng chỉ nhận EPUB, AZW3, MOBI, PRC và CBZ.</string>
+    <string name="ebook_unsupported_file">Ứng dụng chỉ nhận EPUB, AZW3, MOBI, PRC, CBZ và TXT.</string>
     <string name="browser_page_crashed">Trang web gặp sự cố và đã được đóng. Hãy tải lại nếu trang chưa hiển thị.</string>
     <string name="browser_save_invalid_url">Chỉ lưu được trang http hoặc https.</string>
     <string name="web_novel_download_channel_name">Tải truyện từ web</string>

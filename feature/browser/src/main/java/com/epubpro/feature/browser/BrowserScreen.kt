@@ -84,6 +84,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.storage.worker.WebNovelDownloadState
+import com.epubpro.core.webnovel.EbookFormat
+import com.epubpro.core.webnovel.EbookLinkDetector
 import com.epubpro.core.webnovel.WebArticle
 import com.epubpro.core.webnovel.WebNovelPage
 import kotlinx.coroutines.delay
@@ -181,7 +183,7 @@ fun BrowserScreen(
         repeat(DETECT_ATTEMPTS) { attempt ->
             if (attempt > 0 || uiState.softNavigationId > 0) delay(DETECT_INTERVAL_MS)
             val url = webView.url.orEmpty()
-            if (hasSuggestion || !viewModel.shouldDetect(url)) return@LaunchedEffect
+            if (hasSuggestion || !viewModel.shouldDetect(url) || viewModel.suggestTextFile(url)) return@LaunchedEffect
             requestPageHtml(webView, url) { html, pageUrl ->
                 viewModel.detectReadablePage(html, pageUrl, webView.settings.userAgentString)
             }
@@ -388,7 +390,10 @@ fun BrowserScreen(
                 )
             }
             val suggestion = uiState.suggestion
-            val ebookSuggestion = uiState.ebookSuggestion
+            // Trang vừa đọc được bằng Reader vừa có link .txt thì ưu tiên gợi ý đọc.
+            val ebookSuggestion = uiState.ebookSuggestion?.takeUnless { ebook ->
+                suggestion != null && ebook.page.links.all { it.format == EbookFormat.TXT }
+            }
             val ebookDownload = uiState.ebookDownload
             if (ebookDownload != null) {
                 EbookDownloadBar(
@@ -404,7 +409,15 @@ fun BrowserScreen(
             } else if (ebookSuggestion != null && !uiState.readerMode) {
                 EbookSuggestionBar(
                     suggestion = ebookSuggestion,
-                    onOpen = { link -> webView.loadUrl(link.url) },
+                    onOpen = { link ->
+                        if (EbookLinkDetector.isTextFile(link.url)) {
+                            viewModel.onDownloadRequested(
+                                link.url, webView.settings.userAgentString, null, null, 0L, webView.url
+                            )
+                        } else {
+                            webView.loadUrl(link.url)
+                        }
+                    },
                     onAddSite = viewModel::addEbookSite,
                     onDismiss = viewModel::dismissSuggestion,
                     modifier = Modifier.align(Alignment.BottomCenter)
