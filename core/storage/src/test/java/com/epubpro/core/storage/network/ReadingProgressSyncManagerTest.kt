@@ -15,6 +15,7 @@ import com.epubpro.domain.model.User
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.ReadingProgressRemoteDataSource
 import com.google.gson.Gson
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -514,6 +515,90 @@ class ReadingProgressSyncManagerTest {
 
         assertTrue(onlineStore.observeAllProgress().first().isEmpty())
         assertEquals(null, onlineStore.getProgress("a"))
+    }
+
+    /**
+     * Tạo nguồn dữ liệu server chỉ trả lời lần đẩy đầu tiên khi [gate] mở, giả lập server chậm.
+     *
+     * @param pushed Danh sách ghi lại các bản đã gửi xong.
+     * @param gate Cổng giữ lần đẩy đầu tiên.
+     * @return Nguồn dữ liệu giả.
+     */
+    private fun slowRemote(
+        pushed: MutableList<ReadingProgressSyncPayload>,
+        gate: CompletableDeferred<Unit>
+    ) = object : ReadingProgressRemoteDataSource {
+        override val isConfigured = true
+        override suspend fun pushProgress(payload: ReadingProgressSyncPayload): Result<Unit> {
+            gate.await()
+            pushed += payload
+            return Result.success(Unit)
+        }
+        override suspend fun fetchProgress(onlineNovelId: String?): Result<List<RemoteReadingProgress>> =
+            Result.success(emptyList())
+    }
+
+    @Test
+    fun localSaveDoesNotWaitForSlowPush() = runTest {
+        loginUser("u1")
+        val pushed = mutableListOf<ReadingProgressSyncPayload>()
+        val gate = CompletableDeferred<Unit>()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val manager = createManager(scope, slowRemote(pushed, gate)) { 10_000_000L }
+        listOf(5 to 9_999_000L, 6 to 9_999_500L).forEach { (chapter, at) ->
+            manager.persistOnlineAndScheduleSync(
+                OnlineReadingProgress(novelId = "truyen-a", chapterNumber = chapter, updatedAt = at),
+                samplePayload(chapter = chapter, updatedAt = at),
+                ReadingProgressSyncTrigger.IMMEDIATE
+            )
+            scope.runCurrent()
+        }
+
+        assertTrue(pushed.isEmpty())
+        assertEquals(6, onlineStore.getProgress("truyen-a")?.chapterNumber)
+        assertEquals(6, pendingStore.getAll().single().chapterNumber)
+
+        gate.complete(Unit)
+        scope.advanceUntilIdle()
+        assertEquals(listOf(5, 6), pushed.map { it.chapterNumber })
+        assertTrue(pendingStore.getAll().isEmpty())
+    }
+
+    @Test
+    fun newSaveDoesNotCancelPushAlreadyInFlight() = runTest {
+        loginUser("u1")
+        val pushed = mutableListOf<ReadingProgressSyncPayload>()
+        val gate = CompletableDeferred<Unit>()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val manager = createManager(scope, slowRemote(pushed, gate)) { 10_000_000L }
+
+        manager.scheduleSync(samplePayload(chapter = 5, updatedAt = 9_999_000L), ReadingProgressSyncTrigger.DEBOUNCED)
+        scope.advanceTimeBy(60_000)
+        manager.scheduleSync(samplePayload(chapter = 6, updatedAt = 9_999_500L), ReadingProgressSyncTrigger.DEBOUNCED)
+        gate.complete(Unit)
+        scope.advanceUntilIdle()
+
+        assertEquals(listOf(5, 6), pushed.map { it.chapterNumber })
+    }
+
+    @Test
+    fun switchingAccountCancelsPushInFlight() = runTest {
+        loginUser("u1")
+        val pushed = mutableListOf<ReadingProgressSyncPayload>()
+        val gate = CompletableDeferred<Unit>()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val manager = createManager(scope, slowRemote(pushed, gate)) { 10_000_000L }
+        scope.runCurrent()
+
+        manager.scheduleSync(samplePayload(chapter = 5, updatedAt = 9_999_000L), ReadingProgressSyncTrigger.DEBOUNCED)
+        scope.advanceTimeBy(60_000)
+        loginUser("u2")
+        scope.runCurrent()
+        gate.complete(Unit)
+        scope.advanceUntilIdle()
+
+        assertTrue(pushed.isEmpty())
+        assertEquals(5, pendingStore.getAll().single().chapterNumber)
     }
 
     private fun samplePayload(

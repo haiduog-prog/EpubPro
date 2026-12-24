@@ -14,6 +14,7 @@ import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.ReadingProgressPermanentRejectionException
 import com.google.gson.Gson
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -280,6 +281,47 @@ class RemoteReadingProgressDataSourceImplTest {
         val remaining = pendingStore.getAll()
         assertEquals(1, remaining.size)
         assertEquals("online:offline-novel", remaining.first().syncKey)
+    }
+
+    @Test
+    fun pushResponseDoesNotRollBackProgressSavedWhileWaiting() = runTest {
+        onlineStore.saveProgress(OnlineReadingProgress(novelId = "truyen-a", chapterNumber = 5, updatedAt = 1_000L))
+        whenever(mockApiService.updateReadingProgress(any(), any())).thenAnswer {
+            // Người dùng sang chương 6 trong lúc server còn xử lý chương 5.
+            runBlocking {
+                onlineStore.saveProgress(
+                    OnlineReadingProgress(novelId = "truyen-a", chapterNumber = 6, updatedAt = 2_000L)
+                )
+            }
+            ReaderStateResponseDto(
+                userId = "user-1",
+                progress = listOf(
+                    ReaderProgressItemDto(
+                        novelId = "truyen-a",
+                        chapterIndex = 5,
+                        scrollTop = 0,
+                        updatedAt = "2026-08-25T10:00:00Z"
+                    )
+                )
+            )
+        }
+
+        val result = dataSource.pushProgress(
+            ReadingProgressSyncPayload(
+                syncKey = "online:truyen-a",
+                localBookId = null,
+                onlineNovelId = "truyen-a",
+                chapterNumber = 5,
+                chapterProgress = 0f,
+                overallProgress = 0f,
+                totalChapters = 20,
+                updatedAt = 1_000L,
+                source = ReadingProgressSource.ONLINE_CHAPTER_READER
+            )
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(6, onlineStore.getProgress("truyen-a")?.chapterNumber)
     }
 
     @Test

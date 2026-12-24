@@ -177,6 +177,7 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 localBookImportScheduler.resolve(sourcePath, replacementBookId)
+                    ?.let { applyLocalImportUpdate(localImportTracker.track(it)) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -207,7 +208,7 @@ class LibraryViewModel @Inject constructor(
     private var isDialogDismissedByUser = false
     private var hasActiveUploadSession = false
     private var isLocalDialogDismissedByUser = false
-    private var hasActiveLocalImportSession = false
+    private val localImportTracker = LocalImportTracker()
 
     init {
         observeImportWorkerProgress()
@@ -402,64 +403,54 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             WorkManager.getInstance(context)
                 .getWorkInfosByTagFlow(LocalBookImportWorker.TAG)
-                .collect { workInfos ->
-                    val activeWork = workInfos.lastOrNull { !it.state.isFinished }
-                        ?: workInfos.lastOrNull()
-                    if (activeWork == null) return@collect
+                .collect { workInfos -> applyLocalImportUpdate(localImportTracker.onWorkInfos(workInfos)) }
+        }
+    }
 
-                    when (activeWork.state) {
-                        WorkInfo.State.ENQUEUED,
-                        WorkInfo.State.RUNNING -> {
-                            hasActiveLocalImportSession = true
-                            if (!isLocalDialogDismissedByUser) {
-                                _localImportJobState.value = ImportJobStatus(
-                                    jobId = activeWork.id.toString(),
-                                    novelId = null,
-                                    title = activeWork.progress.getString(LocalBookImportWorker.KEY_TITLE),
-                                    status = "processing",
-                                    currentStep = activeWork.progress.getString(LocalBookImportWorker.KEY_CURRENT_STEP),
-                                    currentChapter = 0,
-                                    totalChapters = 0,
-                                    progressPercentage = activeWork.progress.getInt(LocalBookImportWorker.KEY_PROGRESS, 0),
-                                    errorMessage = null,
-                                    createdAt = null,
-                                    completedAt = null
-                                )
-                            }
-                        }
-                        WorkInfo.State.SUCCEEDED -> {
-                            val shouldNotify = hasActiveLocalImportSession
-                            hasActiveLocalImportSession = false
-                            isLocalDialogDismissedByUser = false
-                            val title = activeWork.outputData.getString(LocalBookImportWorker.KEY_TITLE).orEmpty()
-                            _localImportJobState.value = null
-                            if (shouldNotify && title.isNotBlank()) {
-                                _events.send(UserMessage(R.string.library_import_success, listOf(title)))
-                            }
-                        }
-                        WorkInfo.State.FAILED -> {
-                            val shouldNotify = hasActiveLocalImportSession
-                            hasActiveLocalImportSession = false
-                            isLocalDialogDismissedByUser = false
-                            _localImportJobState.value = null
-                            if (shouldNotify) {
-                                // Sách quét báo lý do cụ thể (không có chữ, model OCR chưa sẵn sàng...).
-                                val scanError = activeWork.outputData.getString(LocalBookImportWorker.KEY_ERROR_MESSAGE)
-                                    ?.takeIf { ScannedBookImportWorker::class.java.name in activeWork.tags }
-                                _events.send(
-                                    if (scanError != null) UserMessage(R.string.scan_book_failed, listOf(scanError))
-                                    else UserMessage(R.string.library_import_book_failed)
-                                )
-                            }
-                        }
-                        WorkInfo.State.CANCELLED -> {
-                            hasActiveLocalImportSession = false
-                            isLocalDialogDismissedByUser = false
-                            _localImportJobState.value = null
-                        }
-                        else -> Unit
-                    }
+    /**
+     * Cập nhật dialog và thông báo theo thay đổi của các tác vụ nhập sách.
+     *
+     * @param update Tác vụ đang chạy và các tác vụ vừa kết thúc.
+     */
+    private suspend fun applyLocalImportUpdate(update: LocalImportUpdate) {
+        val active = update.active
+        if (active != null) {
+            if (!isLocalDialogDismissedByUser) {
+                _localImportJobState.value = ImportJobStatus(
+                    jobId = active.id.toString(),
+                    novelId = null,
+                    title = active.progress.getString(LocalBookImportWorker.KEY_TITLE),
+                    status = "processing",
+                    currentStep = active.progress.getString(LocalBookImportWorker.KEY_CURRENT_STEP),
+                    currentChapter = 0,
+                    totalChapters = 0,
+                    progressPercentage = active.progress.getInt(LocalBookImportWorker.KEY_PROGRESS, 0),
+                    errorMessage = null,
+                    createdAt = null,
+                    completedAt = null
+                )
+            }
+        } else if (update.finished.isNotEmpty()) {
+            isLocalDialogDismissedByUser = false
+            _localImportJobState.value = null
+        }
+        update.finished.forEach { work ->
+            when (work.state) {
+                WorkInfo.State.SUCCEEDED -> {
+                    val title = work.outputData.getString(LocalBookImportWorker.KEY_TITLE).orEmpty()
+                    if (title.isNotBlank()) _events.send(UserMessage(R.string.library_import_success, listOf(title)))
                 }
+                WorkInfo.State.FAILED -> {
+                    // Sách quét báo lý do cụ thể (không có chữ, model OCR chưa sẵn sàng...).
+                    val scanError = work.outputData.getString(LocalBookImportWorker.KEY_ERROR_MESSAGE)
+                        ?.takeIf { ScannedBookImportWorker::class.java.name in work.tags }
+                    _events.send(
+                        if (scanError != null) UserMessage(R.string.scan_book_failed, listOf(scanError))
+                        else UserMessage(R.string.library_import_book_failed)
+                    )
+                }
+                else -> Unit
+            }
         }
     }
 
@@ -481,7 +472,6 @@ class LibraryViewModel @Inject constructor(
     fun importBook(uri: Uri, originalName: String?) {
         viewModelScope.launch {
             try {
-                hasActiveLocalImportSession = true
                 isLocalDialogDismissedByUser = false
                 _localImportJobState.value = ImportJobStatus(
                     jobId = "",
@@ -504,23 +494,21 @@ class LibraryViewModel @Inject constructor(
                         if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
                     }
                 }
-                if (localBookImportScheduler.enqueue(uri, displayName) == null) {
-                    hasActiveLocalImportSession = false
+                val workId = localBookImportScheduler.enqueue(uri, displayName)
+                if (workId == null) {
                     _localImportJobState.value = null
+                } else {
+                    applyLocalImportUpdate(localImportTracker.track(workId))
                 }
             } catch (error: CancellationException) {
-                hasActiveLocalImportSession = false
                 throw error
             } catch (error: BookFileTooLargeException) {
-                hasActiveLocalImportSession = false
                 _localImportJobState.value = null
                 _events.send(UserMessage(R.string.book_import_error_too_large, listOf(error.limitMiB)))
             } catch (_: BookConversionException) {
-                hasActiveLocalImportSession = false
                 _localImportJobState.value = null
                 _events.send(UserMessage(R.string.library_import_book_failed))
             } catch (_: Exception) {
-                hasActiveLocalImportSession = false
                 _localImportJobState.value = null
                 _events.send(UserMessage(R.string.library_import_failed))
             }
@@ -553,7 +541,6 @@ class LibraryViewModel @Inject constructor(
         _pendingScanPages.value = emptyList()
         viewModelScope.launch {
             try {
-                hasActiveLocalImportSession = true
                 isLocalDialogDismissedByUser = false
                 _localImportJobState.value = ImportJobStatus(
                     jobId = "",
@@ -568,16 +555,14 @@ class LibraryViewModel @Inject constructor(
                     createdAt = null,
                     completedAt = null
                 )
-                scannedBookImportScheduler.enqueue(pages, title, author)
+                val workId = scannedBookImportScheduler.enqueue(pages, title, author)
+                applyLocalImportUpdate(localImportTracker.track(workId))
             } catch (error: CancellationException) {
-                hasActiveLocalImportSession = false
                 throw error
             } catch (error: ScannedBookTooManyPagesException) {
-                hasActiveLocalImportSession = false
                 _localImportJobState.value = null
                 _events.send(UserMessage(R.string.scan_book_error_too_many_pages, listOf(error.maxPages)))
             } catch (_: Exception) {
-                hasActiveLocalImportSession = false
                 _localImportJobState.value = null
                 _events.send(UserMessage(R.string.library_import_failed))
             }
@@ -741,7 +726,7 @@ class LibraryViewModel @Inject constructor(
 
     /** Hủy các tác vụ chuyển đổi local đang chờ hoặc đang chạy. */
     fun cancelLocalImportWork() {
-        hasActiveLocalImportSession = false
+        localImportTracker.clear()
         isLocalDialogDismissedByUser = false
         WorkManager.getInstance(context).cancelAllWorkByTag(LocalBookImportWorker.TAG)
         _localImportJobState.value = null

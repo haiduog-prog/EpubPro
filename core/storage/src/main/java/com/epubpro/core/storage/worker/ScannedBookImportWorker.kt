@@ -37,6 +37,17 @@ import java.io.File
 import java.io.IOException
 
 /**
+ * Dọn ảnh trang đã quét khi tác vụ OCR bị dừng giữa chừng. Hệ thống chỉ tạm dừng thì giữ lại, vì lần chạy lại
+ * cần đúng các ảnh này và người dùng không còn bản nào khác.
+ *
+ * @param pagesDir Thư mục chứa ảnh các trang đã quét.
+ * @param stopReason Lý do dừng từ [androidx.work.ListenableWorker.getStopReason].
+ */
+internal fun discardScannedPagesOnStop(pagesDir: File, stopReason: Int) {
+    if (shouldDiscardFilesOnStop(stopReason)) pagesDir.deleteRecursively()
+}
+
+/**
  * Worker nhận diện chữ (OCR) trên ảnh các trang sách giấy đã quét, dựng lại đoạn văn/chương
  * và ghi thành EPUB trong thư viện để đọc, tìm kiếm và nghe TTS như sách thường.
  *
@@ -122,9 +133,9 @@ class ScannedBookImportWorker @AssistedInject constructor(
             showResultNotification(appContext.getString(R.string.book_conversion_notification_success, book.title))
             success(book.id, book.title)
         } catch (error: CancellationException) {
-            // Hủy chủ động: dọn ảnh và EPUB dở; process death không đi qua nhánh này.
+            // EPUB dở luôn được ghi lại từ đầu; ảnh trang chỉ dọn khi ứng dụng/người dùng hủy thật.
             withContext(NonCancellable) {
-                pagesDir.deleteRecursively()
+                discardScannedPagesOnStop(pagesDir, stopReason)
                 deleteUncommittedOutput(outputFile)
             }
             throw error

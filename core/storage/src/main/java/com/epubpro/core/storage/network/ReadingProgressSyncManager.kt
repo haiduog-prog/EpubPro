@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -73,7 +74,13 @@ class ReadingProgressSyncManager internal constructor(
     )
 
     private val debounceJobs = ConcurrentHashMap<String, Job>()
+
+    // Các lần đẩy đã hết thời gian chờ và đang gửi: lần lưu mới không hủy, chỉ hủy khi đổi tài khoản.
+    private val activePushJobs = ConcurrentHashMap.newKeySet<Job>()
     private val keyMutexes = ConcurrentHashMap<String, Mutex>()
+
+    // Khóa đẩy tách khỏi khóa lưu cục bộ: server chậm không được chặn việc ghi tiến độ xuống máy.
+    private val pushMutexes = ConcurrentHashMap<String, Mutex>()
     private val pullMutex = Mutex()
     private var cachedRemoteProgress: List<RemoteReadingProgress>? = null
     private var lastPullAtMs: Long = 0L
@@ -224,7 +231,15 @@ class ReadingProgressSyncManager internal constructor(
                 debounceJobs.remove(normalized.syncKey)?.cancel()
                 val job = syncScope.launch {
                     delay(debounceMs)
-                    pushSingleKeyLocked(normalized.syncKey)
+                    // Rời danh sách debounce để lần lưu kế tiếp không hủy ngang request đang gửi.
+                    val self = coroutineContext.job
+                    activePushJobs.add(self)
+                    try {
+                        debounceJobs.remove(normalized.syncKey, self)
+                        pushSingleKeyLocked(normalized.syncKey)
+                    } finally {
+                        activePushJobs.remove(self)
+                    }
                 }
                 debounceJobs[normalized.syncKey] = job
             }
@@ -238,7 +253,7 @@ class ReadingProgressSyncManager internal constructor(
     }
 
     /**
-     * Đẩy bản ghi mới nhất của một [syncKey] lên backend dưới khóa [Mutex] theo từng sách,
+     * Đẩy bản ghi mới nhất của một [syncKey] lên backend dưới khóa đẩy [Mutex] theo từng sách,
      * đảm bảo thứ tự request và chỉ xóa khỏi hàng đợi nếu thành công hoặc bị từ chối vĩnh viễn (404/422).
      *
      * Không đẩy khi bản ghi thuộc tài khoản khác (giữ lại trong hàng đợi). Với bản pending "cũ"
@@ -247,8 +262,8 @@ class ReadingProgressSyncManager internal constructor(
      */
     private suspend fun pushSingleKeyLocked(syncKey: String) {
         if (!canPushRemote()) return
-        val mutex = mutexFor(syncKey)
-        mutex.withLock {
+        val pushMutex = pushMutexes.computeIfAbsent(syncKey) { Mutex() }
+        pushMutex.withLock {
             val latest = pendingSyncStore.get(syncKey) ?: return@withLock
             val owner = latest.ownerUserId
             if (owner != null && owner != currentUserId()) {
@@ -310,6 +325,7 @@ class ReadingProgressSyncManager internal constructor(
                     if (previousUserId != null && previousUserId != userId) {
                         debounceJobs.values.forEach { it.cancel() }
                         debounceJobs.clear()
+                        activePushJobs.forEach { it.cancel() }
                         try {
                             onlineReadingProgressRepository.clearAll()
                         } catch (e: CancellationException) {

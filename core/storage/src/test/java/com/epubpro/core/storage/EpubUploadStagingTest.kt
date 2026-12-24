@@ -3,6 +3,8 @@ package com.epubpro.core.storage
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import com.epubpro.core.storage.worker.discardScannedPagesOnStop
+import com.epubpro.core.storage.worker.isTransientImportStatusError
 import com.epubpro.core.storage.worker.shouldDiscardFilesOnStop
 import androidx.work.WorkInfo
 import java.io.ByteArrayInputStream
@@ -18,6 +20,11 @@ import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import java.io.IOException
+import java.nio.file.Files
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
 
 /**
  * Kiểm tra sao file EPUB chờ upload: giới hạn dung lượng, dọn file dở và dọn thư mục chờ.
@@ -111,5 +118,28 @@ class EpubUploadStagingTest {
         assertFalse(shouldDiscardFilesOnStop(WorkInfo.STOP_REASON_CONSTRAINT_CONNECTIVITY))
         assertFalse(shouldDiscardFilesOnStop(WorkInfo.STOP_REASON_QUOTA))
         assertFalse(shouldDiscardFilesOnStop(WorkInfo.STOP_REASON_UNKNOWN))
+    }
+
+    /** Ảnh sách quét phải còn khi hệ thống tạm dừng OCR, và được dọn khi người dùng hủy. */
+    @Test
+    fun scannedPagesSurviveSystemStopButNotCancellation() {
+        val pagesDir = Files.createTempDirectory("scan_pages").toFile()
+        val page = File(pagesDir, "page_0.jpg").apply { writeText("x") }
+
+        discardScannedPagesOnStop(pagesDir, WorkInfo.STOP_REASON_QUOTA)
+        assertTrue(page.exists())
+
+        discardScannedPagesOnStop(pagesDir, WorkInfo.STOP_REASON_CANCELLED_BY_APP)
+        assertFalse(pagesDir.exists())
+    }
+
+    /** Lỗi tạm thời thì tiếp tục theo dõi upload; lỗi yêu cầu sai hoặc job không còn thì dừng. */
+    @Test
+    fun uploadTrackingRetriesOnlyTransientErrors() {
+        fun http(code: Int) = HttpException(Response.error<Unit>(code, "".toResponseBody(null)))
+
+        listOf(401, 408, 429, 500, 502, 503).forEach { assertTrue("$it", isTransientImportStatusError(http(it))) }
+        listOf(400, 403, 404, 422).forEach { assertFalse("$it", isTransientImportStatusError(http(it))) }
+        assertTrue(isTransientImportStatusError(IOException("offline")))
     }
 }

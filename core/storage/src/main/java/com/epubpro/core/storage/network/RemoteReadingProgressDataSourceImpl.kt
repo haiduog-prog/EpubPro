@@ -52,6 +52,7 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
 
         return try {
             val anchor = resolveOutgoingAnchor(payload)
+            val localBeforePush = onlineReadingProgressRepository.getProgress(novelId)
             val response = readerStateApiService.updateReadingProgress(
                 novelId = novelId,
                 body = ReaderProgressUpdatePayloadDto(
@@ -61,7 +62,11 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
                     paragraphOffset = anchor?.offset?.toDouble()
                 )
             )
+            // Người dùng đọc tiếp trong lúc chờ server: phản hồi chỉ là vị trí vừa gửi nhưng mang giờ server mới hơn,
+            // gộp vào sẽ kéo lùi tiến độ trên máy.
+            val movedDuringPush = onlineReadingProgressRepository.getProgress(novelId) != localBeforePush
             val remoteItems = response.progress.map(::mapProgressItem)
+                .filterNot { movedDuringPush && it.onlineNovelId == novelId }
             mergeNewerRemoteItemsIntoLocalStore(remoteItems)
             Result.success(Unit)
         } catch (e: CancellationException) {

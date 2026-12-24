@@ -28,6 +28,17 @@ import kotlinx.coroutines.delay
 import java.io.File
 
 /**
+ * Phân loại lỗi khi hỏi tiến trình xử lý trên server: lỗi tạm thời thì hỏi lại, còn lại là hỏng hẳn.
+ *
+ * @param error Lỗi trả về từ lần hỏi tiến trình.
+ * @return `true` với lỗi mạng, 5xx, 401 (phiên có thể được làm mới), 408 và 429; `false` với các lỗi 4xx khác.
+ */
+internal fun isTransientImportStatusError(error: Throwable?): Boolean {
+    val code = (error as? retrofit2.HttpException)?.code() ?: return true
+    return code !in 400..499 || code == 401 || code == 408 || code == 429
+}
+
+/**
  * Worker chạy ngầm phụ trách tải file EPUB lên Server và thực hiện Polling tiến trình xử lý,
  * đồng thời hiển thị thông báo (Notification) tiến độ thời gian thực cho người dùng ngay cả khi thoát ứng dụng.
  *
@@ -49,7 +60,8 @@ class EpubImportWorker @AssistedInject constructor(
     /**
      * Thực thi quy trình Upload file EPUB và Polling trạng thái ngầm.
      *
-     * @return [Result.success] khi hoàn tất nạp truyện 100%, hoặc [Result.failure] khi có lỗi xảy ra.
+     * @return [Result.success] khi hoàn tất nạp truyện 100%, [Result.retry] khi tạm mất liên lạc với server lúc
+     *         theo dõi tiến trình, hoặc [Result.failure] khi có lỗi không thể thử lại.
      */
     override suspend fun doWork(): Result {
         val filePath = inputData.getString(KEY_FILE_PATH) ?: return Result.failure()
@@ -195,8 +207,8 @@ class EpubImportWorker @AssistedInject constructor(
                 val e = statusResult.exceptionOrNull()
                 if (e is CancellationException) throw e
                 // Kiểm tra lỗi 4xx từ Server (đặc biệt 404: job không tồn tại / đã bị xóa)
-                val fatalErrorMsg = when (e) {
-                    is retrofit2.HttpException -> {
+                val fatalErrorMsg = when {
+                    e is retrofit2.HttpException && !isTransientImportStatusError(e) -> {
                         val code = e.code()
                         val rawBody = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
                         val detail = runCatching {
@@ -205,10 +217,8 @@ class EpubImportWorker @AssistedInject constructor(
 
                         if (code == 404) {
                             detail ?: "Không tìm thấy tiến trình upload trên máy chủ (HTTP 404)."
-                        } else if (code in 400..499) {
-                            detail ?: "Lỗi yêu cầu máy chủ (HTTP $code)."
                         } else {
-                            null // 5xx -> tiếp tục thử lại
+                            detail ?: "Lỗi yêu cầu máy chủ (HTTP $code)."
                         }
                     }
                     else -> null
@@ -231,6 +241,9 @@ class EpubImportWorker @AssistedInject constructor(
 
                 consecutiveNetworkErrors++
                 if (consecutiveNetworkErrors >= MAX_CONSECUTIVE_NETWORK_ERRORS) {
+                    // Server có thể vẫn đang xử lý: giữ mốc jobId rồi theo dõi tiếp sau, nếu báo hỏng ngay
+                    // người dùng sẽ upload lại và tạo truyện trùng.
+                    if (jobCheckpoint.isFile && runAttemptCount < MAX_TRACKING_RETRIES) return Result.retry()
                     val networkErrorMsg = "Mất kết nối với máy chủ khi theo dõi tiến trình."
                     showErrorNotification(
                         title = bookTitle,
@@ -446,6 +459,7 @@ class EpubImportWorker @AssistedInject constructor(
         // Render Free cần chu kỳ thăm dò thưa hơn để tránh tạo quá nhiều request.
         private const val POLL_INTERVAL_MS = 10_000L
         private const val MAX_CONSECUTIVE_NETWORK_ERRORS = 12
+        private const val MAX_TRACKING_RETRIES = 5
 
         /** Hậu tố file đánh dấu jobId đặt cạnh file EPUB chờ upload. */
         private const val JOB_CHECKPOINT_SUFFIX = ".job"
