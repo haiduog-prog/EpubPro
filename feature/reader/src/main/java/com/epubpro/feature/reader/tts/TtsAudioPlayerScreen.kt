@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
  * @param onSkipPrevious Về câu trước.
  * @param onPreviousChapter Về đầu chương, hoặc về chương trước nếu đang ở đầu chương.
  * @param onNextChapter Sang chương sau.
+ * @param onOpenHistory Mở lịch sử nghe.
  * @param onOpenSetup Mở phần thiết lập giọng đọc.
  * @param onSelectSleepTimer Đặt hẹn giờ.
  * @param onSeek Nhảy tới một thời điểm trong chương, tính bằng mili giây.
@@ -83,6 +84,7 @@ fun TtsAudioPlayerScreen(
     onSkipPrevious: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenSetup: () -> Unit,
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
     onSeek: (positionMs: Long) -> Unit
@@ -138,7 +140,13 @@ fun TtsAudioPlayerScreen(
                     letterSpacing = 1.sp
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                Spacer(modifier = Modifier.width(32.dp))
+                IconButton(onClick = onOpenHistory) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = stringResource(R.string.listening_history_title),
+                        tint = onSurfaceVariantColor
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))

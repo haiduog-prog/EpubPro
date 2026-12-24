@@ -136,6 +136,7 @@ import com.epubpro.feature.reader.brightness.findActivity
 import com.epubpro.feature.reader.highlight.HighlightBottomSheet
 import com.epubpro.feature.reader.toc.TocBottomSheet
 import com.epubpro.feature.reader.toc.displayChapterNumber
+import com.epubpro.feature.reader.tts.ListeningHistorySheet
 import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
 import com.epubpro.feature.reader.tts.TtsMiniPlayerBar
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
@@ -1083,8 +1084,17 @@ fun ReaderScreen(
                         } else {
                             viewModel.onChapterSelected(listeningChapterIndex + 1)
                         }
-                    }
+                    },
+                    onOpenHistory = viewModel::openListeningHistory
                 )
+                uiState.listeningHistory?.let { marks ->
+                    ListeningHistorySheet(
+                        marks = marks,
+                        chapterTitleOf = { uiState.chapters.getOrNull(it)?.title.orEmpty() },
+                        onSelect = { viewModel.listenAgainFrom(it, ttsService) },
+                        onDismiss = viewModel::closeListeningHistory
+                    )
+                }
             }
     }
 }

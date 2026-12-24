@@ -56,6 +56,7 @@ import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ReaderResumeSnapshotStore
 import com.epubpro.core.storage.TtsPlaybackSnapshot
+import com.epubpro.core.storage.ListeningHistoryStore
 import com.epubpro.core.storage.TtsPlaybackSnapshotStore
 import com.epubpro.core.storage.TtsPreferencesManager
 import com.epubpro.core.storage.TtsWidgetPlaybackStatus
@@ -75,6 +76,7 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReadingProgress
+import com.epubpro.domain.model.ListeningMark
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
@@ -183,6 +185,8 @@ data class ReaderUiState(
     val isTtsSpeaking: Boolean = false,
     val showTtsSetupBottomSheet: Boolean = false,
     val showTtsPlayerScreen: Boolean = false,
+    /** Các chỗ đã nghe tới, mới nhất trước; `null` khi bảng lịch sử nghe đang đóng. */
+    val listeningHistory: List<ListeningMark>? = null,
     val ttsSettings: TtsSettings = TtsSettings(),
     val ttsPlayerState: TtsPlayerState = TtsPlayerState.Idle,
     val showAiBottomSheet: Boolean = false,
@@ -469,6 +473,7 @@ class ReaderViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val widgetStateStore: TtsWidgetStateStore,
     private val playbackSnapshotStore: TtsPlaybackSnapshotStore,
+    private val listeningHistoryStore: ListeningHistoryStore,
     private val resumeSnapshotStore: ReaderResumeSnapshotStore,
     private val bookBibleRepository: BookBibleRepository,
     private val convertStore: ConvertDictionaryStore,
@@ -923,7 +928,7 @@ class ReaderViewModel @Inject constructor(
     fun onChapterSelected(
         index: Int,
         openAtLastPage: Boolean = false,
-        autoStartTts: Boolean = false,
+        listenFrom: ReaderTextPosition? = null,
         ttsService: TtsService? = null
     ) {
         // Người dùng tự chuyển chương thì không còn chờ chương kế của truyện web.
@@ -932,7 +937,7 @@ class ReaderViewModel @Inject constructor(
         loadChapter(
             index = index,
             openAtLastPage = openAtLastPage,
-            autoStartTts = autoStartTts,
+            listenFrom = listenFrom,
             ttsService = ttsService,
             preserveCommittedPosition = false
         )
@@ -1017,7 +1022,7 @@ class ReaderViewModel @Inject constructor(
         loadChapter(
             index = index,
             openAtLastPage = false,
-            autoStartTts = false,
+            listenFrom = null,
             ttsService = null,
             preserveCommittedPosition = false
         )
@@ -1060,7 +1065,7 @@ class ReaderViewModel @Inject constructor(
         loadChapter(
             index = committedState.currentChapterIndex,
             openAtLastPage = direction < 0,
-            autoStartTts = false,
+            listenFrom = null,
             ttsService = null,
             preserveCommittedPosition = true
         )
@@ -1071,15 +1076,15 @@ class ReaderViewModel @Inject constructor(
      *
      * @param index Chỉ số chương cần nạp.
      * @param openAtLastPage `true` để WebView mở ở trang cuối khi phải nạp lại document.
-     * @param autoStartTts `true` để bắt đầu phát TTS ngay sau khi nạp xong.
-     * @param ttsService Service TTS đang bind (nếu có) dùng khi [autoStartTts] bật.
+     * @param listenFrom Chỗ bắt đầu nghe ngay sau khi nạp xong, hoặc `null` nếu chỉ mở chương.
+     * @param ttsService Service TTS đang bind, dùng khi có [listenFrom].
      * @param preserveCommittedPosition `true` khi chương đã được commit trong DOM: giữ nguyên các trường vị
      *        trí trang và preview chương kề hiện có thay vì đặt lại, vì JS là nguồn sự thật cho vị trí.
      */
     private fun loadChapter(
         index: Int,
         openAtLastPage: Boolean,
-        autoStartTts: Boolean,
+        listenFrom: ReaderTextPosition?,
         ttsService: TtsService?,
         preserveCommittedPosition: Boolean
     ) {
@@ -1135,15 +1140,19 @@ class ReaderViewModel @Inject constructor(
                         initialPageRequest = if (openAtLastPage) Int.MAX_VALUE else 1,
                         // Chưa đo cho tới khi JS báo số trang của document mới; tránh nhãn nháy "1 / 1".
                         totalPagesInChapter = UNKNOWN_TOTAL_PAGES,
-                        firstVisibleParagraphIndex = openPosition?.index ?: 0,
-                        firstVisibleParagraphFraction = openPosition?.fraction ?: 0f,
+                        firstVisibleParagraphIndex = openPosition?.index ?: listenFrom?.paragraphIndex ?: 0,
+                        firstVisibleParagraphFraction = openPosition?.fraction ?: listenFrom?.fraction ?: 0f,
                         chapterReloadToken = if (preserveCommittedPosition) {
                             it.chapterReloadToken
                         } else {
                             it.chapterReloadToken + 1
                         },
                         isLoading = false,
-                        ttsPlayerState = if (autoStartTts) TtsPlayerState.Loading else it.ttsPlayerState
+                        ttsPlayerState = if (listenFrom != null && ttsService != null) {
+                            TtsPlayerState.Loading
+                        } else {
+                            it.ttsPlayerState
+                        }
                     )
                     if (preserveCommittedPosition) keepCommittedChapterPosition(reset, it) else reset
                 }
@@ -1170,10 +1179,7 @@ class ReaderViewModel @Inject constructor(
                     )
                 }
 
-                if (autoStartTts) {
-                    ttsPreferencesManager.saveLastTtsChunkIndex(bookId, index, 0)
-                    startTtsServicePlayback(ttsService)
-                }
+                if (listenFrom != null) startTtsServicePlayback(ttsService, listenFrom)
 
                 // Asynchronously preload adjacent preview chapters and AI cache in background
                 adjacentPreloadJob = viewModelScope.launch(Dispatchers.IO) {
@@ -2886,6 +2892,41 @@ class ReaderViewModel @Inject constructor(
             pendingListenPosition = position
             openTtsSetupBottomSheet()
         }
+    }
+
+    /** Mở bảng lịch sử nghe của sách. */
+    fun openListeningHistory() {
+        viewModelScope.launch {
+            val marks = listeningHistoryStore.read(bookId).asReversed()
+            // File sách có thể đã được thay bằng bản ít chương hơn.
+            _uiState.update { state ->
+                state.copy(listeningHistory = marks.filter { it.chapterIndex in state.chapters.indices })
+            }
+        }
+    }
+
+    /** Đóng bảng lịch sử nghe. */
+    fun closeListeningHistory() {
+        _uiState.update { it.copy(listeningHistory = null) }
+    }
+
+    /**
+     * Nghe lại từ một chỗ trong lịch sử. Chỗ đang nghe được ghi lại trước, để nhảy nhầm vẫn quay về được.
+     *
+     * @param mark Chỗ cần nghe lại.
+     * @param ttsService Service TTS đích.
+     */
+    fun listenAgainFrom(mark: ListeningMark, ttsService: TtsService?) {
+        closeListeningHistory()
+        ttsService?.rememberListeningPlace()
+        val position = ReaderTextPosition(paragraphIndex = mark.paragraphIndex, fraction = mark.fraction)
+        if (mark.chapterIndex == _uiState.value.currentChapterIndex) {
+            startTtsServicePlayback(ttsService, position)
+            return
+        }
+        // Còn phát chương cũ thì Reader sẽ bị kéo ngược về chương đó ngay khi vừa mở chương mới.
+        ttsService?.pause()
+        onChapterSelected(mark.chapterIndex, listenFrom = position, ttsService = ttsService)
     }
 
     fun dismissTtsSetupBottomSheet() {

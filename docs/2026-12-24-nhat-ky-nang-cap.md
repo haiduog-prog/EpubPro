@@ -149,3 +149,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Bỏ câu khuyên "Hãy xóa rồi thêm lại sách", vì làm theo là mất chỗ đọc và dấu trang.
 - Sửa kèm: đọc xong một cuốn rồi quay ra kệ, cuốn đó lên đầu nhưng bị khuất phía trên; nay kệ tự về đầu nếu trước đó đang ở đầu.
 - Kiểm tra: 4 unit test mới; trên máy tắt app khi mới lập 800/3.000 chương, mở lại đủ 3.000 chương không trùng, tìm được chữ ở chương 2990.
+
+### 20. Lịch sử nghe: tìm lại chỗ đã ngủ quên
+- Khi đang nghe, app tự ghi một mốc cứ 5 phút: giờ, chương và câu đang đọc. Mở bằng biểu tượng đồng hồ ở góc phải màn nghe, chia theo Hôm nay / Hôm qua / ngày.
+- Bấm vào một mốc là nghe lại từ đúng câu đó, kể cả ở chương khác hoặc khi đã dừng nghe từ hôm trước.
+- Trước khi nhảy, chỗ đang nghe cũng được ghi lại, nên bấm nhầm vẫn quay về được.
+- Giữ khoảng 10 giờ nghe gần nhất cho từng sách, chỉ nằm trên máy, xóa sách là xóa theo. Chưa đưa vào bản sao lưu.
+- Kiểm tra: 7 unit test mới; thử trên máy bằng giọng giả với mốc rút xuống 12 giây (đã gỡ): nhảy giữa hai chương khi đang nghe, nhảy khi đã dừng, chữ lớn.

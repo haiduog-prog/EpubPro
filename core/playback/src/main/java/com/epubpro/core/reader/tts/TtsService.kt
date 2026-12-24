@@ -27,6 +27,7 @@ import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.TtsBubblePreferencesManager
 import com.epubpro.core.storage.TtsBubblePowerMode
 import com.epubpro.core.storage.TtsPlaybackSnapshot
+import com.epubpro.core.storage.ListeningHistoryStore
 import com.epubpro.core.storage.TtsPlaybackSnapshotStore
 import com.epubpro.core.storage.TtsPreferencesManager
 import com.epubpro.core.storage.TtsWidgetPlaybackStatus
@@ -86,6 +87,9 @@ class TtsService : Service() {
     lateinit var playbackSnapshotStore: TtsPlaybackSnapshotStore
 
     @Inject
+    lateinit var listeningHistoryStore: ListeningHistoryStore
+
+    @Inject
     lateinit var bookRepository: BookRepository
 
     @Inject
@@ -125,6 +129,8 @@ class TtsService : Service() {
         isSpeaking = ::isPlaybackRunning,
         onTimeUp = ::stopSession
     )
+
+    private val historyRecorder = TtsListeningHistoryRecorder({ id, mark -> listeningHistoryStore.record(id, mark) })
 
     /** Hẹn giờ tắt đang chạy, giữ ở service để mở lại màn đọc vẫn thấy đúng thời gian còn lại. */
     val sleepTimerState: StateFlow<SleepTimerState> get() = sleepTimer.state
@@ -524,6 +530,7 @@ class TtsService : Service() {
         notificationProgressJob?.cancel()
         saveCurrentSnapshot(currentChunkStartPositionMs)
         saveListeningPosition(isPeriodic = true)
+        historyRecorder.onSentenceStarted(bookId, currentChapterIndex, originalChunk)
 
         val expectedIndex = currentIndex
         val expectedChapterIndex = currentChapterIndex
@@ -1028,6 +1035,12 @@ class TtsService : Service() {
     fun seekToPosition(positionMs: Long) {
         val index = estimatedChunkStartPositionsMs.indexOfLast { it <= positionMs }
         if (index >= 0) moveToChunk(index)
+    }
+
+    /** Ghi chỗ đang nghe vào lịch sử nghe, gọi trước khi người nghe nhảy đi chỗ khác. */
+    fun rememberListeningPlace() {
+        val sentence = chunks.getOrNull(currentIndex) ?: return
+        historyRecorder.recordNow(bookId, currentChapterIndex, sentence)
     }
 
     /** Sang đầu chương kế, bỏ phần còn lại của chương đang nghe. Chỉ có tác dụng khi phiên nghe đang mở. */

@@ -1,0 +1,125 @@
+package com.epubpro.core.storage
+
+import android.content.Context
+import com.epubpro.domain.model.ListeningMark
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Lưu các chỗ đã nghe tới, mỗi sách một file nhỏ trong bộ nhớ trong của app. */
+@Singleton
+class ListeningHistoryStore @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+
+    /**
+     * Ghi thêm một mốc ở nền, bỏ các mốc cũ nhất khi đã quá nhiều.
+     *
+     * @param bookId ID sách đang nghe.
+     * @param mark Chỗ vừa nghe tới.
+     * @return Việc ghi, để chờ khi cần.
+     */
+    fun record(bookId: String, mark: ListeningMark): Job = scope.launch {
+        mutex.withLock {
+            // Hai mốc ghi sát nhau có thể tới lượt ngược thứ tự.
+            val marks = (readFile(bookId) + mark).sortedBy { it.recordedAt }.takeLast(MAX_MARKS)
+            // Lịch sử nghe chỉ là phần phụ trợ, ghi hỏng thì bỏ qua chứ không làm dừng giọng đọc.
+            runCatching { writeFile(bookId, marks) }
+        }
+    }
+
+    /**
+     * Đọc các mốc của sách.
+     *
+     * @param bookId ID sách.
+     * @return Các mốc theo giờ nghe, cũ trước mới sau.
+     */
+    suspend fun read(bookId: String): List<ListeningMark> = withContext(Dispatchers.IO) {
+        mutex.withLock { readFile(bookId) }
+    }
+
+    /**
+     * Xóa lịch sử nghe khi sách bị xóa.
+     *
+     * @param bookId ID sách.
+     */
+    suspend fun clear(bookId: String) = withContext(Dispatchers.IO) {
+        mutex.withLock { fileOf(bookId).delete() }
+        Unit
+    }
+
+    /**
+     * Đọc và giải mã file của sách.
+     *
+     * @param bookId ID sách.
+     * @return Các mốc; rỗng khi chưa có hoặc file hỏng.
+     */
+    private fun readFile(bookId: String): List<ListeningMark> = runCatching {
+        val items = JSONArray(fileOf(bookId).readText())
+        List(items.length()) { items.getJSONObject(it) }.map {
+            ListeningMark(
+                recordedAt = it.getLong("at"),
+                chapterIndex = it.getInt("chapter"),
+                paragraphIndex = it.getInt("paragraph"),
+                fraction = it.getDouble("fraction").toFloat(),
+                text = it.getString("text")
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Ghi qua file tạm rồi đổi tên, để bị tắt giữa chừng không làm mất lịch sử cũ.
+     *
+     * @param bookId ID sách.
+     * @param marks Toàn bộ mốc cần giữ.
+     */
+    private fun writeFile(bookId: String, marks: List<ListeningMark>) {
+        val items = JSONArray()
+        marks.forEach {
+            items.put(
+                JSONObject()
+                    .put("at", it.recordedAt)
+                    .put("chapter", it.chapterIndex)
+                    .put("paragraph", it.paragraphIndex)
+                    .put("fraction", it.fraction.toDouble())
+                    .put("text", it.text)
+            )
+        }
+        val target = fileOf(bookId)
+        target.parentFile?.mkdirs()
+        val temp = File(target.path + ".tmp")
+        temp.writeText(items.toString())
+        if (!temp.renameTo(target)) {
+            temp.copyTo(target, overwrite = true)
+            temp.delete()
+        }
+    }
+
+    /**
+     * File lịch sử của sách; ID được mã hóa vì có thể chứa ký tự không dùng được trong tên file.
+     *
+     * @param bookId ID sách.
+     * @return Đường dẫn file.
+     */
+    private fun fileOf(bookId: String): File =
+        File(File(context.filesDir, "listening_history"), URLEncoder.encode(bookId, "UTF-8") + ".json")
+
+    private companion object {
+        /** Mỗi mốc cách nhau 5 phút nên đủ cho khoảng 10 giờ nghe gần nhất. */
+        const val MAX_MARKS = 120
+    }
+}

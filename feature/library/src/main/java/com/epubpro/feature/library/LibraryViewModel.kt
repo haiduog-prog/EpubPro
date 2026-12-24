@@ -19,6 +19,7 @@ import com.epubpro.core.storage.ComicTranslationStore
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.LibraryPreferencesStore
+import com.epubpro.core.storage.ListeningHistoryStore
 import com.epubpro.core.storage.OfflineComicStore
 import com.epubpro.core.storage.OnlineComicProgressStore
 import com.epubpro.core.storage.WebNovelSourceStore
@@ -173,6 +174,7 @@ class LibraryViewModel @Inject constructor(
     private val bookBibleRepository: BookBibleRepository,
     private val comicPreferencesStore: ComicPreferencesStore,
     private val convertDictionaryStore: ConvertDictionaryStore,
+    private val listeningHistoryStore: ListeningHistoryStore,
     private val comicTranslationStore: ComicTranslationStore,
     private val webNovelSourceStore: WebNovelSourceStore,
     private val onlineComicProgressStore: OnlineComicProgressStore,
@@ -786,6 +788,7 @@ class LibraryViewModel @Inject constructor(
                     bookBibleRepository.deleteDataForBook(item.book.id)
                     comicPreferencesStore.clear(item.book.id)
                     convertDictionaryStore.clearBook(item.book.id)
+                    listeningHistoryStore.clear(item.book.id)
                     comicTranslationStore.clearBook(item.book.id)
                     // Các bản EPUB cũ còn sót từ những lần nối chương truyện web hoặc nhập đè.
                     webNovelSourceStore.purgeRetiredFiles(item.book.id, null) { path ->
