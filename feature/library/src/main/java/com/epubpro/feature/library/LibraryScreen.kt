@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -236,13 +235,6 @@ fun LibraryScreen(
     LaunchedEffect(viewModel, lifecycleOwner, snackbarHostState) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.events.collect { message ->
-                Log.d(
-                    "TAG",
-                    "LibraryScreen: " + context.getString(
-                        message.textRes,
-                        *message.formatArgs.toTypedArray()
-                    )
-                )
                 snackbarHostState.showSnackbar(
                     context.getString(
                         message.textRes,
@@ -1269,9 +1261,9 @@ fun BookCard(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    val progressLabel = when {
-                        item.progressPercentage >= 1f -> stringResource(R.string.library_status_completed)
-                        item.progressPercentage > 0f -> stringResource(
+                    val progressLabel = when (item.readingStatus) {
+                        LibraryFilter.COMPLETED -> stringResource(R.string.library_status_completed)
+                        LibraryFilter.READING -> stringResource(
                             R.string.library_read_percentage_format,
                             (item.progressPercentage * 100).toInt()
                         )

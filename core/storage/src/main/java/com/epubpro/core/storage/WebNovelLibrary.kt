@@ -175,9 +175,10 @@ class WebNovelLibrary @Inject constructor(
     /**
      * Dọn dẹp khi mở app: gộp các chương còn chờ sau lần tiến trình bị dừng giữa chừng và xóa mọi bản EPUB cũ, vì lúc
      * này chưa có Reader/TTS nào đọc dở bản cũ. Sách đang có tác vụ tải được bỏ qua vì tác vụ đó tự lo.
+     * Sách trong máy từng bị nhập đè cũng được dọn bản cũ ở đây.
      */
     suspend fun publishLeftovers() {
-        books.getAllBooks().first().filter { sources.get(it.id) != null }.map { it.id }.forEach { bookId ->
+        books.getAllBooks().first().filter { sources.get(it.id) != null || sources.hasRetiredFiles(it.id) }.map { it.id }.forEach { bookId ->
             val lock = downloadLock(bookId)
             if (!lock.tryLock()) return@forEach
             try {

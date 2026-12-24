@@ -414,6 +414,14 @@
     <string name="epub_import_notification_starting">Đang khởi tạo tiến trình nạp truyện...</string>
     <string name="epub_import_notification_success">Đã nạp truyện \"%1$s\" thành công!</string>
     <string name="epub_import_notification_failed">Nạp truyện thất bại: %1$s</string>
+    <string name="epub_import_step_processing">Đang xử lý...</string>
+    <string name="epub_import_error_file_missing">File không tồn tại</string>
+    <string name="epub_import_error_upload">Lỗi tải file lên server</string>
+    <string name="epub_import_error_processing">Tiến trình xử lý thất bại</string>
+    <string name="epub_import_error_job_not_found">Không tìm thấy tiến trình upload trên máy chủ (HTTP 404).</string>
+    <string name="epub_import_error_http">Lỗi yêu cầu máy chủ (HTTP %1$d).</string>
+    <string name="epub_import_error_connection_lost">Mất kết nối với máy chủ khi theo dõi tiến trình.</string>
+    <string name="epub_import_error_unknown">Lỗi không xác định</string>
     <string name="epub_import_dialog_title">Tiến trình nạp truyện lên server</string>
     <string name="book_conversion_channel_name">Chuyển đổi sách</string>
     <string name="book_conversion_channel_desc">Tiến trình chuyển PRC, MOBI và AZW3 sang EPUB</string>
@@ -522,6 +530,7 @@
     <string name="reader_sync_prompt_confirm">Chuyển tới</string>
     <string name="online_detail_load_error">Không thể tải chi tiết truyện</string>
     <string name="online_download_fail_http">Tải sách thất bại (HTTP %1$d): %2$s</string>
+    <string name="online_download_schedule_error">Không thể lập lịch tải file EPUB</string>
     <string name="online_download_error">Lỗi khi tải file EPUB từ server</string>
     <string name="online_download_error_server_busy">Máy chủ đang bận xử lý hoặc không thể xuất EPUB (HTTP %1$d).</string>
     <string name="online_download_error_session_expired">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</string>

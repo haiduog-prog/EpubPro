@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -56,10 +57,12 @@ class EpubStorageManagerUpdateTest {
         val files = manager.getOnlineDownloadFiles("novel-1")
         files.completed.writeText("old")
         files.temporary.writeText("partial")
+        manager.saveDownloadVersion(files.temporary, DownloadVersion("\"v1\"", 10L))
 
         manager.clearOnlineDownloadTemporary("novel-1")
 
         assertTrue(files.completed.isFile)
         assertFalse(files.temporary.exists())
+        assertNull(manager.readDownloadVersion(files.temporary))
     }
 }

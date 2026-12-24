@@ -76,6 +76,17 @@ enum class LibraryFilter {
 }
 
 /**
+ * Nhóm tiến độ đọc của sách, dùng chung cho bộ lọc, số đếm và nhãn trên thẻ. Mỗi sách thuộc đúng một nhóm:
+ * mở ở đầu chương 1 đã là đang đọc, còn vừa sang chương cuối thì chưa phải đọc xong.
+ */
+internal val BookItemUiState.readingStatus: LibraryFilter
+    get() = when {
+        progressPercentage >= 1f -> LibraryFilter.COMPLETED
+        progressPercentage > 0f || currentChapter > 0 -> LibraryFilter.READING
+        else -> LibraryFilter.UNREAD
+    }
+
+/**
  * Trạng thái toàn diện của màn hình Thư Viện.
  *
  * @property books Danh sách sách sau khi lọc tìm kiếm và bộ lọc tiến độ.
@@ -285,28 +296,23 @@ class LibraryViewModel @Inject constructor(
         _localImportJobState
     ) { items, query, filter, uploadStatus, localImportStatus ->
         val totalCount = items.size
-        val readingCount = items.count { it.progressPercentage > 0f && it.progressPercentage < 1f }
-        val unreadCount = items.count { it.progressPercentage == 0f && it.currentChapter == 0 }
-        val completedCount = items.count { it.progressPercentage >= 1f || (it.totalChapters > 0 && it.currentChapter >= it.totalChapters) }
+        val statusCounts = items.groupingBy { it.readingStatus }.eachCount()
 
         val queryFiltered = if (query.isBlank()) items else items.filter {
             it.book.title.contains(query, ignoreCase = true) ||
                 it.book.author.contains(query, ignoreCase = true)
         }
 
-        val finalFiltered = when (filter) {
-            LibraryFilter.ALL -> queryFiltered
-            LibraryFilter.READING -> queryFiltered.filter { it.progressPercentage > 0f && it.progressPercentage < 1f }
-            LibraryFilter.UNREAD -> queryFiltered.filter { it.progressPercentage == 0f && it.currentChapter == 0 }
-            LibraryFilter.COMPLETED -> queryFiltered.filter { it.progressPercentage >= 1f || (it.totalChapters > 0 && it.currentChapter >= it.totalChapters) }
+        val finalFiltered = if (filter == LibraryFilter.ALL) queryFiltered else {
+            queryFiltered.filter { it.readingStatus == filter }
         }
 
         LibraryUiState(
             books = finalFiltered,
             totalBookCount = totalCount,
-            readingBookCount = readingCount,
-            unreadBookCount = unreadCount,
-            completedBookCount = completedCount,
+            readingBookCount = statusCounts[LibraryFilter.READING] ?: 0,
+            unreadBookCount = statusCounts[LibraryFilter.UNREAD] ?: 0,
+            completedBookCount = statusCounts[LibraryFilter.COMPLETED] ?: 0,
             selectedFilter = filter,
             isLoading = false,
             searchQuery = query,
@@ -769,7 +775,7 @@ class LibraryViewModel @Inject constructor(
                     comicPreferencesStore.clear(item.book.id)
                     convertDictionaryStore.clearBook(item.book.id)
                     comicTranslationStore.clearBook(item.book.id)
-                    // Các bản EPUB cũ còn sót từ những lần nối chương của truyện web.
+                    // Các bản EPUB cũ còn sót từ những lần nối chương truyện web hoặc nhập đè.
                     webNovelSourceStore.purgeRetiredFiles(item.book.id, null) { path ->
                         epubEngine.deleteBookCache(path)
                         storageManager.deleteBookFile(path)

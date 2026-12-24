@@ -165,7 +165,7 @@ class WebNovelSourceStore @Inject constructor(
     }
 
     /**
-     * Ghi nhận file EPUB sắp bị thay bằng bản nối thêm chương, để xóa ở lần dọn sau.
+     * Ghi nhận file EPUB sắp bị thay (nối thêm chương truyện web hoặc nhập đè sách trong máy), để xóa ở lần dọn sau.
      * Gọi trước khi database chuyển sang file mới; nếu thay file thất bại, file vẫn là bản đang dùng
      * nên [purgeRetiredFiles] sẽ bỏ qua nó.
      *
@@ -177,6 +177,14 @@ class WebNovelSourceStore @Inject constructor(
         val paths = retiredFiles(bookId) + filePath
         check(prefs.edit().putString(retiredKey(bookId), JSONArray(paths.toList()).toString()).commit())
     }
+
+    /**
+     * Kiểm tra sách còn bản EPUB cũ chờ dọn hay không.
+     *
+     * @param bookId ID sách.
+     * @return true nếu còn ít nhất một file đã ghi nhận.
+     */
+    fun hasRetiredFiles(bookId: String): Boolean = retiredFiles(bookId).isNotEmpty()
 
     /**
      * Xóa các file EPUB cũ đã ghi nhận của sách, trừ file sách đang dùng. Gọi ở thời điểm Reader/TTS

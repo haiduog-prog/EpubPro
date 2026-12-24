@@ -104,11 +104,12 @@ class EpubImportWorker @AssistedInject constructor(
             ?.takeIf { it.isNotBlank() }
 
         if (resumedJobId == null && !file.exists()) {
+            val errorMsg = appContext.getString(R.string.epub_import_error_file_missing)
             showErrorNotification(
                 title = bookTitle,
-                error = appContext.getString(R.string.epub_import_notification_failed, "File không tồn tại")
+                error = appContext.getString(R.string.epub_import_notification_failed, errorMsg)
             )
-            return finish(Result.failure(workDataOf(KEY_ERROR_MESSAGE to "File không tồn tại")))
+            return finish(Result.failure(workDataOf(KEY_ERROR_MESSAGE to errorMsg)))
         }
 
         try {
@@ -127,7 +128,7 @@ class EpubImportWorker @AssistedInject constructor(
 
                 val initialJob = uploadResult.getOrElse { error ->
                     if (error is CancellationException) throw error
-                    val errorMsg = error.message ?: "Lỗi tải file lên server"
+                    val errorMsg = error.message ?: appContext.getString(R.string.epub_import_error_upload)
                     showErrorNotification(
                         title = bookTitle,
                         error = appContext.getString(R.string.epub_import_notification_failed, errorMsg)
@@ -179,7 +180,7 @@ class EpubImportWorker @AssistedInject constructor(
                             )
                         )
                     } else if (status.isFailed) {
-                        val errorMsg = status.errorMessage ?: "Tiến trình xử lý thất bại"
+                        val errorMsg = status.errorMessage ?: appContext.getString(R.string.epub_import_error_processing)
                         showErrorNotification(
                             title = bookTitle,
                             error = appContext.getString(R.string.epub_import_notification_failed, errorMsg)
@@ -194,7 +195,7 @@ class EpubImportWorker @AssistedInject constructor(
                         )
                     } else {
                         // Cập nhật % và mô tả bước hiện tại lên Notification
-                        val stepText = status.currentStep ?: "Đang xử lý..."
+                        val stepText = status.currentStep ?: appContext.getString(R.string.epub_import_step_processing)
                         showProgressNotification(
                             title = bookTitle,
                             step = stepText,
@@ -216,9 +217,9 @@ class EpubImportWorker @AssistedInject constructor(
                         }.getOrNull().takeIf { !it.isNullOrBlank() }
 
                         if (code == 404) {
-                            detail ?: "Không tìm thấy tiến trình upload trên máy chủ (HTTP 404)."
+                            detail ?: appContext.getString(R.string.epub_import_error_job_not_found)
                         } else {
-                            detail ?: "Lỗi yêu cầu máy chủ (HTTP $code)."
+                            detail ?: appContext.getString(R.string.epub_import_error_http, code)
                         }
                     }
                     else -> null
@@ -244,7 +245,7 @@ class EpubImportWorker @AssistedInject constructor(
                     // Server có thể vẫn đang xử lý: giữ mốc jobId rồi theo dõi tiếp sau, nếu báo hỏng ngay
                     // người dùng sẽ upload lại và tạo truyện trùng.
                     if (jobCheckpoint.isFile && runAttemptCount < MAX_TRACKING_RETRIES) return Result.retry()
-                    val networkErrorMsg = "Mất kết nối với máy chủ khi theo dõi tiến trình."
+                    val networkErrorMsg = appContext.getString(R.string.epub_import_error_connection_lost)
                     showErrorNotification(
                         title = bookTitle,
                         error = appContext.getString(R.string.epub_import_notification_failed, networkErrorMsg)
@@ -265,7 +266,7 @@ class EpubImportWorker @AssistedInject constructor(
             // EpubImportScheduler dọn ở lần upload kế tiếp.
             throw e
         } catch (e: Exception) {
-            val errorMsg = e.message ?: "Lỗi không xác định"
+            val errorMsg = e.message ?: appContext.getString(R.string.epub_import_error_unknown)
             showErrorNotification(
                 title = bookTitle,
                 error = appContext.getString(R.string.epub_import_notification_failed, errorMsg)

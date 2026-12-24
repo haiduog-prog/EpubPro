@@ -1,8 +1,10 @@
 package com.epubpro.feature.library.online
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.AiPreferencesManager
 import com.epubpro.core.storage.worker.OnlineNovelDownloadScheduler
 import com.epubpro.core.storage.worker.OnlineNovelDownloadWorker
@@ -12,6 +14,7 @@ import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.work.WorkInfo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
@@ -46,6 +49,7 @@ data class NovelDetailUiState(
  */
 @HiltViewModel
 class OnlineNovelDetailViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val savedStateHandle: SavedStateHandle,
     private val onlineNovelRepository: OnlineNovelRepository,
     private val bookRepository: BookRepository,
@@ -140,7 +144,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
                         it.copy(
                             downloadPercent = null,
                             isDownloaded = true,
-                            userMessage = "Tải toàn bộ file EPUB thành công! Sách đã có trong Tủ Sách."
+                            userMessage = appContext.getString(R.string.online_download_full_success)
                         )
                     }
 
@@ -151,7 +155,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 downloadPercent = null,
-                                errorMessage = errorMsg ?: "Không thể tải file EPUB"
+                                errorMessage = errorMsg ?: appContext.getString(R.string.online_download_error)
                             )
                         }
                     }
@@ -189,7 +193,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.message ?: "Không thể tải chi tiết truyện"
+                            errorMessage = err.message ?: appContext.getString(R.string.online_detail_load_error)
                         )
                     }
                 }
@@ -224,7 +228,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         downloadPercent = null,
-                        errorMessage = error.message ?: "Không thể lập lịch tải file EPUB"
+                        errorMessage = error.message ?: appContext.getString(R.string.online_download_schedule_error)
                     )
                 }
             }
@@ -246,7 +250,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
         val apiKey = aiPreferencesManager.getApiKey() ?: ""
         if (apiKey.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "Vui lòng nhập API Key AI trong Cài đặt Cá nhân trước khi dịch.")
+                it.copy(errorMessage = appContext.getString(R.string.online_translate_need_api_key))
             }
             return
         }
@@ -274,14 +278,14 @@ class OnlineNovelDetailViewModel @Inject constructor(
                     state.copy(
                         translatingChapterIndex = null,
                         novelDetail = updatedDetail,
-                        userMessage = "Dịch chương $chapterIndex thành công!"
+                        userMessage = appContext.getString(R.string.online_translate_success, chapterIndex)
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         translatingChapterIndex = null,
-                        errorMessage = "Dịch thất bại: ${err.message}"
+                        errorMessage = appContext.getString(R.string.online_translate_failed, err.message.orEmpty())
                     )
                 }
             }

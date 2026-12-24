@@ -6,12 +6,15 @@ import com.epubpro.domain.model.OnlineReadingProgress
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.model.RemoteReadingProgress
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -24,9 +27,10 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
@@ -65,7 +69,7 @@ class OnlineChapterReaderViewModelTest {
     }
 
     @Test
-    fun restoresSavedScrollAndPersistsProgressOnLoadScrollAndFlush() = runTest {
+    fun restoresSavedScrollAndPersistsOnlyAfterScrolling() = runTest {
         whenever(mockOnlineProgressRepository.getProgress("novel-42")).thenReturn(
             OnlineReadingProgress(
                 novelId = "novel-42",
@@ -75,44 +79,20 @@ class OnlineChapterReaderViewModelTest {
                 totalChapters = 100
             )
         )
-        whenever(mockOnlineNovelRepository.getChapterContent("novel-42", 12, "translated")).thenReturn(
-            Result.success(
-                OnlineChapterContent(
-                    novelId = "novel-42",
-                    chapterIndex = 12,
-                    version = "translated",
-                    content = "Đoạn mở đầu chương 12.\n\nĐoạn giữa câu chuyện.\n\nĐoạn kết thúc chương."
-                )
-            )
-        )
-        whenever(mockOnlineNovelRepository.getNovelDetail("novel-42")).thenReturn(Result.failure(Exception("skip")))
-        whenever(mockOnlineNovelRepository.getChapterContent("novel-42", 12, "original")).thenReturn(Result.failure(Exception("skip")))
-
-        val savedState = SavedStateHandle(mapOf("novelId" to "novel-42", "chapterIndex" to "12"))
-        val viewModel = OnlineChapterReaderViewModel(
-            savedStateHandle = savedState,
-            onlineNovelRepository = mockOnlineNovelRepository,
-            bookBibleRepository = mockBookBibleRepository,
-            onlineReadingProgressRepository = mockOnlineProgressRepository,
-            readingProgressSyncCoordinator = mockSyncCoordinator
-        )
+        val viewModel = openChapter12()
 
         advanceUntilIdle()
 
         assertEquals(450, viewModel.uiState.value.initialScrollTop)
         assertEquals(0.35f, viewModel.uiState.value.initialScrollProgress, 0.001f)
 
-        val payloadCaptor = argumentCaptor<ReadingProgressSyncPayload>()
-        verify(mockSyncCoordinator, atLeastOnce()).persistOnlineAndScheduleSync(
-            onlineProgress = any(),
-            syncPayload = payloadCaptor.capture(),
-            trigger = eq(ReadingProgressSyncTrigger.IMMEDIATE)
-        )
-        assertEquals(12, payloadCaptor.lastValue.chapterNumber)
-        assertEquals(450, payloadCaptor.lastValue.scrollTop)
-        assertEquals("online:novel-42", payloadCaptor.lastValue.syncKey)
-        assertEquals(ReadingProgressSource.ONLINE_CHAPTER_READER, payloadCaptor.lastValue.source)
+        // Mở lại đúng chương đã lưu rồi thoát mà chưa cuộn: không ghi đè bằng vị trí cũ
+        viewModel.toggleVersion()
+        advanceUntilIdle()
+        viewModel.flushProgress()
+        verify(mockSyncCoordinator, never()).persistOnlineAndScheduleSync(any(), any(), any())
 
+        val payloadCaptor = argumentCaptor<ReadingProgressSyncPayload>()
         // Cuộn sâu hơn trong chương -> trigger DEBOUNCED với scrollTop thực
         viewModel.onScrollChanged(scrollTopPx = 820, progress = 0.8f)
         advanceTimeBy(400L)
@@ -125,12 +105,88 @@ class OnlineChapterReaderViewModelTest {
         assertEquals(820, payloadCaptor.lastValue.scrollTop)
         assertEquals(0.8f, payloadCaptor.lastValue.chapterProgress, 0.001f)
 
-        // Flush khi thoát màn hình -> trigger IMMEDIATE
+        // Cuộn thêm rồi thoát ngay, chưa hết debounce -> trigger IMMEDIATE với vị trí cuối
+        viewModel.onScrollChanged(scrollTopPx = 900, progress = 0.9f)
         viewModel.flushProgress()
-        verify(mockSyncCoordinator, atLeastOnce()).persistOnlineAndScheduleSync(
+        verify(mockSyncCoordinator).persistOnlineAndScheduleSync(
             onlineProgress = any(),
-            syncPayload = any(),
+            syncPayload = payloadCaptor.capture(),
             trigger = eq(ReadingProgressSyncTrigger.IMMEDIATE)
+        )
+        assertEquals(900, payloadCaptor.lastValue.scrollTop)
+    }
+
+    /** Máy này chưa biết chương 12, server có vị trí mới hơn ở chương 12: mở ra không được đẩy vị trí 0 lên. */
+    @Test
+    fun openingChapterDoesNotOverwriteNewerServerPosition() = runTest {
+        whenever(mockOnlineProgressRepository.getProgress("novel-42")).thenReturn(
+            OnlineReadingProgress(novelId = "novel-42", chapterNumber = 11, updatedAt = 1_000L)
+        )
+        whenever(mockSyncCoordinator.pullProgressForNovel("novel-42")).doSuspendableAnswer {
+            delay(2_000L)
+            RemoteReadingProgress(
+                onlineNovelId = "novel-42", chapterNumber = 12, scrollTop = 3_000, updatedAt = 5_000L
+            )
+        }
+
+        val viewModel = openChapter12()
+        advanceUntilIdle()
+        viewModel.flushProgress()
+
+        assertEquals(3_000, viewModel.uiState.value.initialScrollTop)
+        verify(mockSyncCoordinator, never()).persistOnlineAndScheduleSync(any(), any(), any())
+    }
+
+    /** Mở chương mới thì vẫn ghi nhận là chương đang đọc, đúng một lần, kể cả khi server không trả lời. */
+    @Test
+    fun openingNewChapterIsRecordedOnceEvenWhenServerHangs() = runTest {
+        whenever(mockOnlineProgressRepository.getProgress("novel-42")).thenReturn(
+            OnlineReadingProgress(novelId = "novel-42", chapterNumber = 11, updatedAt = 1_000L)
+        )
+        whenever(mockSyncCoordinator.pullProgressForNovel("novel-42")).doSuspendableAnswer { awaitCancellation() }
+
+        val viewModel = openChapter12()
+        advanceTimeBy(6_000L)
+        viewModel.toggleVersion()
+        advanceTimeBy(6_000L)
+        viewModel.flushProgress()
+
+        val payloadCaptor = argumentCaptor<ReadingProgressSyncPayload>()
+        verify(mockSyncCoordinator).persistOnlineAndScheduleSync(
+            onlineProgress = any(),
+            syncPayload = payloadCaptor.capture(),
+            trigger = eq(ReadingProgressSyncTrigger.IMMEDIATE)
+        )
+        assertEquals(12, payloadCaptor.lastValue.chapterNumber)
+        assertEquals("online:novel-42", payloadCaptor.lastValue.syncKey)
+        assertEquals(ReadingProgressSource.ONLINE_CHAPTER_READER, payloadCaptor.lastValue.source)
+    }
+
+    /**
+     * Mở chương 12 của `novel-42` với nội dung tải thành công ở cả hai phiên bản.
+     *
+     * @return ViewModel vừa tạo.
+     */
+    private suspend fun openChapter12(): OnlineChapterReaderViewModel {
+        listOf("translated", "original").forEach { version ->
+            whenever(mockOnlineNovelRepository.getChapterContent("novel-42", 12, version)).thenReturn(
+                Result.success(
+                    OnlineChapterContent(
+                        novelId = "novel-42",
+                        chapterIndex = 12,
+                        version = version,
+                        content = "Đoạn mở đầu chương 12.\n\nĐoạn giữa câu chuyện.\n\nĐoạn kết thúc chương."
+                    )
+                )
+            )
+        }
+        whenever(mockOnlineNovelRepository.getNovelDetail("novel-42")).thenReturn(Result.failure(Exception("skip")))
+        return OnlineChapterReaderViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("novelId" to "novel-42", "chapterIndex" to "12")),
+            onlineNovelRepository = mockOnlineNovelRepository,
+            bookBibleRepository = mockBookBibleRepository,
+            onlineReadingProgressRepository = mockOnlineProgressRepository,
+            readingProgressSyncCoordinator = mockSyncCoordinator
         )
     }
 }

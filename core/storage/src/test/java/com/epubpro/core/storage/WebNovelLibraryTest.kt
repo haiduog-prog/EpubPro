@@ -66,6 +66,23 @@ class WebNovelLibraryTest {
         directory.deleteRecursively()
     }
 
+    /** Mở app sau khi nhập đè sách trong máy: bản EPUB cũ bị xóa, bản đang dùng còn nguyên. */
+    @Test
+    fun leftoverCleanupRemovesReplacedLocalBookFile() = runBlocking {
+        val old = File(directory, "old.epub").apply { writeText("old") }
+        val current = File(directory, "current.epub").apply { writeText("new") }
+        stored["local"] = Book(
+            id = "local", title = "Sách", author = "A", coverPath = null, filePath = current.absolutePath, addedAt = 0L, lastReadAt = 0L
+        )
+        sources.retireFile("local", old.absolutePath)
+        sources.retireFile("local", current.absolutePath)
+
+        library.publishLeftovers()
+
+        assertFalse(old.exists())
+        assertTrue(current.isFile)
+    }
+
     /** Chương được ghi vào database ngay, chỉ xuất hiện trong EPUB sau khi gộp và không bị lặp. */
     @Test
     fun stagedChaptersArePublishedInOrderWithoutDuplicates() = runBlocking {

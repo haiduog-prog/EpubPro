@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.math.abs
 
@@ -111,6 +112,13 @@ class OnlineChapterReaderViewModel @Inject constructor(
     @Volatile
     private var contentLoadedSuccessfully: Boolean = false
     private var scrollSaveJob: Job? = null
+    private var loadJob: Job? = null
+    private var restoreJob: Job? = null
+    private var openingHandled: Boolean = false
+
+    // Vị trí mới nhất đã biết (trên máy hoặc server) đang ở đúng chương này.
+    @Volatile
+    private var chapterAlreadyRecorded: Boolean = false
 
     init {
         restoreSavedScrollPosition()
@@ -124,7 +132,8 @@ class OnlineChapterReaderViewModel @Inject constructor(
      * @param version Phiên bản cần hiển thị (`translated` hoặc `original`).
      */
     fun loadContent(version: String) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, version = version, errorMessage = null) }
             onlineNovelRepository.getChapterContent(novelId, chapterIndex, version)
                 .onSuccess { contentDto ->
@@ -136,11 +145,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
                             errorMessage = null
                         )
                     }
-                    persistProgress(
-                        scrollTop = latestScrollTop,
-                        scrollProgress = latestScrollProgress,
-                        trigger = ReadingProgressSyncTrigger.IMMEDIATE
-                    )
+                    recordChapterOpened()
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -150,6 +155,26 @@ class OnlineChapterReaderViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+    }
+
+    /**
+     * Ghi nhận chương vừa mở là chương đang đọc, đúng một lần cho mỗi màn đọc.
+     *
+     * Chờ kéo vị trí từ server (tối đa [OPEN_SYNC_WAIT_MS]) rồi mới ghi. Nếu vị trí mới nhất đã ở chương này thì
+     * không ghi lại, vì sẽ đóng dấu thời gian mới cho vị trí cũ và đè vị trí mới hơn đọc ở thiết bị khác.
+     */
+    private fun recordChapterOpened() {
+        if (openingHandled) return
+        openingHandled = true
+        viewModelScope.launch {
+            withTimeoutOrNull(OPEN_SYNC_WAIT_MS) { restoreJob?.join() }
+            if (chapterAlreadyRecorded || userHasScrolled) return@launch
+            persistProgress(
+                scrollTop = latestScrollTop,
+                scrollProgress = latestScrollProgress,
+                trigger = ReadingProgressSyncTrigger.IMMEDIATE
+            )
         }
     }
 
@@ -207,6 +232,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
         scrollSaveJob?.cancel()
         // Chưa cuộn kể từ lần lưu trước: lưu lại sẽ đóng dấu thời gian mới cho vị trí cũ và đè tiến độ
         // mới hơn đọc ở thiết bị khác.
+        if (chapterAlreadyRecorded && !userHasScrolled) return
         if (latestScrollTop == lastSavedScrollTop && latestScrollProgress == lastSavedScrollProgress) return
         persistProgress(
             scrollTop = latestScrollTop,
@@ -220,11 +246,12 @@ class OnlineChapterReaderViewModel @Inject constructor(
      * (`GET /api/v1/reader/me/state`) nếu trùng đúng chương hiện tại và người dùng chưa cuộn.
      */
     private fun restoreSavedScrollPosition() {
-        viewModelScope.launch {
+        restoreJob = viewModelScope.launch {
             val saved = onlineReadingProgressRepository.getProgress(novelId)
             var localUpdatedAt = 0L
             if (saved != null) {
                 localUpdatedAt = saved.updatedAt
+                chapterAlreadyRecorded = saved.chapterNumber == chapterIndex
                 if (saved.totalChapters > 0) {
                     totalChapters = saved.totalChapters
                 }
@@ -249,6 +276,9 @@ class OnlineChapterReaderViewModel @Inject constructor(
 
             // Kiểm tra ngầm từ backend xem có vị trí cuộn mới hơn trên cùng chương không
             val remote = readingProgressSyncCoordinator.pullProgressForNovel(novelId)
+            if (remote != null && remote.updatedAt > localUpdatedAt) {
+                chapterAlreadyRecorded = remote.chapterNumber == chapterIndex
+            }
             val remoteAnchor = remote?.let {
                 ReadingParagraphAnchor.fromNullable(it.paragraphIndex, it.paragraphOffset)
             }
@@ -398,6 +428,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
 
     private companion object {
         const val LOCAL_SCROLL_DEBOUNCE_MS = 300L
+        const val OPEN_SYNC_WAIT_MS = 5_000L
         const val MIN_SCROLL_SAVE_DELTA = 0.02f
         const val MIN_SCROLL_TOP_DELTA_PX = 80
     }

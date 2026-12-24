@@ -291,6 +291,7 @@ class EpubStorageManager @Inject constructor(
             }
         }
 
+        downloadVersionFile(files.temporary).delete()
         check(files.completed.isFile) { "Không tìm thấy file EPUB đã hoàn tất" }
         return files.completed
     }
@@ -303,8 +304,39 @@ class EpubStorageManager @Inject constructor(
      * @param novelId Định danh ổn định của truyện online.
      */
     fun clearOnlineDownloadTemporary(novelId: String) {
-        getOnlineDownloadFiles(novelId).temporary.delete()
+        val temporary = getOnlineDownloadFiles(novelId).temporary
+        temporary.delete()
+        downloadVersionFile(temporary).delete()
     }
+
+    /**
+     * Ghi phiên bản file trên server ứng với file tải dở, để lần tải tiếp biết file đã đổi hay chưa.
+     *
+     * @param targetFile File tải dở.
+     * @param version Phiên bản lấy từ phản hồi của server.
+     * @throws java.io.IOException Khi không ghi được file.
+     */
+    internal fun saveDownloadVersion(targetFile: File, version: DownloadVersion) {
+        downloadVersionFile(targetFile).writeText(version.encode())
+    }
+
+    /**
+     * Đọc phiên bản đã ghi cùng file tải dở.
+     *
+     * @param targetFile File tải dở.
+     * @return Phiên bản đã lưu, hoặc null nếu không có (file tải dở từ bản app cũ).
+     */
+    internal fun readDownloadVersion(targetFile: File): DownloadVersion? =
+        downloadVersionFile(targetFile).takeIf { it.isFile }
+            ?.let { file -> runCatching { DownloadVersion.decode(file.readText()) }.getOrNull() }
+
+    /**
+     * Vị trí file ghi phiên bản, đặt cạnh file tải dở.
+     *
+     * @param targetFile File tải dở.
+     * @return File phiên bản, có thể chưa tồn tại.
+     */
+    private fun downloadVersionFile(targetFile: File): File = File(targetFile.path + ".version")
 
     /**
      * Xóa dữ liệu tải tạm và file hoàn tất của một truyện online.
@@ -314,6 +346,7 @@ class EpubStorageManager @Inject constructor(
     fun deleteOnlineDownloadFiles(novelId: String) {
         val files = getOnlineDownloadFiles(novelId)
         files.temporary.delete()
+        downloadVersionFile(files.temporary).delete()
         files.completed.delete()
     }
 

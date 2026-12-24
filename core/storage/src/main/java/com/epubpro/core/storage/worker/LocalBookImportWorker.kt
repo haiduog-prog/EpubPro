@@ -27,6 +27,8 @@ import com.epubpro.core.comic.resolveTitle
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.storage.EpubStorageManager
+import com.epubpro.core.storage.WebNovelMutationLock
+import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.SearchRepository
@@ -35,6 +37,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -64,7 +67,8 @@ class LocalBookImportWorker @AssistedInject constructor(
     private val bookRepository: BookRepository,
     private val searchRepository: SearchRepository,
     private val replacement: LocalBookReplacement,
-    private val storageManager: EpubStorageManager
+    private val storageManager: EpubStorageManager,
+    private val retiredFiles: WebNovelSourceStore
 ) : CoroutineWorker(appContext, workerParams) {
 
     private val notificationManager =
@@ -132,6 +136,7 @@ class LocalBookImportWorker @AssistedInject constructor(
             updateProgress(BookConversionStage.PACKAGING, 92, parsedBook.title)
             val replacementBookId = inputData.getString(KEY_REPLACEMENT_BOOK_ID)
             if (replacementBookId != null) {
+                retirePreviousFile(replacementBookId)
                 replacement.replace(parsedBook, replacementBookId,
                     inputData.getString(KEY_PUBLICATION_IDENTIFIER).orEmpty())
             } else {
@@ -177,6 +182,18 @@ class LocalBookImportWorker @AssistedInject constructor(
             sourceFile.delete()
             deleteUncommittedOutput(outputFile)
             failure(BookConversionErrorCode.INVALID_OR_CORRUPTED_FILE)
+        }
+    }
+
+    /**
+     * Ghi nhận EPUB sắp bị nhập đè để dọn ở lần mở app sau hoặc khi xóa sách. Không xóa ngay vì Reader/TTS có thể
+     * còn đọc bản cũ; nếu nhập đè thất bại thì file vẫn là bản đang dùng và được bỏ qua khi dọn.
+     *
+     * @param bookId ID sách bị nhập đè.
+     */
+    private suspend fun retirePreviousFile(bookId: String) {
+        WebNovelMutationLock.mutex.withLock {
+            bookRepository.getBookById(bookId)?.let { retiredFiles.retireFile(bookId, it.filePath) }
         }
     }
 

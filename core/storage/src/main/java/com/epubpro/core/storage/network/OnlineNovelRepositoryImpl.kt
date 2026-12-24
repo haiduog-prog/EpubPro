@@ -3,6 +3,7 @@ package com.epubpro.core.storage.network
 import android.content.Context
 import androidx.annotation.StringRes
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.storage.DownloadVersion
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.domain.model.*
@@ -18,6 +19,8 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import retrofit2.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -142,7 +145,24 @@ class OnlineNovelRepositoryImpl @Inject constructor(
     }
 
     /**
+     * Lấy phiên bản file EPUB từ header phản hồi tải.
+     *
+     * @param response Phản hồi 200 (toàn bộ file) hoặc 206 (phần còn lại).
+     * @return Phiên bản file trên server.
+     */
+    private fun downloadVersion(response: Response<ResponseBody>): DownloadVersion {
+        val headers = response.headers()
+        val totalBytes = if (response.code() == 206) {
+            headers["Content-Range"]?.substringAfterLast('/')?.toLongOrNull()
+        } else {
+            response.body()?.contentLength()?.takeIf { it > 0L }
+        }
+        return DownloadVersion.of(headers["ETag"], headers["Last-Modified"], totalBytes)
+    }
+
+    /**
      * Tải EPUB theo luồng, hỗ trợ tiếp tục từ file .part sau khi mạng hoặc process bị gián đoạn.
+     * Nếu file trên server đã đổi so với phần tải dở thì tải lại từ đầu thay vì nối hai phiên bản.
      *
      * @param novelId Mã định danh truyện trên backend.
      * @param saveFileName Tên file tương thích với contract cũ; file thực tế dùng tên deterministic theo novelId.
@@ -165,7 +185,9 @@ class OnlineNovelRepositoryImpl @Inject constructor(
                 range = resumeOffset.takeIf { it > 0 }?.let { "bytes=" + it + "-" }
             )
 
-            if (response.code() == 416 && resumeOffset > 0) {
+            val serverFileChanged = resumeOffset > 0 && response.code() == 206 &&
+                storageManager.readDownloadVersion(targetFile)?.conflictsWith(downloadVersion(response)) == true
+            if (resumeOffset > 0 && (response.code() == 416 || serverFileChanged)) {
                 response.body()?.close()
                 response.errorBody()?.close()
                 FileOutputStream(targetFile).use { it.channel.truncate(0) }
@@ -202,6 +224,7 @@ class OnlineNovelRepositoryImpl @Inject constructor(
             if (!append && resumeOffset > 0) {
                 FileOutputStream(targetFile).use { it.channel.truncate(0) }
             }
+            if (!append) storageManager.saveDownloadVersion(targetFile, downloadVersion(response))
             val bodyLength = body.contentLength().takeIf { it > 0L }
             val totalBytes = response.headers()["Content-Range"]
                 ?.substringAfterLast('/')
