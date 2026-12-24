@@ -645,12 +645,17 @@ fun LibraryScreen(
     ) { paddingValues ->
         val listState = rememberLazyListState()
         var shownSort by rememberSaveable { mutableStateOf(uiState.sort) }
-        LaunchedEffect(uiState.sort) {
-            // Danh sách giữ chỗ theo sách đang thấy, nên xếp lại xong phải tự về đầu để thấy thứ tự mới.
-            if (shownSort != uiState.sort) {
-                shownSort = uiState.sort
+        val firstBookId = uiState.books.firstOrNull()?.book?.id
+        var shownFirstBookId by remember { mutableStateOf(firstBookId) }
+        LaunchedEffect(uiState.sort, firstBookId) {
+            // Danh sách giữ chỗ theo sách đang thấy. Xếp lại, hoặc có cuốn vừa đọc chen lên khi đang ở đầu kệ, thì phải
+            // tự về đầu; nếu không cuốn đó bị khuất phía trên.
+            val wasAtTop = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key == shownFirstBookId
+            if (shownSort != uiState.sort || (firstBookId != shownFirstBookId && wasAtTop)) {
                 listState.scrollToItem(0)
             }
+            shownSort = uiState.sort
+            shownFirstBookId = firstBookId
         }
         Column(
             modifier = Modifier
