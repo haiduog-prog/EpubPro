@@ -349,6 +349,15 @@
     <string name="tts_default_book_title">Sách EPUB</string>
     <string name="tts_playing_status">Đang phát audio...</string>
     <string name="tts_paused_status">Tạm dừng audio</string>
+    <string name="tts_loading_status">Đang chuẩn bị nội dung...</string>
+    <string name="tts_ready_status">Sẵn sàng</string>
+    <string name="tts_ready_hint">Bấm nút phát để nghe từ trang đang xem.</string>
+    <string name="tts_error_status">Chưa đọc được</string>
+    <string name="tts_error_choose_voice">Chọn giọng khác</string>
+    <string name="tts_player_header">ĐANG ĐỌC DỞ</string>
+    <string name="tts_player_position_format">Đoạn %1$d / %2$d</string>
+    <string name="tts_voice_ai">Giọng AI</string>
+    <string name="tts_sleep_timer">Hẹn giờ</string>
     <string name="tts_action_play">Phát</string>
     <string name="tts_action_pause">Tạm dừng</string>
     <string name="tts_action_prev">Đoạn trước</string>

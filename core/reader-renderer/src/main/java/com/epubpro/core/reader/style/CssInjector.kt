@@ -259,6 +259,13 @@ object CssInjector {
                     padding-left: 4px !important;
                     transition: background-color 0.3s ease !important;
                 }
+                /* Đã tô riêng câu đang đọc thì đoạn chỉ giữ vạch bên trái. */
+                .tts-active-paragraph.tts-sentence-marked {
+                    background-color: transparent !important;
+                }
+                ::highlight(epubpro-tts-sentence) {
+                    background-color: $ttsHighlightBg;
+                }
                 $scrollbarCss
                 $paginationCss
             </style>
@@ -1680,33 +1687,96 @@ object CssInjector {
                     cleanupCoverOverlay();
                 }, { passive: true });
 
-                window.epubproHighlightTtsParagraph = function(index) {
+                // Chỗ câu TTS vừa đọc, để biết người đọc còn đang xem theo hay đã lật đi chỗ khác.
+                var lastTtsParagraph = -1;
+                var lastTtsFraction = 0;
+                var lastTtsPage = 0;
+
+                // Tô riêng câu đang đọc mà không chèn thẻ vào trang. WebView cũ không hỗ trợ thì trả về false.
+                function markTtsSentence(paragraph, startFraction, endFraction) {
+                    if (!window.CSS || !CSS.highlights || typeof Highlight !== 'function') return false;
+                    var total = walkParagraphText(paragraph, null, -1, -1).total;
+                    if (total <= 0) return false;
+                    var start = walkParagraphText(
+                        paragraph, null, -1, Math.min(total - 1, Math.round(startFraction * total))).found;
+                    var end = walkParagraphText(paragraph, null, -1, Math.round(endFraction * total)).found;
+                    if (!start) return false;
+                    var range = document.createRange();
+                    range.setStart(start.node, start.offset);
+                    if (end) range.setEnd(end.node, end.offset);
+                    else range.setEndAfter(paragraph.lastChild);
+                    CSS.highlights.set('epubpro-tts-sentence', new Highlight(range));
+                    return true;
+                }
+
+                // Đưa trang tới câu đang đọc. Vẫn trong cùng đoạn thì chỉ đi theo khi người đọc còn ở chỗ câu
+                // trước; họ lật đi xem chỗ khác thì để yên tới đoạn kế tiếp.
+                function followTtsSentence(target, index, startFraction, endFraction, shouldFollow) {
+                    var isSameParagraph = index === lastTtsParagraph;
+                    var previousFraction = lastTtsFraction;
+                    var previousPage = lastTtsPage;
+                    lastTtsParagraph = index;
+                    lastTtsFraction = startFraction;
+
+                    if (window.epubproIsHorizontal) {
+                        var pw = window.innerWidth || document.documentElement.clientWidth || 1;
+                        var targetX = target.getBoundingClientRect().left + (window.scrollX || window.pageXOffset || 0);
+                        var startPage = Math.floor(targetX / pw) + 1;
+                        var page = startFraction > 0
+                            ? resolvePageForParagraphPosition(target, startFraction, startPage)
+                            : startPage;
+                        page = Math.min(totalPages, Math.max(1, page));
+                        lastTtsPage = page;
+                        if (!shouldFollow || page === currentPage) return;
+                        if (isSameParagraph && currentPage !== previousPage) return;
+                        // Câu bắt đầu từ trang trước nhưng đọc hết ở trang đang xem thì không cần lật lùi.
+                        var endPage = page < currentPage
+                            ? resolvePageForParagraphPosition(target, Math.max(startFraction, endFraction - 0.001), page)
+                            : page;
+                        if (endPage === currentPage) {
+                            lastTtsPage = currentPage;
+                            return;
+                        }
+                        scrollToPage(page, true);
+                        return;
+                    }
+
+                    if (!shouldFollow) return;
+                    var viewportHeight = window.innerHeight || 1;
+                    if (startFraction <= 0 && target.getBoundingClientRect().height <= viewportHeight * 0.6) {
+                        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        return;
+                    }
+                    if (isSameParagraph) {
+                        var previousRect = getParagraphPointRect(target, previousFraction);
+                        if (previousRect && (previousRect.bottom < 0 || previousRect.top > viewportHeight)) return;
+                    }
+                    var rect = getParagraphPointRect(target, startFraction);
+                    if (!rect || (rect.top >= viewportHeight * 0.1 && rect.top <= viewportHeight * 0.7)) return;
+                    window.scrollBy({ top: rect.top - viewportHeight * 0.3, behavior: 'smooth' });
+                }
+
+                // index < 0 để bỏ tô. startFraction/endFraction là phần đoạn mà câu đang đọc chiếm.
+                window.epubproHighlightTtsParagraph = function(index, startFraction, endFraction, shouldFollow) {
                     try {
                         var paragraphs = getEpubproTtsParagraphs();
                         dbg('TTS_HL', 'index=' + index + ' paragraphs=' + paragraphs.length);
                         
                         var oldElements = document.querySelectorAll('.tts-active-paragraph');
                         for (var i = 0; i < oldElements.length; i++) {
-                            oldElements[i].classList.remove('tts-active-paragraph');
+                            oldElements[i].classList.remove('tts-active-paragraph', 'tts-sentence-marked');
                         }
+                        if (window.CSS && CSS.highlights) CSS.highlights.delete('epubpro-tts-sentence');
                         if (index >= 0 && index < paragraphs.length) {
                             var target = paragraphs[index];
+                            var start = Math.min(1, Math.max(0, Number(startFraction) || 0));
+                            var end = endFraction > start && endFraction < 1 ? Number(endFraction) : 1;
+                            var isMarked = (start > 0 || end < 1) && markTtsSentence(target, start, end);
                             target.classList.add('tts-active-paragraph');
-                            
-                            if (window.epubproIsHorizontal) {
-                                var pw = window.innerWidth || document.documentElement.clientWidth || 1;
-                                var rect = target.getBoundingClientRect();
-                                var targetX = rect.left + (window.scrollX || window.pageXOffset || 0);
-                                var targetPage = Math.floor(targetX / pw) + 1;
-                                targetPage = Math.min(totalPages, Math.max(1, targetPage));
-                                
-                                if (targetPage !== currentPage) {
-                                    scrollToPage(targetPage, true);
-                                }
-                            } else {
-                                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }
+                            if (isMarked) target.classList.add('tts-sentence-marked');
+                            followTtsSentence(target, index, start, end, shouldFollow !== false);
                         } else {
+                            lastTtsParagraph = -1;
                             dbg('TTS_HL_WARN', 'Index out of bounds or negative');
                         }
                     } catch(e) {

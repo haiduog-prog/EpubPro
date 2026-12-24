@@ -33,6 +33,22 @@ class TtsPlaybackCursorResolverTest {
     }
 
     @Test
+    fun `listening starts at the sentence still visible on the page`() {
+        val sentences = listOf(
+            TtsChunk(id = 0, paragraphIndex = 0, text = "Một.", startFraction = 0f, endFraction = 0.4f),
+            TtsChunk(id = 1, paragraphIndex = 0, text = "Hai.", startFraction = 0.4f, endFraction = 0.8f),
+            TtsChunk(id = 2, paragraphIndex = 0, text = "Ba.", startFraction = 0.8f, endFraction = 1f),
+            TtsChunk(id = 3, paragraphIndex = 1, text = "Bốn.")
+        )
+
+        assertEquals(0, TtsPlaybackCursorResolver.startIndexAt(sentences, 0, 0f))
+        assertEquals(1, TtsPlaybackCursorResolver.startIndexAt(sentences, 0, 0.5f))
+        assertEquals(2, TtsPlaybackCursorResolver.startIndexAt(sentences, 0, 0.7999f))
+        assertEquals(3, TtsPlaybackCursorResolver.startIndexAt(sentences, 1, 0f))
+        assertEquals(0, TtsPlaybackCursorResolver.startIndexAt(sentences, 9, 0f))
+    }
+
+    @Test
     fun `empty chapter has no cursor`() {
         assertNull(TtsPlaybackCursorResolver.resolveChunkIndex(emptyList(), 0, 0))
     }

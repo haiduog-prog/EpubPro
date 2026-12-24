@@ -62,10 +62,21 @@ enum class VieNeuQualityPreset(
     }
 }
 
+/**
+ * Một câu hoặc một phần đoạn để đọc thành tiếng.
+ *
+ * @property id Số thứ tự trong chương.
+ * @property paragraphIndex Chỉ số đoạn chứa câu, cùng cách đánh số với trang đọc.
+ * @property text Nội dung cần đọc.
+ * @property startFraction Phần của đoạn đứng trước câu này (`0f..1f`).
+ * @property endFraction Phần của đoạn tính tới hết câu này; `0f..1f` nghĩa là câu chiếm cả đoạn.
+ */
 data class TtsChunk(
     val id: Int,
     val paragraphIndex: Int,
-    val text: String
+    val text: String,
+    val startFraction: Float = 0f,
+    val endFraction: Float = 1f
 )
 
 data class TtsVoice(
@@ -222,7 +233,14 @@ sealed class TtsPlayerState {
         val bookId: String = "",
         val chapterIndex: Int = 0
     ) : TtsPlayerState()
-    data class Error(val message: String) : TtsPlayerState()
+
+    /**
+     * Phiên nghe phải dừng vì lỗi.
+     *
+     * @property message Lý do để hiện cho người dùng.
+     * @property bookId Sách đang nghe lúc lỗi, để màn đọc của sách khác không báo nhầm; rỗng khi không rõ.
+     */
+    data class Error(val message: String, val bookId: String = "") : TtsPlayerState()
 }
 
 enum class SleepTimerOption(val label: String, val minutes: Int) {

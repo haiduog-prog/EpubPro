@@ -55,6 +55,13 @@ internal class TtsChunkFailurePolicy(
     private var consecutiveNativeFailures: Int = 0
 
     /**
+     * Đoạn đầu tiên bị bỏ qua mà chưa đoạn nào sau nó đọc được, `null` nếu không có. Khi phiên phải dừng thì quay
+     * về đây, vì người nghe chưa hề nghe các đoạn đã bỏ qua.
+     */
+    var firstUnheardChunkKey: Any? = null
+        private set
+
+    /**
      * Quyết định hành động tiếp theo khi một đoạn phát lỗi.
      *
      * @param chunkKey Khoá định danh đoạn (ví dụ cặp chương và chỉ số đoạn); đổi khoá sẽ reset lượt thử lại.
@@ -89,6 +96,7 @@ internal class TtsChunkFailurePolicy(
             }
         } else {
             consecutiveNativeFailures++
+            if (firstUnheardChunkKey == null) firstUnheardChunkKey = chunkKey
             if (consecutiveNativeFailures >= maxConsecutiveNativeFailures) {
                 consecutiveNativeFailures = 0
                 TtsChunkFailureDecision.STOP_WITH_ERROR
@@ -110,6 +118,7 @@ internal class TtsChunkFailurePolicy(
         retryChunkKey = null
         retriesForChunk = 0
         consecutiveNativeFailures = 0
+        firstUnheardChunkKey = null
         if (engineIsAi) consecutiveAiFailures = 0
     }
 
@@ -119,6 +128,7 @@ internal class TtsChunkFailurePolicy(
         retriesForChunk = 0
         consecutiveAiFailures = 0
         consecutiveNativeFailures = 0
+        firstUnheardChunkKey = null
     }
 
     companion object {

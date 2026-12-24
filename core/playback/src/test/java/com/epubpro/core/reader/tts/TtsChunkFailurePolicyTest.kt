@@ -47,6 +47,21 @@ class TtsChunkFailurePolicyTest {
     }
 
     @Test
+    fun `stopping points back to the first chunk nobody heard`() {
+        policy.onChunkFailed(KEY_1, TtsChunkFailureKind.TIMEOUT, engineIsAi = false)
+        policy.onChunkSucceeded(engineIsAi = false)
+        assertEquals(null, policy.firstUnheardChunkKey)
+
+        policy.onChunkFailed(KEY_2, TtsChunkFailureKind.TIMEOUT, engineIsAi = false)
+        policy.onChunkFailed(KEY_3, TtsChunkFailureKind.TIMEOUT, engineIsAi = false)
+        assertEquals(
+            TtsChunkFailureDecision.STOP_WITH_ERROR,
+            policy.onChunkFailed(KEY_1, TtsChunkFailureKind.TIMEOUT, engineIsAi = false)
+        )
+        assertEquals(KEY_2, policy.firstUnheardChunkKey)
+    }
+
+    @Test
     fun `successful ai chunk resets the consecutive ai failure count`() {
         failAiChunk(KEY_1)
         failAiChunk(KEY_2)

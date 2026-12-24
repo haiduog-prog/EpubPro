@@ -393,6 +393,7 @@ class TtsService : Service() {
      * @param bookAuthor Tác giả sách.
      * @param parsedChunks Danh sách đoạn văn đã bóc tách từ HTML.
      * @param startIndex Chỉ số đoạn văn bắt đầu đọc.
+     * @param startFraction Phần của đoạn đã trôi qua đầu trang, để không đọc lại từ đầu một đoạn dài.
      * @param chapterIndex Chỉ số chương.
      * @param chapterTitle Tiêu đề chương.
      * @param preferAiContent `true` nếu đang đọc bản AI thuần Việt.
@@ -403,6 +404,7 @@ class TtsService : Service() {
         bookAuthor: String,
         parsedChunks: List<TtsChunk>,
         startIndex: Int = 0,
+        startFraction: Float = 0f,
         chapterIndex: Int = 0,
         chapterTitle: String = "",
         preferAiContent: Boolean = false
@@ -447,9 +449,7 @@ class TtsService : Service() {
             if (loadGeneration != playbackGeneration) return@launch
 
             updateActiveChunks(segmentedChunks)
-            currentIndex = chunks.indexOfFirst { it.paragraphIndex >= startIndex }
-                .takeIf { it >= 0 }
-                ?: 0
+            currentIndex = TtsPlaybackCursorResolver.startIndexAt(chunks, startIndex, startFraction)
             markListeningPositionSaved()
             rebuildEstimatedTimeline(activeSettings.speed)
             saveCurrentSnapshot(currentChunkStartPositionMs)
@@ -743,8 +743,29 @@ class TtsService : Service() {
                 playCurrentChunk()
             }
             TtsChunkFailureDecision.SKIP_CHUNK -> advancePastCurrentSentence()
-            TtsChunkFailureDecision.STOP_WITH_ERROR -> showPlaybackError(message)
+            TtsChunkFailureDecision.STOP_WITH_ERROR -> {
+                returnToFirstUnheardChunk()
+                showPlaybackError(message)
+            }
         }
+    }
+
+    /**
+     * Đưa chỗ nghe về đoạn đầu tiên bị bỏ qua vì lỗi, để không lưu và không phát tiếp từ chỗ chưa hề nghe tới.
+     * Đoạn đó ở chương trước thì về đầu chương hiện tại, vì nội dung chương trước không còn trong bộ nhớ.
+     */
+    private fun returnToFirstUnheardChunk() {
+        val unheard = chunkFailurePolicy.firstUnheardChunkKey as? ChunkKey ?: return
+        currentIndex = if (unheard.chapterIndex == currentChapterIndex) {
+            unheard.chunkIndex.coerceIn(0, chunks.lastIndex.coerceAtLeast(0))
+        } else {
+            0
+        }
+        preferencesManager.saveLastTtsChunkIndex(
+            bookId,
+            currentChapterIndex,
+            chunks.getOrNull(currentIndex)?.paragraphIndex ?: 0
+        )
     }
 
     /** Xoá trạng thái chịu lỗi và fallback giọng hệ thống của phiên trước. */
@@ -1765,7 +1786,7 @@ class TtsService : Service() {
         playbackStartedAtElapsedRealtimeMs = null
         isRestoringSnapshot = false
 
-        _playerState.value = TtsPlayerState.Error(message)
+        _playerState.value = TtsPlayerState.Error(message, bookId)
         publishWidgetState()
         mediaSessionManager.updateErrorState(
             positionMs = currentTimelinePositionMs,

@@ -54,3 +54,13 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Lùi chương khi cuộn dọc giờ mở ở cuối chương trước. Trước đây luôn mở ở đầu chương.
 - Dòng "Chương 52 / 150" ở chân trang có nền, không còn đè lên chữ khi cuộn dọc.
 - Kiểm tra: 8 unit test mới; thử trên máy cả hai chiều, chương đầu, chương cuối, và lật ngang qua ranh giới chương.
+
+### 8. Nghe truyện: theo từng câu, báo lỗi rõ
+- Tô đúng câu đang đọc thay vì tô cả đoạn. Đoạn đang đọc vẫn có vạch bên trái.
+- Đoạn dài vắt qua hai trang thì trang tự lật khi câu đọc sang trang sau. Trước đây phải đợi hết đoạn mới lật.
+- Lật đi xem chỗ khác trong lúc nghe thì không bị kéo về ngay, tới đoạn mới mới theo tiếp.
+- Bấm nghe thì bắt đầu từ câu đầu tiên trên trang đang xem, không đọc lại từ đầu đoạn ở trang trước.
+- Dừng nghe thì bỏ vệt tô. Trước đây vệt tô nằm lại trên trang.
+- Giọng đọc hỏng thì màn nghe và thanh nghe báo lý do, có nút "Chọn giọng khác" và "Thử lại". Trước đây màn trống trơn.
+- Giọng đọc hỏng thì giữ nguyên chỗ nghe. Trước đây mỗi lần bấm phát bị nhảy qua hai câu.
+- Kiểm tra: 3 unit test mới; thử trên máy việc tô câu, lật trang, cuộn dọc và lỗi giọng đọc. **Chưa nghe thử được bằng giọng thật**, vì máy đang cắm không có giọng đọc nào dùng được.

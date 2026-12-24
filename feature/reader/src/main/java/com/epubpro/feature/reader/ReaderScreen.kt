@@ -334,9 +334,12 @@ fun ReaderScreen(
             }
         } else if (uiState.chapters.isNotEmpty()) {
             if (uiState.displayedChapterHtml.isNotEmpty()) {
-                val activeChunkIndex =
-                    (uiState.ttsPlayerState as? TtsPlayerState.Playing)?.currentChunk?.paragraphIndex
-                        ?: (uiState.ttsPlayerState as? TtsPlayerState.Paused)?.currentChunk?.paragraphIndex
+                val activeTtsChunk = when (val state = uiState.ttsPlayerState) {
+                    is TtsPlayerState.Preparing -> state.currentChunk
+                    is TtsPlayerState.Playing -> state.currentChunk
+                    is TtsPlayerState.Paused -> state.currentChunk
+                    else -> null
+                }
 
                 EpubProWebView(
                     htmlContent = uiState.displayedChapterHtml,
@@ -356,7 +359,7 @@ fun ReaderScreen(
                     pageBackgroundColor = readerBgColor.toArgb(),
                     accentColor = readerAccentColor.toArgb(),
                     filterPreferences = uiState.filterPreferences,
-                    activeTtsParagraphIndex = activeChunkIndex,
+                    activeTtsChunk = activeTtsChunk,
                     onPageTapped = viewModel::toggleControls,
                     onPageChanged = viewModel::updatePageMetrics,
                     onNextChapter = viewModel::nextChapter,

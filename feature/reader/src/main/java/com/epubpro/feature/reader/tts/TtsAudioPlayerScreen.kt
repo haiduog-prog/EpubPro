@@ -121,7 +121,7 @@ fun TtsAudioPlayerScreen(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "ĐANG ĐỌC DỞ",
+                    text = stringResource(R.string.tts_player_header),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = onSurfaceVariantColor,
@@ -157,12 +157,14 @@ fun TtsAudioPlayerScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = author.ifEmpty { "Tác giả EpubPro" },
-                            fontSize = 13.sp,
-                            color = onSurfaceVariantColor
-                        )
+                        if (author.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = author,
+                                fontSize = 13.sp,
+                                color = onSurfaceVariantColor
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(16.dp))
@@ -197,23 +199,27 @@ fun TtsAudioPlayerScreen(
                 colors = CardDefaults.cardColors(containerColor = surfaceColor),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                Column(
+                if (playerState is TtsPlayerState.Error) {
+                    PlaybackErrorContent(
+                        message = playerState.message,
+                        onRetry = onPlayPause,
+                        onChooseVoice = onOpenSetup
+                    )
+                } else Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(20.dp)
                 ) {
-                    val currentText = when (playerState) {
-                        is TtsPlayerState.Preparing -> playerState.currentChunk.text
-                        is TtsPlayerState.Playing -> playerState.currentChunk.text
-                        is TtsPlayerState.Paused -> playerState.currentChunk.text
+                    val currentText = when {
+                        playerState is TtsPlayerState.Loading -> stringResource(R.string.tts_loading_status)
+                        currentChunkText.isEmpty() -> stringResource(R.string.tts_ready_hint)
                         else -> currentChunkText
                     }
 
-                    val currentChunkInfo = when (playerState) {
-                        is TtsPlayerState.Preparing -> "Đoạn ${playerState.currentChunkIndex + 1} / ${playerState.totalChunks}"
-                        is TtsPlayerState.Playing -> "Đoạn ${playerState.currentChunkIndex + 1} / ${playerState.totalChunks}"
-                        is TtsPlayerState.Paused -> "Đoạn ${playerState.currentChunkIndex + 1} / ${playerState.totalChunks}"
-                        else -> "Đoạn 0 / 0"
+                    val currentChunkInfo = if (currentChunkText.isEmpty()) {
+                        ""
+                    } else {
+                        stringResource(R.string.tts_player_position_format, currentChunkIndex + 1, totalChunks)
                     }
 
                     Row(
@@ -224,7 +230,9 @@ fun TtsAudioPlayerScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(text = "“ ", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = primaryColor)
                             Text(
-                                text = "Đang đọc",
+                                text = stringResource(
+                                    if (currentChunkText.isEmpty()) R.string.tts_ready_status else R.string.reader_reading_now
+                                ),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = primaryColor
@@ -354,7 +362,7 @@ fun TtsAudioPlayerScreen(
                 ) {
                     Icon(imageVector = Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp), tint = onSurfaceVariantColor)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = if (settings.isAiVoice) "Giọng AI" else "Giọng hệ thống", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = onSurfaceColor)
+                    Text(text = stringResource(if (settings.isAiVoice) R.string.tts_voice_ai else R.string.profile_voice_system), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = onSurfaceColor)
                 }
 
                 // Sleep Timer Button
@@ -369,7 +377,11 @@ fun TtsAudioPlayerScreen(
                         Icon(imageVector = Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(18.dp), tint = onSurfaceVariantColor)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (selectedSleepTimer == SleepTimerOption.OFF) "Hẹn giờ" else selectedSleepTimer.label,
+                            text = if (selectedSleepTimer == SleepTimerOption.OFF) {
+                                stringResource(R.string.tts_sleep_timer)
+                            } else {
+                                selectedSleepTimer.label
+                            },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = onSurfaceColor
@@ -391,6 +403,52 @@ fun TtsAudioPlayerScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Nội dung thẻ khi giọng đọc hỏng: nói lý do và cho thử lại hoặc đổi giọng ngay tại chỗ.
+ *
+ * @param message Lý do lỗi.
+ * @param onRetry Đọc lại từ đúng chỗ đang nghe.
+ * @param onChooseVoice Mở phần thiết lập giọng đọc.
+ */
+@Composable
+private fun PlaybackErrorContent(message: String, onRetry: () -> Unit, onChooseVoice: () -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.VoiceOverOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.tts_error_status),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onChooseVoice, shape = RoundedCornerShape(12.dp)) {
+                Text(stringResource(R.string.tts_error_choose_voice))
+            }
+            OutlinedButton(onClick = onRetry, shape = RoundedCornerShape(12.dp)) {
+                Text(stringResource(R.string.reader_retry))
             }
         }
     }

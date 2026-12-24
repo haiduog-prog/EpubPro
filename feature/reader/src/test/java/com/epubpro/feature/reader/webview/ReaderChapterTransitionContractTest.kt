@@ -42,7 +42,7 @@ class ReaderChapterTransitionContractTest {
     fun chapterReloadStartsOnlyAfterCoverGetsAComposeFrame() {
         val transitionEffect = source
             .substringAfter("LaunchedEffect(transitionCover?.token)")
-            .substringBefore("LaunchedEffect(activeTtsParagraphIndex)")
+            .substringBefore("LaunchedEffect(activeTtsChunk, layoutReadyGeneration)")
 
         assertAppearsInOrder(
             transitionEffect,

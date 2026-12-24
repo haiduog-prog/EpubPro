@@ -32,7 +32,7 @@ fun TtsMiniPlayerBar(
     onPlayPause: () -> Unit,
     onClose: () -> Unit
 ) {
-    if (playerState is TtsPlayerState.Idle || playerState is TtsPlayerState.Error) return
+    if (playerState is TtsPlayerState.Idle) return
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
@@ -44,6 +44,7 @@ fun TtsMiniPlayerBar(
         is TtsPlayerState.Preparing -> playerState.currentChunk.text
         is TtsPlayerState.Playing -> playerState.currentChunk.text
         is TtsPlayerState.Paused -> playerState.currentChunk.text
+        is TtsPlayerState.Error -> playerState.message
         else -> ""
     }
 
@@ -90,10 +91,17 @@ fun TtsMiniPlayerBar(
                     .clickable { onExpand() }
             ) {
                 Text(
-                    text = if (isPlaying) stringResource(R.string.tts_playing_status) else stringResource(R.string.tts_paused_status),
+                    text = stringResource(
+                        when {
+                            isPlaying -> R.string.tts_playing_status
+                            playerState is TtsPlayerState.Loading -> R.string.tts_loading_status
+                            playerState is TtsPlayerState.Error -> R.string.tts_error_status
+                            else -> R.string.tts_paused_status
+                        }
+                    ),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = primaryColor
+                    color = if (playerState is TtsPlayerState.Error) MaterialTheme.colorScheme.error else primaryColor
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(

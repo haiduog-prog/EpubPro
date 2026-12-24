@@ -633,6 +633,7 @@ class ReaderViewModel @Inject constructor(
                     is TtsPlayerState.Playing -> if (state.bookId == bookId) state else TtsPlayerState.Idle
                     is TtsPlayerState.Paused -> if (state.bookId == bookId) state else TtsPlayerState.Idle
                     is TtsPlayerState.Completed -> if (state.bookId == bookId) state else TtsPlayerState.Idle
+                    is TtsPlayerState.Error -> if (state.bookId == bookId) state else TtsPlayerState.Idle
                     else -> state
                 }
 
@@ -2744,6 +2745,9 @@ class ReaderViewModel @Inject constructor(
             bookAuthor = state.book?.author ?: "Unknown",
             parsedChunks = chunks,
             startIndex = validIndex,
+            // Chỗ nghe đã lưu có thể nằm giữa trang; chỉ dùng phần đoạn khi đó đúng là đoạn đầu trang.
+            startFraction = state.firstVisibleParagraphFraction
+                .takeIf { validIndex == state.firstVisibleParagraphIndex } ?: 0f,
             chapterIndex = state.currentChapterIndex,
             chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
             preferAiContent = state.contentVersion == ReaderContentVersion.AI

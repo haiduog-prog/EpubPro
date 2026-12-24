@@ -47,6 +47,7 @@ import com.epubpro.core.reader.style.CssInjector
 import com.epubpro.domain.model.ContentFilterPreferences
 import kotlinx.coroutines.Dispatchers
 import com.epubpro.domain.model.ReaderSettings
+import com.epubpro.domain.model.TtsChunk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -251,7 +252,7 @@ private fun WebView.captureTransitionFrame(
  * @param pageBackgroundColor Màu nền trang đọc (ARGB), vẽ trước khi HTML hiện ra để không chớp màu khác.
  * @param accentColor Màu nhấn của giao diện (ARGB), dùng tô đoạn TTS đang đọc.
  * @param filterPreferences Cấu hình bộ lọc từ ngữ nhạy cảm.
- * @param activeTtsParagraphIndex Chỉ số đoạn văn đang được TTS đọc và tô màu highlight.
+ * @param activeTtsChunk Câu TTS đang đọc để tô sáng và lật trang theo, `null` khi không nghe.
  * @param onPageTapped Callback gọi khi người dùng nhấp chạm vào vùng giữa màn hình để ẩn/hiện thanh công cụ.
  * @param onPageChanged Callback báo chỉ số trang hiện tại, tổng số trang, index đoạn văn hiển thị đầu tiên và
  *        `chapterReloadToken` của nội dung mà trang đang giữ.
@@ -288,7 +289,7 @@ fun EpubProWebView(
     pageBackgroundColor: Int,
     accentColor: Int,
     filterPreferences: ContentFilterPreferences = ContentFilterPreferences(),
-    activeTtsParagraphIndex: Int? = null,
+    activeTtsChunk: TtsChunk? = null,
     onPageTapped: () -> Unit,
     onPageChanged: (currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int, reloadToken: Int) -> Unit,
     canOpenNextChapter: () -> Boolean = { true },
@@ -589,13 +590,21 @@ fun EpubProWebView(
         }
     }
 
-    LaunchedEffect(activeTtsParagraphIndex) {
-        if (activeTtsParagraphIndex != null && webViewRef != null) {
-            webViewRef?.evaluateJavascript(
-                "if (typeof epubproHighlightTtsParagraph === 'function') { epubproHighlightTtsParagraph($activeTtsParagraphIndex); }",
-                null
-            )
-        }
+    // Câu đã đưa lên trang. Khởi tạo bằng câu đang đọc lúc mở Reader để việc mở sách không bị kéo khỏi chỗ đọc.
+    var shownTtsChunk by remember { mutableStateOf(activeTtsChunk) }
+    LaunchedEffect(activeTtsChunk, layoutReadyGeneration) {
+        val webView = webViewRef ?: return@LaunchedEffect
+        // Trang chưa dựng xong thì chờ; khi xong layoutReadyGeneration đổi và effect chạy lại.
+        if (layoutReadyGeneration == 0 || layoutReadyGeneration != currentLoadedGeneration) return@LaunchedEffect
+        val isNewChunk = activeTtsChunk != shownTtsChunk
+        shownTtsChunk = activeTtsChunk
+        val arguments = activeTtsChunk
+            ?.let { "${it.paragraphIndex}, ${it.startFraction}, ${it.endFraction}, $isNewChunk" }
+            ?: "-1"
+        webView.evaluateJavascript(
+            "if (typeof epubproHighlightTtsParagraph === 'function') { epubproHighlightTtsParagraph($arguments); }",
+            null
+        )
     }
 
     DisposableEffect(Unit) {

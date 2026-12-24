@@ -94,12 +94,17 @@ object TtsTextParser {
             for (paragraph in paragraphTexts(htmlContent)) {
                 val plainText = paragraph.replace(Regex("\\s+"), " ").trim()
                 if (plainText.isNotBlank() && plainText.length > 1) {
+                    var searchFrom = 0
                     splitTextForSpeech(plainText).forEach { speechText ->
+                        val start = plainText.indexOf(speechText, searchFrom).coerceAtLeast(searchFrom)
+                        searchFrom = (start + speechText.length).coerceAtMost(plainText.length)
                         chunks.add(
                             TtsChunk(
                                 id = chunkId++,
                                 paragraphIndex = paragraphIndex,
-                                text = speechText
+                                text = speechText,
+                                startFraction = start.toFloat() / plainText.length,
+                                endFraction = searchFrom.toFloat() / plainText.length
                             )
                         )
                     }
