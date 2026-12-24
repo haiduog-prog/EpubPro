@@ -39,6 +39,47 @@ class EpubEngineLongBookIndexTest {
         assertEquals((0 until chapterCount).toList(), search.indexed)
     }
 
+    /** Tiếp tục từ giữa sách: không lập lại chương trước, đúng thứ tự, và điểm dừng báo ra luôn tăng tới chương cuối. */
+    @Test
+    fun resumesFromGivenChapterInOrder() = runBlocking {
+        val file = writeLongEpub(tempFolder.newFile("resume.epub"), chapterCount = 105, charsPerChapter = 200)
+        val context = mock(Context::class.java)
+        `when`(context.filesDir).thenReturn(Files.createTempDirectory("epub_resume_index").toFile())
+        val search = CountingSearchRepository()
+        val checkpoints = mutableListOf<Int>()
+
+        EpubEngine(context).indexBookContentResumable(file, "book", search, startChapterIndex = 7) { checkpoints += it }
+
+        assertEquals((7 until 105).toList(), search.indexed)
+        assertEquals(checkpoints.sorted().distinct(), checkpoints)
+        assertEquals(104, checkpoints.last())
+        assertEquals("Chương 8", search.titles.first())
+    }
+
+    /** Mục lục ghi đường dẫn khác chữ hoa hoặc thiếu thư mục cha vẫn lấy đúng tên chương. */
+    @Test
+    fun matchesTitlesWhenContentsPathsDiffer() = runBlocking {
+        val file = tempFolder.newFile("toc.epub")
+        val nav = """<html><body><nav epub:type="toc"><ol><li><a href="/text/A.XHTML">Tên A</a></li><li><a href="/b.xhtml">Tên B</a></li></ol></nav></body></html>"""
+        ZipOutputStream(FileOutputStream(file)).use { zip ->
+            mapOf(
+                "META-INF/container.xml" to """<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>""",
+                "OEBPS/content.opf" to """<package><manifest><item id="n" href="nav.xhtml" properties="nav"/><item id="a" href="text/a.xhtml"/><item id="b" href="text/b.xhtml"/><item id="c" href="text/c.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>""",
+                "OEBPS/nav.xhtml" to nav,
+                "OEBPS/text/a.xhtml" to "<html><body>a</body></html>",
+                "OEBPS/text/b.xhtml" to "<html><body>b</body></html>",
+                "OEBPS/text/c.xhtml" to "<html><head><title>Tên C</title></head><body>c</body></html>"
+            ).forEach { (name, content) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray())
+            }
+        }
+        val context = mock(Context::class.java)
+        `when`(context.filesDir).thenReturn(Files.createTempDirectory("epub_toc").toFile())
+
+        assertEquals(listOf("Tên A", "Tên B", "Tên C"), EpubEngine(context).extractChapterHeaders(file).map { it.title })
+    }
+
     /**
      * Ghi EPUB tối giản theo luồng để không giữ toàn bộ nội dung trong RAM khi chạy test.
      *
@@ -77,13 +118,14 @@ class EpubEngineLongBookIndexTest {
     /** Repository giả chỉ ghi lại chỉ số chương được đánh chỉ mục, bỏ nội dung để tiết kiệm RAM. */
     private class CountingSearchRepository : SearchRepository {
         val indexed = mutableListOf<Int>()
+        val titles = mutableListOf<String>()
 
         override fun searchInBook(bookId: String, query: String): Flow<BookSearchProgress> = emptyFlow()
 
         override suspend fun clearIndexForBook(bookId: String) = indexed.clear()
 
         override suspend fun indexBookContent(bookId: String, chapters: List<Pair<Int, Pair<String, String>>>) {
-            chapters.forEach { indexed += it.first }
+            chapters.forEach { indexed += it.first; titles += it.second.first }
         }
     }
 }

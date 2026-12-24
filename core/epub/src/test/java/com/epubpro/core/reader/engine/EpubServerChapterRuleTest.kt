@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Random
 
 /** Kiểm tra quy tắc bỏ mục spine gần như không có chữ, khớp backend Web Reader. */
 class EpubServerChapterRuleTest {
@@ -38,5 +39,25 @@ class EpubServerChapterRuleTest {
 
         assertEquals(13, EpubServerChapterRule.serverTextLength(html))
         assertFalse(EpubServerChapterRule.countsAsServerChapter(html))
+    }
+
+    /** Đường trả lời nhanh phải luôn cho cùng kết quả với cách đếm đầy đủ, kể cả với HTML lạ hoặc hỏng. */
+    @Test
+    fun quickAnswerAlwaysMatchesFullCount() {
+        val pieces = listOf(
+            "<body>", "<BODY class='a'>", "</body>", "<head>", "</head>", "<title>Tiêu đề rất dài của chương này</title>",
+            "<script>", "</script>", "<style>", "</style >", "<noscript>", "</noscript>", "<!--", "-->", "<p>", "</p>", "<br/>",
+            "chữ thường", "mười ký tự", " ", "\n", "&nbsp;", "&amp;", "& không phải entity", "&lt;p&gt;", "<", ">", "<bodyguard>",
+            "<img alt='chữ trong thuộc tính'/>", "𠀀𠀁𠀂", "<scripted>"
+        )
+        val random = Random(11)
+        repeat(20_000) {
+            val html = buildString { repeat(1 + random.nextInt(12)) { append(pieces[random.nextInt(pieces.size)]) } }
+            assertEquals(
+                html,
+                EpubServerChapterRule.serverTextLength(html) >= EpubServerChapterRule.MIN_SERVER_CHAPTER_TEXT_LENGTH,
+                EpubServerChapterRule.countsAsServerChapter(html)
+            )
+        }
     }
 }

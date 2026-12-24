@@ -238,7 +238,7 @@ object PlainTextBookParser {
         var previousLength = 0
         lines.forEach { line ->
             val text = line.trim()
-            if (text.isEmpty() || RULE_LINE.matches(text)) {
+            if (text.isEmpty() || text.first() in RULE_CHARS && RULE_LINE.matches(text)) {
                 flush(current, paragraphs)
                 return@forEach
             }
@@ -329,6 +329,7 @@ object PlainTextBookParser {
 
     /** Dòng kẻ trang trí; "***" và "......" được giữ vì là dấu ngắt cảnh và lời thoại im lặng. */
     private val RULE_LINE = Regex("^[=\\-_~#+—–\\s]{3,}$")
+    private const val RULE_CHARS = "=-_~#+—–"
 
     private const val SENTENCE_ENDINGS = ".!?…:;,\"”»。！？”"
     private const val PARAGRAPH_ENDINGS = ".!?…:;\"”»’')]*。！？：；」』"

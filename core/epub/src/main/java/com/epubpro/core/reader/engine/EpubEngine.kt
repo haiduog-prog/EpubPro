@@ -7,6 +7,10 @@ import com.epubpro.domain.repository.SearchRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
@@ -270,14 +274,12 @@ class EpubEngine @Inject constructor(
             ZipFile(file).use { zip ->
                 val parsed = EpubPackageStructureParser.parseStructure(zip)
                 val tocTitles = parsed.chapterTitles
+                val tocLookup by lazy(LazyThreadSafetyMode.NONE) { TocTitleLookup(tocTitles) }
 
                 parsed.orderedEntries.forEachIndexed { index, entry ->
                     val rawTitle = tocTitles[entry.name]
                         ?: tocTitles[entry.name.substringAfterLast('/')]
-                        ?: tocTitles.entries.firstOrNull {
-                            entry.name.equals(it.key, ignoreCase = true) ||
-                                entry.name.endsWith("/${it.key}", ignoreCase = true)
-                        }?.value
+                        ?: tocLookup.find(entry.name)
                         ?: try {
                             val buffer = ByteArray(8192)
                             val readBytes = zip.getInputStream(entry).use { it.read(buffer, 0, buffer.size) }
@@ -404,9 +406,19 @@ class EpubEngine @Inject constructor(
         }
         ZipFile(file).use { zip ->
             val parsed = EpubPackageStructureParser.parseStructure(zip)
-            val indexedChapters = mutableListOf<Pair<Int, Pair<String, String>>>()
-            var lastProcessedIndex = startChapterIndex - 1
+            val pending = mutableListOf<Pair<Int, String>>()
+            var pendingChars = 0
             var totalExtractedChars = 0L
+
+            suspend fun flush() {
+                val chapters = extractPlainTexts(pending) { index, html -> chapterTitle(parsed, index, html) }
+                val lastIndex = pending.lastOrNull()?.first
+                pending.clear()
+                pendingChars = 0
+                if (chapters.isEmpty() || lastIndex == null) return
+                searchRepository.indexBookContent(bookId, chapters)
+                onChapterIndexed(lastIndex)
+            }
 
             parsed.orderedEntries.forEachIndexed { index, entry ->
                 if (index < startChapterIndex) return@forEachIndexed
@@ -426,34 +438,52 @@ class EpubEngine @Inject constructor(
                             "Tổng dung lượng giải nén vượt quá giới hạn an toàn (${EpubReadLimits.MAX_TOTAL_EXTRACTED_BYTES} bytes)"
                         )
                     }
-                    val plainText = stripHtmlTags(rawHtml)
-                    val title = parsed.chapterTitles[entry.name]
-                        ?: extractXmlTag(rawHtml, "title")
-                        ?: extractXmlTag(rawHtml, "h1")
-                        ?: "Chương " + (index + 1)
-                    indexedChapters.add(index to (title to plainText))
-                    lastProcessedIndex = index
-
-                    if (indexedChapters.size >= 5) {
-                        searchRepository.indexBookContent(bookId, indexedChapters.toList())
-                        indexedChapters.clear()
-                        onChapterIndexed(lastProcessedIndex)
-                    }
+                    pending += index to rawHtml
+                    pendingChars += rawHtml.length
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: TotalExtractedBudgetExceededException) {
                     throw error
                 } catch (_: Exception) {
-                    lastProcessedIndex = index
+                    // Chương hỏng không làm mất chỉ mục của các chương khác.
                 }
+                if (pending.size >= INDEX_BATCH_CHAPTERS || pendingChars >= INDEX_BATCH_CHARS) flush()
             }
-
-            if (indexedChapters.isNotEmpty()) {
-                searchRepository.indexBookContent(bookId, indexedChapters.toList())
-                onChapterIndexed(lastProcessedIndex)
-            }
+            flush()
         }
     }
+
+    /**
+     * Bóc chữ của một đợt chương, chạy song song vì đây là phần tốn CPU nhất khi đánh chỉ mục.
+     *
+     * @param chapters Chỉ số và HTML của từng chương.
+     * @param titleOf Lấy tiêu đề từ chỉ số và HTML.
+     * @return Chỉ số, tiêu đề và chữ của từng chương theo thứ tự; chương không bóc được thì bỏ qua.
+     */
+    private suspend fun extractPlainTexts(
+        chapters: List<Pair<Int, String>>,
+        titleOf: (index: Int, html: String) -> String
+    ): List<Pair<Int, Pair<String, String>>> = coroutineScope {
+        chapters.map { (index, html) ->
+            async(textExtraction) {
+                runCatching { index to (titleOf(index, html) to stripHtmlTags(html)) }.getOrNull()
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    /**
+     * Tiêu đề chương dùng trong chỉ mục tìm kiếm.
+     *
+     * @param parsed Cấu trúc sách.
+     * @param index Chỉ số chương trong spine.
+     * @param html Nội dung chương.
+     * @return Tiêu đề trong mục lục, không có thì lấy trong chương.
+     */
+    private fun chapterTitle(parsed: ParsedEpubStructure, index: Int, html: String): String =
+        parsed.chapterTitles[parsed.orderedEntries[index].name]
+            ?: extractXmlTag(html, "title")
+            ?: extractXmlTag(html, "h1")
+            ?: "Chương " + (index + 1)
 
     private fun extractXmlTag(xml: String, tagName: String): String? {
         val regex = "(?i)<$tagName[^>]*>(.*?)</$tagName>".toRegex(RegexOption.DOT_MATCHES_ALL)
@@ -462,7 +492,7 @@ class EpubEngine @Inject constructor(
 
     private fun stripHtmlTags(html: String): String {
         return Jsoup.parse(html).apply { select("script, style").remove() }.text()
-            .replace("\\s+".toRegex(), " ")
+            .replace(WHITESPACE, " ")
             .trim()
     }
 
@@ -486,6 +516,41 @@ class EpubEngine @Inject constructor(
         }
 
         return title.trim().removeSuffix("-").removeSuffix("|").trim()
+    }
+
+    /**
+     * Tìm tiêu đề mục lục khi đường dẫn trong mục lục khác tên entry về chữ hoa hoặc thiếu thư mục cha.
+     *
+     * @param titles Tiêu đề theo đường dẫn, theo thứ tự trong mục lục.
+     */
+    private class TocTitleLookup(titles: Map<String, String>) {
+        private val byPath = HashMap<String, IndexedValue<String>>().apply {
+            titles.entries.forEachIndexed { index, (path, title) -> putIfAbsent(path.lowercase(), IndexedValue(index, title)) }
+        }
+
+        /**
+         * Tìm tiêu đề có đường dẫn trùng cả tên entry hoặc trùng phần cuối sau một dấu `/`.
+         *
+         * @param entryName Tên entry trong file EPUB.
+         * @return Tiêu đề đứng trước nhất trong mục lục, hoặc `null` nếu không có.
+         */
+        fun find(entryName: String): String? {
+            val path = entryName.lowercase()
+            val suffixes = generateSequence(path) { it.substringAfter('/', "").takeIf(String::isNotEmpty) }
+            return suffixes.mapNotNull(byPath::get).minByOrNull { it.index }?.value
+        }
+    }
+
+    private companion object {
+        val WHITESPACE = Regex("\\s+")
+
+        /** Chừa nhân CPU cho giọng đọc: truyện thường được tải và nhập trong lúc đang nghe. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val textExtraction = Dispatchers.Default.limitedParallelism((Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3))
+
+        /** Mỗi đợt ghi là một transaction; đợt quá nhỏ làm truyện vài nghìn chương ghi hàng trăm lần. */
+        const val INDEX_BATCH_CHAPTERS = 40
+        const val INDEX_BATCH_CHARS = 1_000_000
     }
 
     private class TotalExtractedBudgetExceededException(message: String) : IllegalStateException(message)

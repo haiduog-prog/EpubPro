@@ -152,6 +152,8 @@ class LocalBookImportWorker @AssistedInject constructor(
                     inputData.getString(KEY_PUBLICATION_IDENTIFIER).orEmpty())
             } else {
                 bookRepository.insertBook(parsedBook)
+                // Sách đã đọc được; báo ID để nơi đang chờ mở ngay, không phải đợi lập chỉ mục tìm kiếm.
+                updateProgress(BookConversionStage.PACKAGING, 93, parsedBook.title, readyBook = parsedBook)
                 epubEngine.indexBookContent(conversion.epubFile, parsedBook.id, searchRepository)
             }
             updateProgress(BookConversionStage.PACKAGING, 95, parsedBook.title)
@@ -329,9 +331,10 @@ class LocalBookImportWorker @AssistedInject constructor(
      * @param stage Giai đoạn converter đang thực hiện.
      * @param progress Phần trăm hoàn thành.
      * @param title Tên file hoặc tiêu đề sách hiển thị.
+     * @param readyBook Sách đã nằm trong thư viện và chỉ còn chờ lập chỉ mục, null khi chưa tới bước đó.
      */
-    private suspend fun updateProgress(stage: BookConversionStage, progress: Int, title: String) {
-        val step = when (stage) {
+    private suspend fun updateProgress(stage: BookConversionStage, progress: Int, title: String, readyBook: Book? = null) {
+        val step = if (readyBook != null) appContext.getString(R.string.book_conversion_notification_indexing) else when (stage) {
             BookConversionStage.VALIDATING -> appContext.getString(R.string.book_conversion_notification_starting)
             BookConversionStage.DECODING -> appContext.getString(R.string.book_conversion_notification_decoding, progress)
             BookConversionStage.PACKAGING, BookConversionStage.VALIDATING_EPUB -> appContext.getString(R.string.book_conversion_notification_packaging, progress)
@@ -342,7 +345,9 @@ class LocalBookImportWorker @AssistedInject constructor(
                 KEY_PROGRESS to progress,
                 KEY_STAGE to stage.name,
                 KEY_TITLE to title,
-                KEY_CURRENT_STEP to step
+                KEY_CURRENT_STEP to step,
+                KEY_BOOK_ID to readyBook?.id,
+                KEY_SOURCE_FORMAT to readyBook?.sourceFormat?.name
             )
         )
         showProgressNotification(title, step, progress)

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.Data
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.epubpro.core.bookconverter.BookConversionException
@@ -163,9 +164,13 @@ class MainIntentViewModel @Inject constructor(
                 val workId = localBookImportScheduler.enqueue(uri, displayName) ?: return@launch
                 val workInfo = WorkManager.getInstance(appContext)
                     .getWorkInfoByIdFlow(workId)
-                    .first { it?.state?.isFinished == true }
+                    .first { info ->
+                        info?.state?.isFinished == true || info?.state == WorkInfo.State.RUNNING &&
+                            info.progress.getString(LocalBookImportWorker.KEY_BOOK_ID) != null
+                    }
                 when (workInfo?.state) {
-                    WorkInfo.State.SUCCEEDED -> openImportedBook(workInfo)
+                    WorkInfo.State.SUCCEEDED -> openImportedBook(workInfo.outputData)
+                    WorkInfo.State.RUNNING -> openImportedBook(workInfo.progress)
                     WorkInfo.State.FAILED -> {
                         val failure = workInfo.outputData
                             .getString(LocalBookImportWorker.KEY_ERROR_MESSAGE)
@@ -186,16 +191,16 @@ class MainIntentViewModel @Inject constructor(
     }
 
     /**
-     * Mở sách vừa nạp thành công dựa trên dữ liệu đầu ra của Worker.
+     * Mở sách vừa nạp, ngay cả khi Worker còn đang lập chỉ mục tìm kiếm.
      *
-     * @param workInfo Thông tin tác vụ đã thành công.
+     * @param data Dữ liệu đầu ra hoặc tiến độ của Worker, có ID và định dạng sách.
      */
-    private fun openImportedBook(workInfo: WorkInfo) {
-        val bookId = workInfo.outputData
+    private fun openImportedBook(data: Data) {
+        val bookId = data
             .getString(LocalBookImportWorker.KEY_BOOK_ID)
             ?.takeIf { it.isNotBlank() }
             ?: return
-        val importedFormat = workInfo.outputData.getString(LocalBookImportWorker.KEY_SOURCE_FORMAT)
+        val importedFormat = data.getString(LocalBookImportWorker.KEY_SOURCE_FORMAT)
         if (importedFormat == BookSourceFormat.CBZ.name) {
             dispatchOpenComic(bookId)
             return

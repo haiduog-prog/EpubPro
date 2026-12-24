@@ -55,12 +55,25 @@ internal object ChapterHeadings {
         if (line.isBlank() || line.length > MAX_LINE_LENGTH) return null
         val title = stripDecoration(line)
         val text = title.trimStart('[', '【', '《', '「')
-        if (title.length > MAX_TITLE_LENGTH || text.firstOrNull()?.isLetter() != true) return null
+        if (title.length > MAX_TITLE_LENGTH || !startsWithKeyword(text)) return null
         PATTERNS.forEach { (kind, pattern, strict) ->
             val rest = pattern.find(text)?.groupValues?.get(1) ?: return@forEach
             return if (isTitleRest(text, rest, strict)) kind to ChapterHeading(index, title, rest.none { it.isLetter() }) else null
         }
         return if (NAMED.matches(text)) Kind.NAMED to ChapterHeading(index, title, bare = false) else null
+    }
+
+    /**
+     * Loại nhanh các dòng văn thường trước khi chạy biểu thức chính quy; truyện dài có hàng trăm nghìn dòng.
+     *
+     * @param text Dòng đã bỏ ký tự trang trí.
+     * @return `true` nếu dòng mở đầu bằng một từ có thể là tiêu đề.
+     */
+    private fun startsWithKeyword(text: String): Boolean {
+        val first = text.firstOrNull()?.lowercaseChar() ?: return false
+        // "Q1 - Chương 5", "T.2 Chương 5"
+        if ((first == 'q' || first == 't') && text.take(4).any { it.isDigit() }) return true
+        return KEYWORDS[first]?.any { text.startsWith(it, ignoreCase = true) } == true
     }
 
     /**
@@ -161,11 +174,19 @@ internal object ChapterHeadings {
     ).map { (kind, pattern, strict) -> Triple(kind, Regex(pattern, RegexOption.IGNORE_CASE), strict) }
 
     /** Các mục không đánh số. */
+    private val NAMES = listOf(
+        "lời mở đầu", "lời nói đầu", "lời tựa", "lời dẫn", "lời giới thiệu", "lời kết", "lời bạt", "lời tác giả", "lời người dịch",
+        "mở đầu", "giới thiệu truyện", "giới thiệu nội dung", "giới thiệu nhân vật", "giới thiệu", "văn án", "tiết tử",
+        "khúc dạo đầu", "dẫn truyện", "ngoại truyện", "phiên ngoại", "phụ lục", "vĩ thanh", "hậu ký", "hậu truyện", "đoạn kết",
+        "đại kết cục", "prologue", "epilogue", "楔子", "引子", "序章", "序", "番外", "尾声", "后记"
+    )
+    private val KEYWORDS: Map<Char, List<String>> = (
+        NAMES + listOf(
+            "chương", "chuong", "chap", "chính văn", "đệ ", "hồi", "tiết", "phần", "part", "quyển", "tập", "vol", "第", "正文"
+        )
+    ).groupBy { it.first() }
     private val NAMED = Regex(
-        "^(?:lời (?:mở đầu|nói đầu|tựa|dẫn|giới thiệu|kết|bạt|tác giả|người dịch)|mở đầu|giới thiệu(?: truyện| nội dung| nhân vật)?|" +
-            "văn án|tiết tử|khúc dạo đầu|dẫn truyện|ngoại truyện|phiên ngoại|phụ lục|vĩ thanh|hậu ký|hậu truyện|đoạn kết|" +
-            "đại kết cục|prologue|epilogue|楔子|引子|序章|序|番外|尾声|后记)" +
-            "(?:\\s*$NUMBER)?(?:\\s*[：:\\-–—].{0,80}|\\s*)$",
+        "^(?:${NAMES.joinToString("|")})(?:\\s*$NUMBER)?(?:\\s*[：:\\-–—].{0,80}|\\s*)$",
         RegexOption.IGNORE_CASE
     )
     private val NUMBERED = Regex("^(\\d{1,4})(?:\\s*[.:)\\-–—]\\s*(.*))?$")

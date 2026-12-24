@@ -158,6 +158,7 @@ object EpubPackageStructureParser {
             }
 
             val orderedEntries = mutableListOf<ZipEntry>()
+            val orderedNames = HashSet<String>()
             val navEntryNames = mutableSetOf<String>()
             for (id in spineIds) {
                 val item = manifestMap[id] ?: continue
@@ -172,7 +173,7 @@ object EpubPackageStructureParser {
                             it.name.endsWith("/$decodedHref", ignoreCase = true)
                     }
 
-                if (entry != null && isHtmlEntry(entry.name) && !orderedEntries.contains(entry)) {
+                if (entry != null && isHtmlEntry(entry.name) && orderedNames.add(entry.name)) {
                     orderedEntries.add(entry)
                     if (item.properties.split(' ').any { it.equals("nav", ignoreCase = true) }) {
                         navEntryNames.add(entry.name)

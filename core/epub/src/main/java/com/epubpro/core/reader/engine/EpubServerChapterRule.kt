@@ -12,6 +12,8 @@ internal object EpubServerChapterRule {
     /** Số ký tự văn bản tối thiểu để server giữ một mục spine làm chương. */
     const val MIN_SERVER_CHAPTER_TEXT_LENGTH = 20
 
+    private val HIDDEN_ELEMENTS = listOf("script", "style", "noscript")
+    private const val MAX_ENTITY_LENGTH = 12
     private const val PARAGRAPH_BREAK = "\u0000"
     private const val PARAGRAPH_JOINER_LENGTH = 2 // server nối đoạn bằng "\n\n"
 
@@ -35,7 +37,62 @@ internal object EpubServerChapterRule {
      * @return `true` nếu văn bản đủ dài để server tính là chương.
      */
     fun countsAsServerChapter(html: String): Boolean =
-        serverTextLength(html) >= MIN_SERVER_CHAPTER_TEXT_LENGTH
+        hasEnoughLeadingText(html) || serverTextLength(html) >= MIN_SERVER_CHAPTER_TEXT_LENGTH
+
+    /**
+     * Trả lời nhanh cho chương bình thường: dừng ngay khi thấy đủ chữ ở đầu `<body>`, thay vì chạy mọi biểu thức chính
+     * quy trên cả chương (truyện vài nghìn chương mất hơn chục giây).
+     *
+     * Chỉ đếm chữ chắc chắn được [serverTextLength] tính (không đếm khoảng trắng, entity), nên `true` luôn đúng;
+     * `false` nghĩa là chưa chắc và phải đếm đầy đủ.
+     *
+     * @param html Nội dung XHTML của mục spine.
+     * @return `true` nếu chắc chắn đủ [MIN_SERVER_CHAPTER_TEXT_LENGTH] ký tự.
+     */
+    private fun hasEnoughLeadingText(html: String): Boolean {
+        var index = 0
+        var insideBody = false
+        var count = 0
+        while (index < html.length) {
+            val char = html[index]
+            if (char == '<') {
+                val hidden = HIDDEN_ELEMENTS.firstOrNull { isTag(html, index + 1, it) }
+                val end = when {
+                    html.startsWith("<!--", index) -> html.indexOf("-->", index + 4).let { if (it < 0) it else it + 2 }
+                    hidden != null -> html.indexOf("</$hidden", index, ignoreCase = true).let { if (it < 0) it else html.indexOf('>', it) }
+                    else -> html.indexOf('>', index)
+                }
+                if (end < 0 || insideBody && isTag(html, index + 1, "/body")) return false
+                // HTML hỏng kiểu "<<script>": để cách đếm đầy đủ quyết định.
+                if (hidden == null && !html.startsWith("<!--", index) && html.lastIndexOf('<', end) != index) return false
+                if (isTag(html, index + 1, "body")) insideBody = true
+                index = end + 1
+                continue
+            }
+            if (insideBody) {
+                if (char == '&') {
+                    val end = html.indexOf(';', index)
+                    if (end < 0 || end - index > MAX_ENTITY_LENGTH) return false
+                    index = end + 1
+                    continue
+                }
+                if (char.isLetterOrDigit() && ++count >= MIN_SERVER_CHAPTER_TEXT_LENGTH) return true
+            }
+            index++
+        }
+        return false
+    }
+
+    /**
+     * So khớp tên thẻ tại một vị trí.
+     *
+     * @param html Nội dung XHTML.
+     * @param start Vị trí ngay sau dấu `<`.
+     * @param name Tên thẻ viết thường, có thể kèm `/` ở đầu.
+     * @return `true` nếu đúng thẻ [name], không phải thẻ khác có cùng phần đầu.
+     */
+    private fun isTag(html: String, start: Int, name: String): Boolean =
+        html.startsWith(name, start, ignoreCase = true) && html.getOrNull(start + name.length)?.isLetterOrDigit() != true
 
     /**
      * Tính độ dài văn bản chương như server: chỉ lấy `<body>`, bỏ script/style/noscript, mỗi thẻ khối và
