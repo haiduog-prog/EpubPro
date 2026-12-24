@@ -101,3 +101,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Không có trong file: phiên đăng nhập, khóa AI, cookie, cài đặt giọng đọc, từ điển Convert chung, bản dịch AI đã lưu tạm. File không có mật khẩu.
 - Tham khảo cách kiểm tra file sao lưu của Mihon (Apache-2.0), không chép code.
 - Kiểm tra: 21 unit test mới; thử trên máy sao lưu đủ 4 sách, xóa rồi lấy lại 2 sách thử (chỗ đọc, dấu trang, tìm trong sách đều về đúng), khôi phục lần hai, dừng giữa chừng, file sai, bản không kèm file, nền tối và chữ lớn. Sách 800 chương mất khoảng 15 giây để lấy lại vì phải lập lại chỉ mục tìm kiếm. Chưa thử chuyển sang máy khác.
+
+### 14. Màn dấu trang và đoạn tô màu mở từ kệ
+- Danh sách gom theo sách, sách nào có chỗ lưu mới nhất đứng trên. Mỗi dấu trang có câu trích, mỗi đoạn tô có tên chương. Trước đây hai dấu trong cùng chương trông y hệt nhau.
+- Xóa nhầm thì bấm "Hoàn tác" trong khoảng 10 giây là lấy lại nguyên vẹn, gồm cả ghi chú. Trước đây bấm thùng rác là mất luôn.
+- Chưa có gì thì màn hướng dẫn cách đánh dấu và tô màu.
+- Sửa kèm: nút trên mọi thanh thông báo của app đang có màu tím mặc định của Material, nay theo đúng bộ màu đang chọn ở cả nền sáng và tối.
+- Kiểm tra: 8 unit test mới; thử trên máy mở đúng trang từ dấu trang, xóa liên tiếp hai dấu rồi hoàn tác, nền sáng, nền tối, chữ lớn. Hoàn tác đoạn tô màu mới kiểm bằng unit test.

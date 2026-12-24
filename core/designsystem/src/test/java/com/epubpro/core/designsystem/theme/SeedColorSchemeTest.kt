@@ -48,6 +48,19 @@ class SeedColorSchemeTest {
         }
     }
 
+    /** Chữ và nút trên thanh thông báo phải đọc được ở mọi bộ màu dựng sẵn. */
+    @Test
+    fun `preset snackbars are readable`() {
+        EpubProAccentPalette.entries.forEach { palette ->
+            listOf(palette.colors.lightColorScheme, palette.colors.darkColorScheme).forEach { scheme ->
+                listOf(scheme.inverseOnSurface, scheme.inversePrimary).forEach { text ->
+                    val ratio = ColorUtils.calculateContrast(text.toArgb(), scheme.inverseSurface.toArgb())
+                    assertTrue("${palette.name}: $ratio", ratio >= 4.5)
+                }
+            }
+        }
+    }
+
     /** Màu chính dùng làm liên kết/nhấn trên các nền trang đọc phải đọc được. */
     @Test
     fun `seedColorScheme primary is readable on reader page backgrounds`() {

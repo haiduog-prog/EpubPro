@@ -49,6 +49,7 @@ import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.core.reader.tts.TtsTextParser
 import com.epubpro.core.reader.tts.WebParagraphAnchorMap
 import com.epubpro.core.reader.tts.WebParagraphAnchorMapper
+import com.epubpro.core.reader.tts.sortedByPlace
 import com.epubpro.core.reader.tts.TtsWidgetContract
 import com.epubpro.core.storage.AiPreferencesManager
 import com.epubpro.core.storage.EpubStorageManager
@@ -970,9 +971,7 @@ class ReaderViewModel @Inject constructor(
     fun openSavedPlace(chapterIndex: Int, locator: String) {
         if (chapterIndex !in _uiState.value.chapters.indices) return
         _uiState.update { it.copy(returnPoint = it.returnPointForJump(chapterIndex, isBrowsing = true)) }
-        openChapterAt(chapterIndex) {
-            ReaderTextPosition.fromLocator(locator)?.let { EpubParagraphPosition(it.paragraphIndex, it.fraction) }
-        }
+        openChapterAt(chapterIndex) { EpubParagraphPosition.fromLocator(locator) }
     }
 
     /** Trạng thái lúc bắt đầu kéo thanh trang; trong lúc kéo, trang đang hiện đổi liên tục. */

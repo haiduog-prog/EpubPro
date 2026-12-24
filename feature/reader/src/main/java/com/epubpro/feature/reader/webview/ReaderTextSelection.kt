@@ -1,5 +1,6 @@
 package com.epubpro.feature.reader.webview
 
+import com.epubpro.core.reader.tts.EpubParagraphPosition
 import com.epubpro.domain.model.Highlight
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,15 +33,8 @@ data class ReaderTextPosition(val paragraphIndex: Int, val fraction: Float) {
          * @param locator Chuỗi `epubpro:paragraph:N` hoặc `epubpro:paragraph:N@F`.
          * @return Điểm tương ứng, hoặc `null` nếu chuỗi sai dạng.
          */
-        fun fromLocator(locator: String): ReaderTextPosition? {
-            if (!locator.startsWith(PARAGRAPH_LOCATOR_PREFIX)) return null
-            val value = locator.removePrefix(PARAGRAPH_LOCATOR_PREFIX)
-            val index = value.substringBefore(PARAGRAPH_FRACTION_SEPARATOR).toIntOrNull()
-                ?.takeIf { it >= 0 } ?: return null
-            val fraction = value.substringAfter(PARAGRAPH_FRACTION_SEPARATOR, "0").toFloatOrNull()
-                ?.takeIf { it in 0f..1f } ?: return null
-            return ReaderTextPosition(index, fraction)
-        }
+        fun fromLocator(locator: String): ReaderTextPosition? =
+            EpubParagraphPosition.fromLocator(locator)?.let { ReaderTextPosition(it.index, it.fraction) }
     }
 }
 

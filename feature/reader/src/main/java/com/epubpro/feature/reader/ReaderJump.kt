@@ -1,7 +1,6 @@
 package com.epubpro.feature.reader
 
 import android.os.Bundle
-import com.epubpro.feature.reader.webview.ReaderTextPosition
 
 /**
  * Yêu cầu mở một chỗ khớp tìm kiếm trong Reader.
@@ -109,21 +108,4 @@ internal fun ReaderUiState.returnPointForPageJump(targetPage: Int): ReaderReturn
         ?.copy(jumpTargetChapterIndex = currentChapterIndex)
         ?: returnPointForJump(currentChapterIndex, isBrowsing = false)
     return point.copy(jumpTargetPage = targetPage)
-}
-
-/**
- * Sắp các chỗ đã lưu theo thứ tự xuất hiện trong sách.
- *
- * @receiver Dấu trang hoặc đoạn tô màu của một cuốn sách.
- * @param chapterIndex Lấy chương của một chỗ đã lưu.
- * @param locator Lấy vị trí trong chương của một chỗ đã lưu.
- * @return Danh sách đã sắp; chỗ có vị trí sai dạng đứng đầu chương của nó.
- */
-internal fun <T> List<T>.sortedByPlace(chapterIndex: (T) -> Int, locator: (T) -> String): List<T> {
-    val positions = associateWith { ReaderTextPosition.fromLocator(locator(it)) }
-    return sortedWith(
-        compareBy<T> { chapterIndex(it) }
-            .thenBy { positions[it]?.paragraphIndex ?: 0 }
-            .thenBy { positions[it]?.fraction ?: 0f }
-    )
 }

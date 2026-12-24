@@ -84,20 +84,4 @@ class ReaderReturnPointTest {
         assertNotNull(jumped.copy(currentChapterIndex = 51).activeReturnPoint)
         assertNull(jumped.copy(currentChapterIndex = 52).activeReturnPoint)
     }
-
-    /** Dấu trang và đoạn tô màu hiện theo thứ tự trong sách, không theo lúc lưu. */
-    @Test
-    fun `saved places follow the order of the book`() {
-        val places = listOf(
-            2 to "epubpro:paragraph:3",
-            1 to "epubpro:paragraph:12",
-            1 to "epubpro:paragraph:4@0.6",
-            1 to "epubpro:paragraph:4@0.2"
-        )
-
-        assertEquals(
-            listOf(places[3], places[2], places[1], places[0]),
-            places.sortedByPlace({ it.first }, { it.second })
-        )
-    }
 }

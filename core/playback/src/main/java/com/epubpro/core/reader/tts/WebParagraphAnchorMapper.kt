@@ -17,7 +17,27 @@ import org.jsoup.select.NodeVisitor
 data class EpubParagraphPosition(
     val index: Int,
     val fraction: Float
-)
+) {
+    companion object {
+        private const val LOCATOR_PREFIX = "epubpro:paragraph:"
+        private const val FRACTION_SEPARATOR = '@'
+
+        /**
+         * Đọc vị trí từ locator đã lưu.
+         *
+         * @param locator Chuỗi `epubpro:paragraph:N` hoặc `epubpro:paragraph:N@F`.
+         * @return Vị trí tương ứng, hoặc `null` nếu chuỗi sai dạng.
+         */
+        fun fromLocator(locator: String): EpubParagraphPosition? {
+            if (!locator.startsWith(LOCATOR_PREFIX)) return null
+            val value = locator.removePrefix(LOCATOR_PREFIX)
+            val index = value.substringBefore(FRACTION_SEPARATOR).toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val fraction = value.substringAfter(FRACTION_SEPARATOR, "0").toFloatOrNull()
+                ?.takeIf { it in 0f..1f } ?: return null
+            return EpubParagraphPosition(index, fraction)
+        }
+    }
+}
 
 /**
  * Bảng ánh xạ hai chiều giữa chỉ số đoạn của trình đọc EPUB/TTS (cách tách của [TtsTextParser] và

@@ -11,6 +11,7 @@
     <string name="action_collapse">Thu gọn</string>
     <string name="action_see_more">Xem thêm...</string>
     <string name="action_stop">Tắt</string>
+    <string name="action_undo">Hoàn tác</string>
     <string name="online_download_full_epub">Tải về đọc offline</string>
     <string name="reader_reading_now">Đang đọc</string>
     <string name="coming_soon_suffix">%1$s (Coming Soon)</string>
@@ -94,9 +95,14 @@
     <string name="bookmark_title">Dấu trang và đoạn tô màu</string>
     <string name="bookmark_tab_format">Dấu trang (%1$d)</string>
     <string name="highlight_tab_format">Tô màu (%1$d)</string>
-    <string name="bookmark_empty">Chưa có dấu trang nào</string>
-    <string name="highlight_empty">Chưa có đoạn tô màu nào</string>
+    <string name="bookmark_empty">Chưa có dấu trang nào. Khi đang đọc, bấm biểu tượng dấu trang ở thanh trên để đánh dấu.</string>
+    <string name="highlight_empty">Chưa có đoạn tô màu nào. Khi đang đọc, giữ vào chữ để chọn rồi bấm “Tô màu”.</string>
     <string name="bookmark_saved_place_format">%1$s · %2$s</string>
+    <string name="bookmark_deleted">Đã xóa dấu trang</string>
+    <string name="highlight_deleted">Đã xóa đoạn tô màu</string>
+    <string name="saved_places_unknown_book">Sách không còn trong thư viện</string>
+    <string name="bookmark_delete_description">Xóa dấu trang ở %1$s</string>
+    <string name="highlight_delete_description">Xóa đoạn tô màu ở %1$s</string>
     <string name="highlight_note_format">Ghi chú: %1$s</string>
 
     <!-- Profile Screen -->

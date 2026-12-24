@@ -87,7 +87,10 @@ enum class EpubProAccentPalette(
     );
 
     /** Cặp bảng màu của bộ này; tạo một lần nên mỗi lần đọc trả về cùng một instance. */
-    val colors: EpubProAccentColors = EpubProAccentColors(lightColorScheme, darkColorScheme)
+    val colors: EpubProAccentColors = EpubProAccentColors(
+        lightColorScheme = lightColorScheme.withInverseOf(darkColorScheme),
+        darkColorScheme = darkColorScheme.withInverseOf(lightColorScheme)
+    )
 
     companion object {
         /**
@@ -100,6 +103,20 @@ enum class EpubProAccentPalette(
             entries.firstOrNull { it.name == name } ?: WARM_PAPER
     }
 }
+
+/**
+ * Đặt màu cho thanh thông báo (snackbar) theo bảng màu ở chế độ sáng/tối ngược lại, thay cho màu tím mặc định của
+ * Material.
+ *
+ * @receiver Bảng màu cần hoàn thiện.
+ * @param opposite Bảng màu cùng bộ ở chế độ ngược lại.
+ * @return Bảng màu có đủ các màu `inverse*`.
+ */
+private fun ColorScheme.withInverseOf(opposite: ColorScheme): ColorScheme = copy(
+    inverseSurface = opposite.surfaceContainerHigh,
+    inverseOnSurface = opposite.onSurface,
+    inversePrimary = opposite.primary
+)
 
 // --- Warm Paper Ink (Mặc định) ---
 private val WarmPaperLightColorScheme = lightColorScheme(

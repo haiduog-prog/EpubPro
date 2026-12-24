@@ -1,27 +1,67 @@
 package com.epubpro.feature.bookmark
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
+import com.epubpro.domain.model.Bookmark
+import com.epubpro.domain.model.Highlight
 
+/**
+ * Màn dấu trang và đoạn tô màu của mọi sách (hoặc một cuốn), gom theo sách.
+ *
+ * @param onNavigateBack Quay về màn trước.
+ * @param onJumpToCfi Mở vị trí trong sách của route khi không có [onJumpToBookChapter].
+ * @param onJumpToBookChapter Mở vị trí trong đúng cuốn sách của chỗ đã lưu.
+ * @param viewModel ViewModel của màn.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookmarkScreen(
@@ -30,7 +70,17 @@ fun BookmarkScreen(
     onJumpToBookChapter: ((bookId: String, chapterIndex: Int, cfi: String) -> Unit)? = null,
     viewModel: BookmarkViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    UndoPrompt(
+        deletedPlace = uiState.deletedPlace,
+        snackbarHostState = snackbarHostState,
+        onUndo = viewModel::undoDelete,
+        onExpired = viewModel::onUndoExpired
+    )
+    val openPlace = { bookId: String, chapterIndex: Int, cfi: String ->
+        onJumpToBookChapter?.invoke(bookId, chapterIndex, cfi) ?: onJumpToCfi(chapterIndex, cfi)
+    }
 
     Scaffold(
         topBar = {
@@ -38,11 +88,15 @@ fun BookmarkScreen(
                 title = { Text(stringResource(R.string.bookmark_title), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -53,101 +107,40 @@ fun BookmarkScreen(
                 Tab(
                     selected = uiState.selectedTab == 0,
                     onClick = { viewModel.onTabSelected(0) },
-                    text = { Text(stringResource(R.string.bookmark_tab_format, uiState.bookmarks.size)) }
+                    text = { Text(stringResource(R.string.bookmark_tab_format, uiState.bookmarkCount)) }
                 )
                 Tab(
                     selected = uiState.selectedTab == 1,
                     onClick = { viewModel.onTabSelected(1) },
-                    text = { Text(stringResource(R.string.highlight_tab_format, uiState.highlights.size)) }
+                    text = { Text(stringResource(R.string.highlight_tab_format, uiState.highlightCount)) }
                 )
             }
-
-            when (uiState.selectedTab) {
-                0 -> {
-                    if (uiState.bookmarks.isEmpty()) {
-                        EmptyPlaceholder(stringResource(R.string.bookmark_empty))
-                    } else {
-                        LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                            items(uiState.bookmarks, key = { it.id }) { bm ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp)
-                                        .clickable {
-                                            if (onJumpToBookChapter != null) {
-                                                onJumpToBookChapter(bm.bookId, bm.chapterIndex, bm.cfi)
-                                            } else {
-                                                onJumpToCfi(bm.chapterIndex, bm.cfi)
-                                            }
-                                        },
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(bm.chapterTitle, fontWeight = FontWeight.Bold)
-                                            SavedPlaceLabel(uiState.bookTitles[bm.bookId], bm.createdAt)
-                                        }
-                                        IconButton(onClick = { viewModel.deleteBookmark(bm.id) }) {
-                                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+            when {
+                uiState.isLoading -> Unit
+                uiState.selectedTab == 0 -> PlacesByBook(
+                    groups = uiState.bookmarks,
+                    emptyMessage = stringResource(R.string.bookmark_empty),
+                    key = Bookmark::id
+                ) { bookmark ->
+                    BookmarkRow(
+                        bookmark = bookmark,
+                        excerpt = uiState.excerpts[bookmark.id].orEmpty(),
+                        onClick = { openPlace(bookmark.bookId, bookmark.chapterIndex, bookmark.cfi) },
+                        onDelete = { viewModel.deleteBookmark(bookmark) }
+                    )
                 }
-                1 -> {
-                    if (uiState.highlights.isEmpty()) {
-                        EmptyPlaceholder(stringResource(R.string.highlight_empty))
-                    } else {
-                        LazyColumn(contentPadding = PaddingValues(16.dp)) {
-                            items(uiState.highlights, key = { it.id }) { hl ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp)
-                                        .clickable {
-                                            if (onJumpToBookChapter != null) {
-                                                onJumpToBookChapter(hl.bookId, hl.chapterIndex, hl.startCfi)
-                                            } else {
-                                                onJumpToCfi(hl.chapterIndex, hl.startCfi)
-                                            }
-                                        },
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(
-                                            "\"${hl.selectedText}\"",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        SavedPlaceLabel(uiState.bookTitles[hl.bookId], hl.createdAt)
-                                        val note = hl.note
-                                        if (!note.isNullOrBlank()) {
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(stringResource(R.string.highlight_note_format, note), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 8.dp),
-                                            horizontalArrangement = Arrangement.End
-                                        ) {
-                                            IconButton(onClick = { viewModel.deleteHighlight(hl.id) }) {
-                                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                else -> PlacesByBook(
+                    groups = uiState.highlights,
+                    emptyMessage = stringResource(R.string.highlight_empty),
+                    key = Highlight::id
+                ) { highlight ->
+                    HighlightRow(
+                        highlight = highlight,
+                        chapterTitle = uiState.chapterTitles[highlight.bookId]?.getOrNull(highlight.chapterIndex)
+                            ?: stringResource(R.string.reader_chapter_number_format, highlight.chapterIndex + 1),
+                        onClick = { openPlace(highlight.bookId, highlight.chapterIndex, highlight.startCfi) },
+                        onDelete = { viewModel.deleteHighlight(highlight) }
+                    )
                 }
             }
         }
@@ -155,40 +148,268 @@ fun BookmarkScreen(
 }
 
 /**
- * Dòng phụ cho biết mục đã lưu thuộc sách nào và lưu lúc nào.
+ * Mời hoàn tác sau mỗi lần xóa. Xóa tiếp chỗ khác thì lời mời mới thay lời mời cũ.
  *
- * @param bookTitle Tên sách, hoặc `null` nếu sách không còn trong thư viện (khi đó chỉ hiện thời điểm).
- * @param createdAt Thời điểm lưu (epoch millis).
+ * @param deletedPlace Chỗ vừa xóa, hoặc `null` nếu không có gì để hoàn tác.
+ * @param snackbarHostState Nơi hiện lời mời.
+ * @param onUndo Gọi khi người dùng chọn hoàn tác.
+ * @param onExpired Gọi khi lời mời tự tắt.
  */
 @Composable
-private fun SavedPlaceLabel(bookTitle: String?, createdAt: Long) {
+private fun UndoPrompt(
+    deletedPlace: DeletedPlace?,
+    snackbarHostState: SnackbarHostState,
+    onUndo: () -> Unit,
+    onExpired: (DeletedPlace) -> Unit
+) {
+    val message = when (deletedPlace) {
+        is DeletedPlace.OfBookmark -> stringResource(R.string.bookmark_deleted)
+        is DeletedPlace.OfHighlight -> stringResource(R.string.highlight_deleted)
+        null -> ""
+    }
+    val undoLabel = stringResource(R.string.action_undo)
+    val currentOnUndo by rememberUpdatedState(onUndo)
+    val currentOnExpired by rememberUpdatedState(onExpired)
+    LaunchedEffect(deletedPlace) {
+        if (deletedPlace == null) return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(message, undoLabel, duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) currentOnUndo() else currentOnExpired(deletedPlace)
+    }
+}
+
+/**
+ * Danh sách chỗ đã lưu, tên sách dính ở đầu khi cuộn qua các chỗ của sách đó.
+ *
+ * @param groups Các chỗ đã lưu gom theo sách.
+ * @param emptyMessage Hướng dẫn hiện khi chưa lưu chỗ nào.
+ * @param key Lấy khóa ổn định của một chỗ.
+ * @param row Cách vẽ một chỗ.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun <T> PlacesByBook(
+    groups: List<BookPlaces<T>>,
+    emptyMessage: String,
+    key: (T) -> String,
+    row: @Composable (T) -> Unit
+) {
+    if (groups.isEmpty()) {
+        EmptyPlaceholder(emptyMessage)
+        return
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        groups.forEach { group ->
+            stickyHeader(key = "book-${group.bookId}", contentType = "book") { BookHeader(group) }
+            items(items = group.places, key = key, contentType = { "place" }) { place ->
+                row(place)
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+/**
+ * Đầu nhóm: tên sách và số chỗ đã lưu.
+ *
+ * @param group Nhóm cần hiện.
+ */
+@Composable
+private fun BookHeader(group: BookPlaces<*>) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = group.bookTitle ?: stringResource(R.string.saved_places_unknown_book),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = group.places.size.toString(),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 12.dp)
+        )
+    }
+}
+
+/**
+ * Một dấu trang.
+ *
+ * @param bookmark Dấu trang.
+ * @param excerpt Câu trích ở chỗ đánh dấu; rỗng khi chưa nạp xong thì hiện tên chương.
+ * @param onClick Mở chỗ đánh dấu.
+ * @param onDelete Xóa dấu trang.
+ */
+@Composable
+private fun BookmarkRow(bookmark: Bookmark, excerpt: String, onClick: () -> Unit, onDelete: () -> Unit) {
+    val savedAt = savedTimeLabel(bookmark.createdAt)
+    ListItem(
+        headlineContent = { PlaceText(excerpt.ifEmpty { bookmark.chapterTitle }, maxLines = 2) },
+        supportingContent = {
+            PlaceCaption(
+                if (excerpt.isEmpty()) savedAt
+                else stringResource(R.string.bookmark_saved_place_format, bookmark.chapterTitle, savedAt)
+            )
+        },
+        trailingContent = {
+            DeleteButton(stringResource(R.string.bookmark_delete_description, bookmark.chapterTitle), onDelete)
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
+/**
+ * Một đoạn tô màu.
+ *
+ * @param highlight Đoạn tô màu.
+ * @param chapterTitle Tên chương chứa đoạn đó.
+ * @param onClick Mở chỗ tô màu.
+ * @param onDelete Xóa đoạn tô màu.
+ */
+@Composable
+private fun HighlightRow(highlight: Highlight, chapterTitle: String, onClick: () -> Unit, onDelete: () -> Unit) {
+    val note = highlight.note
+    ListItem(
+        overlineContent = if (note.isNullOrBlank()) {
+            null
+        } else {
+            {
+                Text(
+                    text = stringResource(R.string.highlight_note_format, note),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        headlineContent = { PlaceText(highlight.selectedText, maxLines = 4) },
+        supportingContent = {
+            PlaceCaption(
+                stringResource(
+                    R.string.bookmark_saved_place_format, chapterTitle, savedTimeLabel(highlight.createdAt)
+                )
+            )
+        },
+        leadingContent = { HighlightSwatch(highlight.colorHex) },
+        trailingContent = {
+            DeleteButton(stringResource(R.string.highlight_delete_description, chapterTitle), onDelete)
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
+/**
+ * Chữ trong sách ở chỗ đã lưu.
+ *
+ * @param text Nội dung.
+ * @param maxLines Số dòng tối đa trước khi cắt bớt.
+ */
+@Composable
+private fun PlaceText(text: String, maxLines: Int) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/**
+ * Dòng phụ của một chỗ đã lưu.
+ *
+ * @param text Tên chương và thời điểm lưu.
+ */
+@Composable
+private fun PlaceCaption(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/**
+ * Vạch màu của đoạn tô.
+ *
+ * @param colorHex Màu đã lưu, dạng `#RRGGBB`; sai dạng thì dùng màu nhấn.
+ */
+@Composable
+private fun HighlightSwatch(colorHex: String) {
+    val fallback = MaterialTheme.colorScheme.primary
+    val color = remember(colorHex, fallback) {
+        runCatching { Color(android.graphics.Color.parseColor(colorHex)) }.getOrDefault(fallback)
+    }
+    Box(
+        modifier = Modifier
+            .width(4.dp)
+            .height(40.dp)
+            .background(color, RoundedCornerShape(2.dp))
+    )
+}
+
+/**
+ * Nút xóa ở cuối dòng.
+ *
+ * @param description Mô tả cho trình đọc màn hình, nói rõ xóa chỗ nào.
+ * @param onClick Xóa chỗ đã lưu.
+ */
+@Composable
+private fun DeleteButton(description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            Icons.Outlined.Delete,
+            contentDescription = description,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/**
+ * Đổi thời điểm lưu thành chữ ngắn theo ngôn ngữ máy.
+ *
+ * @param createdAt Thời điểm lưu (epoch millis).
+ * @return Ngày và giờ dạng rút gọn.
+ */
+@Composable
+private fun savedTimeLabel(createdAt: Long): String {
     val context = LocalContext.current
-    val savedAt = remember(context, createdAt) {
+    return remember(context, createdAt) {
         DateUtils.formatDateTime(
             context,
             createdAt,
             DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL
         )
     }
-    Text(
-        text = if (bookTitle.isNullOrBlank()) {
-            savedAt
-        } else {
-            stringResource(R.string.bookmark_saved_place_format, savedAt, bookTitle)
-        },
-        fontSize = 12.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-    )
 }
 
+/**
+ * Hướng dẫn hiện giữa màn khi chưa lưu chỗ nào.
+ *
+ * @param message Nội dung hướng dẫn.
+ */
 @Composable
-fun EmptyPlaceholder(message: String) {
+private fun EmptyPlaceholder(message: String) {
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
