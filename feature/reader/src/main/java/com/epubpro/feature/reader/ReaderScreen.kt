@@ -29,16 +29,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.BrightnessLow
@@ -71,7 +67,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import android.widget.Toast
@@ -130,6 +125,8 @@ import com.epubpro.feature.reader.brightness.BrightnessHud
 import com.epubpro.feature.reader.brightness.BrightnessWindowEffect
 import com.epubpro.feature.reader.brightness.ExtraDimOverlay
 import com.epubpro.feature.reader.brightness.findActivity
+import com.epubpro.feature.reader.toc.TocBottomSheet
+import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
 import com.epubpro.feature.reader.tts.TtsMiniPlayerBar
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
@@ -151,6 +148,9 @@ fun ReaderScreen(
     val uiState by viewModel.uiState.collectAsState()
     val chapterNavigator = rememberReaderChapterNavigator()
     var showTocDrawer by remember { mutableStateOf(false) }
+    val chapterNumber = remember(uiState.chapters, uiState.currentChapterIndex) {
+        displayChapterNumber(uiState.chapters, uiState.currentChapterIndex)
+    }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showReaderOverflowMenu by remember { mutableStateOf(false) }
 
@@ -605,11 +605,10 @@ fun ReaderScreen(
                         )
                     }
 
-                    val chapterNumber = uiState.currentChapterIndex + 1
                     val progressText = when {
                         !uiState.settings.isHorizontalPagination -> stringResource(
                             R.string.reader_chapter_progress_format,
-                            chapterNumber,
+                            uiState.currentChapterIndex + 1,
                             uiState.chapters.size.coerceAtLeast(1)
                         )
                         // Chương vừa commit trong DOM, JS chưa đo xong số trang: không hiện "1 / 1".
@@ -668,7 +667,7 @@ fun ReaderScreen(
                 )
                 uiState.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES -> stringResource(
                     R.string.reader_chapter_number_format,
-                    uiState.currentChapterIndex + 1
+                    chapterNumber
                 )
                 else -> stringResource(
                     R.string.reader_page_progress_format,
@@ -686,57 +685,16 @@ fun ReaderScreen(
             )
         }
 
-        // Table of Contents Drawer Sheet
         if (showTocDrawer) {
-            val tocListState = rememberLazyListState(
-                initialFirstVisibleItemIndex = (uiState.currentChapterIndex - 1).coerceAtLeast(0)
+            TocBottomSheet(
+                chapters = uiState.chapters,
+                currentChapterIndex = uiState.currentChapterIndex,
+                onChapterClick = { index ->
+                    viewModel.onChapterSelected(index)
+                    showTocDrawer = false
+                },
+                onDismiss = { showTocDrawer = false }
             )
-
-            ModalBottomSheet(onDismissRequest = { showTocDrawer = false }) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        "Mục Lục",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-                    LazyColumn(
-                        state = tocListState
-                    ) {
-                        itemsIndexed(uiState.chapters) { index, ch ->
-                            val isCurrent = index == uiState.currentChapterIndex
-                            ListItem(
-                                headlineContent = {
-                                    Text(
-                                        ch.title,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                leadingContent = {
-                                    if (isCurrent) {
-                                        Icon(
-                                            Icons.Default.Book,
-                                            contentDescription = stringResource(R.string.reader_reading_now),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.clickable {
-                                    viewModel.onChapterSelected(index)
-                                    showTocDrawer = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
         }
 
         if (showSettingsSheet) {

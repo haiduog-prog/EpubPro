@@ -252,7 +252,13 @@ object ChapterNumberNormalizer {
         return false
     }
 
-    private fun normalizeAscii(input: String): String {
+    /**
+     * Đưa chữ tiếng Việt về dạng thường không dấu, dùng để so khớp tên chương và từ khóa tìm kiếm.
+     *
+     * @param input Chuỗi gốc.
+     * @return Chuỗi chữ thường, đã bỏ dấu và đổi `đ` thành `d`.
+     */
+    fun normalizeAscii(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
         return decomposed
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")

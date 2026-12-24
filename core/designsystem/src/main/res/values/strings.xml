@@ -202,6 +202,10 @@
     <string name="reader_loading">Đang tải sách...</string>
     <string name="reader_error">Không thể mở sách</string>
     <string name="reader_toc">Mục lục</string>
+    <string name="reader_toc_count">%1$d chương</string>
+    <string name="reader_toc_search_hint">Tên hoặc số chương</string>
+    <string name="reader_toc_go_current">Về chương đang đọc</string>
+    <string name="reader_toc_no_result">Không có chương nào khớp “%1$s”</string>
     <string name="reader_settings">Cài đặt đọc</string>
     <string name="reader_tts">Nghe đọc (TTS)</string>
     <string name="reader_save_bookmark">Lưu Bookmark</string>
