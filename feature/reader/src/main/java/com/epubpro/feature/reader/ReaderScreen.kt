@@ -161,6 +161,7 @@ fun ReaderScreen(
     viewModel: ReaderViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val minutesLeft by viewModel.minutesLeftInChapter.collectAsState()
     val chapterNavigator = rememberReaderChapterNavigator()
     var showTocDrawer by remember { mutableStateOf(false) }
     val isBookReady = !uiState.isLoading && uiState.chapters.isNotEmpty()
@@ -205,7 +206,7 @@ fun ReaderScreen(
                 when (event) {
                     Lifecycle.Event.ON_STOP -> {
                         stoppedSinceStart = true
-                        viewModel.flushPendingProgress()
+                        viewModel.onReaderHidden()
                     }
                     Lifecycle.Event.ON_START -> if (stoppedSinceStart) {
                         stoppedSinceStart = false
@@ -682,7 +683,7 @@ fun ReaderScreen(
                     }
                     if (uiState.settings.showStatusBar) {
                         Text(
-                            text = progressText,
+                            text = withTimeLeft(progressText, minutesLeft),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
@@ -771,7 +772,7 @@ fun ReaderScreen(
                 )
             }
             Text(
-                text = progressText,
+                text = withTimeLeft(progressText, minutesLeft),
                 color = readerContentColor.copy(alpha = 0.7f),
                 textAlign = TextAlign.End,
                 modifier = Modifier
@@ -1552,3 +1553,14 @@ private fun ReturnPointBar(chapterNumber: Int, accentColor: Color, onClick: () -
         Text(stringResource(R.string.reader_return_point, chapterNumber))
     }
 }
+
+/**
+ * Thêm thời gian ước lượng còn lại của chương vào dòng tiến độ.
+ *
+ * @param progress Dòng tiến độ, ví dụ "Trang 3 / 12".
+ * @param minutesLeft Số phút còn lại, `null` khi chưa ước lượng được.
+ * @return Dòng để hiện ở chân trang.
+ */
+@Composable
+private fun withTimeLeft(progress: String, minutesLeft: Int?): String =
+    minutesLeft?.let { stringResource(R.string.reader_time_left_format, progress, it) } ?: progress

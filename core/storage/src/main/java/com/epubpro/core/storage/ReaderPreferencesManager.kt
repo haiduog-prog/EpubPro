@@ -53,6 +53,11 @@ class ReaderPreferencesManager @Inject constructor(
     private val _filterPreferences = MutableStateFlow(readFilterPreferences())
     val filterPreferences: StateFlow<ContentFilterPreferences> = _filterPreferences.asStateFlow()
 
+    /** Tốc độ đọc đã học được (ký tự mỗi phút), `0` khi chưa có. */
+    var readingPace: Float
+        get() = prefs.getFloat(KEY_READING_PACE, 0f)
+        set(value) = prefs.edit().putFloat(KEY_READING_PACE, value).apply()
+
     fun isEngineConfigured(): Boolean = prefs.contains(KEY_ENGINE_TYPE)
 
     fun getSettings(): ReaderSettings = _settings.value
@@ -399,6 +404,7 @@ class ReaderPreferencesManager @Inject constructor(
         private const val KEY_AUTO_RESUME_LAST_BOOK = "auto_resume_last_book_on_startup"
         private const val KEY_APP_ACCENT_THEME = "app_accent_theme"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
+        private const val KEY_READING_PACE = "reading_pace"
         private const val KEY_APP_CUSTOM_ACCENT_ARGB = "app_custom_accent_argb"
         private const val KEY_FILTER_ENABLED = "content_filter_enabled"
         private const val KEY_FILTER_RULES = "content_filter_rules"

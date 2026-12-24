@@ -219,3 +219,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Có tác dụng với mọi cách nghe tiếp: nút Nghe trên kệ, nút phát trong Reader, thông báo, widget, tai nghe. Khi bạn tự chọn một câu để nghe hoặc nghe lại từ lịch sử thì đọc đúng câu đó, không lùi.
 - Tắt được ở Cá nhân → Giọng đọc và âm thanh → "Đọc lại vài câu sau khi nghỉ". Mặc định bật.
 - Kiểm tra: 2 unit test mới; trên máy (giọng câm) nghỉ 2 phút không lùi, 10 phút lùi 2 câu, 90 phút lùi 7 câu (các lần này chỉnh mốc giờ trong dữ liệu app), và một lần nghỉ thật hơn 5 phút rồi bấm phím phát thì lùi 1 câu.
+
+### 32. Chân trang Reader cho biết còn bao nhiêu phút thì hết chương
+- Dòng "Trang 4 / 6" giờ có thêm "còn 2 phút"; cuộn dọc thì là "Chương 1 / 3000 • còn 2 phút" (số phút là của chương đang đọc, không phải cả truyện). Tắt chung với lựa chọn hiện thanh trạng thái đọc đã có.
+- Lần đầu tính theo mức đọc thông thường (khoảng 250 tiếng mỗi phút), sau đó tự học theo tốc độ lật trang của bạn. Lướt nhanh, để máy đó, nhảy trang, thoát app giữa chừng đều không tính. Đang nghe thì không hiện, vì màn nghe đã có thời gian riêng.
+- Tốc độ đọc chỉ lưu trong máy (và đi theo cài đặt đọc trong bản sao lưu của bạn), không gửi đi đâu.
+- Sửa kèm: dòng "Đang nạp EPUB: ..." trên kệ đổi thành "Đang nạp sách: ...", vì giờ nhập được cả TXT, MOBI, CBZ.
+- Kiểm tra: 4 unit test mới; trên máy xem ở lật ngang, cuộn dọc, cỡ chữ 1.0 và 1.3; lật chậm thì tốc độ được cập nhật, lướt nhanh thì không. Chưa so với thời gian đọc thật của một người.

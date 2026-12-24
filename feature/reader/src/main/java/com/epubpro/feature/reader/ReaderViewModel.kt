@@ -28,8 +28,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import android.content.Context
+import android.os.SystemClock
 import android.content.Intent
 import android.util.Log
 import android.util.LruCache
@@ -88,6 +91,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -555,6 +559,12 @@ class ReaderViewModel @Inject constructor(
     )
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
+    private val readingPace = ReadingPaceTracker(preferencesManager.readingPace)
+    private val _minutesLeftInChapter = MutableStateFlow<Int?>(null)
+
+    /** Số phút ước lượng để đọc hết chương, `null` khi chưa tính được hoặc đang nghe. */
+    val minutesLeftInChapter: StateFlow<Int?> = _minutesLeftInChapter.asStateFlow()
+
     /** Bộ convert đã nạp cho sách này; null khi chưa dùng hoặc từ điển vừa thay đổi. */
     private var hanVietConverter: HanVietConverter? = null
 
@@ -594,6 +604,7 @@ class ReaderViewModel @Inject constructor(
                     )
                 }
         }
+        viewModelScope.launch { trackReadingPace() }
         viewModelScope.launch {
             // Truyện lưu từ web: tự tải thêm chương ở nền theo chế độ người dùng chọn trong cài đặt.
             combine(
@@ -1532,6 +1543,32 @@ class ReaderViewModel @Inject constructor(
 
             scheduleWidgetProjection(state, overallProgress, saveVersion)
         }
+    }
+
+    /** Học tốc độ đọc theo từng lần lật trang và cập nhật [minutesLeftInChapter]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun trackReadingPace() {
+        val characters = _uiState.map { it.currentChapterIndex to it.displayedChapterHtml }
+            .distinctUntilChanged()
+            .mapLatest { (chapterIndex, html) -> chapterIndex to countReadableCharacters(html) }
+            .flowOn(Dispatchers.Default)
+        val pages = _uiState.map {
+            ReadingPage(it.currentChapterIndex, it.currentPageInChapter, it.totalPagesInChapter, it.isTtsSpeaking)
+        }.distinctUntilChanged()
+        combine(characters, pages, ::Pair).collect { (counted, page) ->
+            // Vừa sang chương: số ký tự của chương cũ không dùng cho trang của chương mới.
+            val count = counted.second.takeIf { counted.first == page.chapterIndex } ?: 0
+            if (readingPace.onPage(page, count, SystemClock.elapsedRealtime())) {
+                preferencesManager.readingPace = readingPace.charactersPerMinute
+            }
+            _minutesLeftInChapter.value = readingPace.minutesLeft(page, count)
+        }
+    }
+
+    /** Gọi khi app xuống nền, để thời gian vắng mặt không tính vào tốc độ đọc. */
+    fun onReaderHidden() {
+        readingPace.leave()
+        flushPendingProgress()
     }
 
     /**
