@@ -905,6 +905,7 @@
     <string name="scan_book_error_model_unavailable">Mô hình nhận dạng chữ chưa sẵn sàng. Hãy kết nối mạng rồi thử lại.</string>
     <string name="scan_book_failed">Không tạo được sách quét: %1$s</string>
     <string name="scan_book_error_too_many_pages">Mỗi lần chỉ tạo được sách tối đa %1$d trang</string>
+    <string name="browser_address_clear">Xóa địa chỉ</string>
     <string name="browser_address_hint">Nhập địa chỉ hoặc từ khóa</string>
     <string name="browser_more">Tùy chọn khác</string>
     <string name="browser_web_back">Trang trước</string>

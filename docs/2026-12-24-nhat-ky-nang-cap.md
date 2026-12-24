@@ -167,3 +167,8 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Trang có link `.txt`, hoặc đang mở thẳng một file `.txt`, giờ có thanh "Tải TXT" để thêm vào kệ; trước đây file chỉ hiện thành trang chữ, không lấy về được.
 - Bỏ qua các file kỹ thuật của website (`robots.txt`, `license.txt`…). Trang nào đọc thẳng được bằng Reader thì vẫn ưu tiên gợi ý đọc.
 - Kiểm tra: unit test nhận link; trên máy mở một file `.txt` công khai, thanh gợi ý và hộp thoại xác nhận hiện đúng. **Chưa bấm tải thật**, vì tôi không tự tải file về máy bạn; phần nhập TXT sau khi tải là phần đã thử ở mục 15.
+
+### 23. Ô địa chỉ của trình duyệt đọc được tên trang
+- Trước đây ô chỉ đủ chỗ hiện "https://ww". Giờ bình thường hiện tên trang (ví dụ `rfc-editor.org`), chạm vào thì ô mở rộng, hiện đủ địa chỉ và có nút xóa nhanh.
+- Bấm ra ngoài khi đang gõ dở thì ô trở lại trang đang mở.
+- Kiểm tra: đã xem ảnh và thử sửa, xóa, bỏ dở, mở địa chỉ mới trên máy.

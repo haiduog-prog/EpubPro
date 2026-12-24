@@ -24,8 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -73,8 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,6 +120,7 @@ fun BrowserScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var isEditingAddress by remember { mutableStateOf(false) }
     var finishedPageId by remember { mutableIntStateOf(0) }
     val currentReaderMode by rememberUpdatedState(uiState.readerMode)
     val hasSuggestion by rememberUpdatedState(uiState.suggestion != null || uiState.ebookSuggestion != null)
@@ -250,53 +247,61 @@ fun BrowserScreen(
                         }
                     },
                     title = {
-                        OutlinedTextField(
-                            value = uiState.addressText,
-                            onValueChange = viewModel::onAddressChanged,
-                            singleLine = true,
-                            placeholder = { Text(stringResource(R.string.browser_address_hint)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                            keyboardActions = KeyboardActions(onGo = {
+                        BrowserAddressField(
+                            text = uiState.addressText,
+                            currentUrl = uiState.currentUrl,
+                            isEditing = isEditingAddress,
+                            onEditingChange = { isEditing ->
+                                // Bắt đầu sửa từ trang đang mở, không giữ chữ gõ dở của lần trước.
+                                if (isEditing && !isEditingAddress && uiState.currentUrl.isNotEmpty()) {
+                                    viewModel.onAddressChanged(uiState.currentUrl)
+                                }
+                                isEditingAddress = isEditing
+                            },
+                            onTextChange = viewModel::onAddressChanged,
+                            onGo = {
                                 focusManager.clearFocus()
                                 viewModel.openAddress(uiState.addressText)
-                            }),
-                            textStyle = MaterialTheme.typography.bodyMedium,
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(end = 4.dp)
                         )
                     },
                     actions = {
-                        IconButton(
-                            onClick = { webView.url?.let(viewModel::openComicReader) },
-                            enabled = isAllowedBrowserUrl(uiState.currentUrl)
-                        ) {
-                            Icon(
-                                Icons.Default.CollectionsBookmark,
-                                contentDescription = stringResource(R.string.browser_open_comic_reader),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(
-                            onClick = openInReader,
-                            enabled = isAllowedBrowserUrl(uiState.currentUrl)
-                        ) {
-                            Icon(
-                                Icons.Default.AutoStories,
-                                contentDescription = stringResource(R.string.browser_open_in_reader),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(onClick = {
-                            if (viewModel.toggleReaderMode()) {
-                                requestPageHtml(webView, webView.url.orEmpty(), viewModel::onPageHtml)
+                        // Nhường chỗ cho địa chỉ đầy đủ khi đang sửa.
+                        if (!isEditingAddress) {
+                            IconButton(
+                                onClick = { webView.url?.let(viewModel::openComicReader) },
+                                enabled = isAllowedBrowserUrl(uiState.currentUrl)
+                            ) {
+                                Icon(
+                                    Icons.Default.CollectionsBookmark,
+                                    contentDescription = stringResource(R.string.browser_open_comic_reader),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
-                        }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.MenuBook,
-                                contentDescription = stringResource(R.string.browser_reader_mode),
-                                tint = if (uiState.readerMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            IconButton(
+                                onClick = openInReader,
+                                enabled = isAllowedBrowserUrl(uiState.currentUrl)
+                            ) {
+                                Icon(
+                                    Icons.Default.AutoStories,
+                                    contentDescription = stringResource(R.string.browser_open_in_reader),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(onClick = {
+                                if (viewModel.toggleReaderMode()) {
+                                    requestPageHtml(webView, webView.url.orEmpty(), viewModel::onPageHtml)
+                                }
+                            }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.MenuBook,
+                                    contentDescription = stringResource(R.string.browser_reader_mode),
+                                    tint = if (uiState.readerMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         Box {
                             IconButton(onClick = { showMenu = true }) {
