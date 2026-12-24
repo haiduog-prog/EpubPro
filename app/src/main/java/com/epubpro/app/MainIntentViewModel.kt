@@ -16,6 +16,7 @@ import com.epubpro.core.storage.BookFileTooLargeException
 import com.epubpro.core.storage.OnlineComicProgressStore
 import com.epubpro.core.storage.worker.LocalBookImportScheduler
 import com.epubpro.core.storage.worker.LocalBookImportWorker
+import com.epubpro.core.storage.worker.LocalImportRequest
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -149,8 +150,19 @@ class MainIntentViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val workId = localBookImportScheduler.enqueue(uri, displayName, isReportedByCaller = true)
-                    ?: return@launch
+                val workId = when (
+                    val request = localBookImportScheduler.enqueue(uri, displayName, isReportedByCaller = true)
+                ) {
+                    is LocalImportRequest.Scheduled -> request.workId
+                    is LocalImportRequest.AlreadyInLibrary -> {
+                        noticeChannel.trySend(
+                            MainIntentNotice(R.string.library_import_already_exists, listOf(request.book.title))
+                        )
+                        openBookEntry(request.book.id)
+                        return@launch
+                    }
+                    LocalImportRequest.NeedsChoice -> return@launch
+                }
                 val workInfo = WorkManager.getInstance(appContext)
                     .getWorkInfoByIdFlow(workId)
                     .first { info ->

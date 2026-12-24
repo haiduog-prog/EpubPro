@@ -201,3 +201,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Nhiều hãng máy tự tắt app chạy nền để tiết kiệm pin, khi đó truyện ngừng đọc mà không rõ vì sao. Lần mở app sau, app báo lần nghe trước bị ngắt lúc mấy giờ và có nút mở thẳng trang Thông tin ứng dụng để cho chạy nền.
 - Chỉ báo khi chính hệ thống ghi nhận app bị tắt trong lúc đang đọc, mỗi lần một thông báo. App tự lỗi, bạn buộc dừng hoặc cài bản mới thì không báo. Cần Android 11 trở lên.
 - Kiểm tra: 1 unit test mới; trên máy cho app đang nghe nhận `SIGKILL` rồi mở lại: báo đúng, nút mở đúng trang, không báo lại lần hai. Mã thử đã gỡ. **Chưa gặp lần bị hãng máy tắt thật**; nếu máy tắt theo kiểu "buộc dừng" thì app không phân biệt được với bạn tự buộc dừng nên không báo.
+
+### 29. Mở lại cùng một file không tạo thêm bản trùng
+- Bấm một file TXT, MOBI, CBZ... trong trình quản lý file nhiều lần, trước đây mỗi lần kệ sách lại thêm một bản y hệt. Giờ app nhận ra đúng file đó, báo đã có trên kệ và mở tiếp ở chỗ đang đọc dở. Nhập bằng nút "+" hoặc tải lại từ trình duyệt cũng vậy.
+- So bằng dấu SHA-256 của toàn bộ file gốc, không so theo tên. File khác nội dung vẫn được nhập; EPUB trùng ID nhưng khác nội dung vẫn hỏi như cũ.
+- Chỉ nhận ra các file nhập từ bản này trở đi. Các bản trùng đã có thì xóa tay.
+- Kiểm tra: 1 unit test mới; trên máy mở hai lần cùng một file: kệ chỉ thêm một bản, lần sau mở đúng chương 2 đang đọc. Đường nút "+" và trình duyệt mới kiểm bằng test và build, chưa bấm thử trên máy.

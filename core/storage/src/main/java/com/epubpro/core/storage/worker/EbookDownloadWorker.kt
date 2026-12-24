@@ -11,6 +11,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
@@ -110,7 +111,8 @@ class EbookDownloadWorker @AssistedInject constructor(
     /**
      * Tải file vào thư mục tạm, chuyển cho luồng nhập sách và dọn file tạm.
      *
-     * @return Thành công kèm ID tác vụ nhập (rỗng nếu chờ người dùng chọn vì trùng sách), hoặc thất bại kèm lý do.
+     * @return Thành công kèm ID tác vụ nhập hoặc ID sách đã có sẵn (rỗng nếu chờ người dùng chọn vì trùng sách),
+     * hoặc thất bại kèm lý do.
      */
     override suspend fun doWork(): Result {
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
@@ -120,8 +122,16 @@ class EbookDownloadWorker @AssistedInject constructor(
         return try {
             val file = withContext(Dispatchers.IO) { download(url, File(directory.apply { mkdirs() }, name)) }
             setProgress(workDataOf(KEY_IMPORTING to true))
-            val importId = importScheduler.enqueue(Uri.fromFile(file), name)
-            Result.success(workDataOf(KEY_IMPORT_ID to importId?.toString()))
+            Result.success(
+                when (val request = importScheduler.enqueue(Uri.fromFile(file), name)) {
+                    is LocalImportRequest.Scheduled -> workDataOf(KEY_IMPORT_ID to request.workId.toString())
+                    is LocalImportRequest.AlreadyInLibrary -> workDataOf(
+                        LocalBookImportWorker.KEY_BOOK_ID to request.book.id,
+                        LocalBookImportWorker.KEY_SOURCE_FORMAT to request.book.sourceFormat.name
+                    )
+                    LocalImportRequest.NeedsChoice -> Data.EMPTY
+                }
+            )
         } catch (error: CancellationException) {
             throw error
         } catch (_: BookFileTooLargeException) {
@@ -312,7 +322,7 @@ class EbookDownloadScheduler @Inject constructor(
             when (info?.state) {
                 WorkInfo.State.SUCCEEDED -> {
                     val importId = info.outputData.getString(EbookDownloadWorker.KEY_IMPORT_ID)
-                    if (importId == null) flowOf(EbookDownloadState.NeedsChoice)
+                    if (importId == null) flowOf(importedBook(info.outputData) ?: EbookDownloadState.NeedsChoice)
                     else workManager.getWorkInfoByIdFlow(UUID.fromString(importId)).map(::importState)
                 }
                 WorkInfo.State.FAILED -> flowOf(
@@ -349,15 +359,25 @@ class EbookDownloadScheduler @Inject constructor(
      * @return Trạng thái.
      */
     private fun importState(info: WorkInfo?): EbookDownloadState = when (info?.state) {
-        WorkInfo.State.SUCCEEDED -> info.outputData.getString(LocalBookImportWorker.KEY_BOOK_ID)?.let { bookId ->
-            EbookDownloadState.Imported(
-                bookId, readable = info.outputData.getString(LocalBookImportWorker.KEY_SOURCE_FORMAT) != CBZ_FORMAT
-            )
-        } ?: EbookDownloadState.Failed(EbookDownloadError.NOT_EBOOK)
+        WorkInfo.State.SUCCEEDED ->
+            importedBook(info.outputData) ?: EbookDownloadState.Failed(EbookDownloadError.NOT_EBOOK)
         WorkInfo.State.FAILED -> EbookDownloadState.Failed(EbookDownloadError.NOT_EBOOK)
         WorkInfo.State.CANCELLED, null -> EbookDownloadState.Cancelled
         else -> EbookDownloadState.Importing
     }
+
+    /**
+     * Đọc sách đã vào thư viện từ kết quả tác vụ.
+     *
+     * @param data Kết quả của tác vụ tải hoặc tác vụ nhập.
+     * @return Trạng thái đã nhập, hoặc `null` nếu kết quả không có sách.
+     */
+    private fun importedBook(data: Data): EbookDownloadState.Imported? =
+        data.getString(LocalBookImportWorker.KEY_BOOK_ID)?.let { bookId ->
+            EbookDownloadState.Imported(
+                bookId, readable = data.getString(LocalBookImportWorker.KEY_SOURCE_FORMAT) != CBZ_FORMAT
+            )
+        }
 
     private companion object {
         const val CBZ_FORMAT = "CBZ"

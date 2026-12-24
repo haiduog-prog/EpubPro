@@ -13,6 +13,7 @@ import com.epubpro.core.bookconverter.MobiEpubConverter
 import com.epubpro.core.bookconverter.PlainTextBookParser
 import com.epubpro.core.storage.BookFileTooLargeException
 import com.epubpro.core.storage.EpubStorageManager
+import com.epubpro.core.storage.ImportedSourceStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,7 @@ import java.io.File
 import java.util.zip.ZipFile
 import com.epubpro.core.reader.engine.EpubPackageStructureParser
 import com.epubpro.core.reader.engine.EpubReadLimits
+import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.domain.repository.BookRepository
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,26 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Kết quả yêu cầu nhập một file. */
+sealed interface LocalImportRequest {
+    /**
+     * Đã xếp lịch nhập.
+     *
+     * @property workId ID tác vụ WorkManager.
+     */
+    data class Scheduled(val workId: UUID) : LocalImportRequest
+
+    /**
+     * Đúng file này đã được nhập trước đó và sách vẫn còn trên kệ.
+     *
+     * @property book Sách đang có.
+     */
+    data class AlreadyInLibrary(val book: Book) : LocalImportRequest
+
+    /** EPUB trùng ID với sách đang có nhưng nội dung khác, đang chờ người dùng chọn. */
+    data object NeedsChoice : LocalImportRequest
+}
 
 /**
  * Sao lưu và lập lịch chuyển đổi ebook local bằng WorkManager.
@@ -43,7 +65,8 @@ class LocalBookImportScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
     private val storageManager: EpubStorageManager,
     private val formatSniffer: BookFormatSniffer,
-    private val bookRepository: BookRepository
+    private val bookRepository: BookRepository,
+    private val importedSources: ImportedSourceStore
 ) {
     /**
      * Đọc ID trên dispatcher I/O và áp dụng giới hạn kích thước EPUB.
@@ -70,8 +93,9 @@ class LocalBookImportScheduler @Inject constructor(
             val pending = _pendingImports.value.firstOrNull { it.sourcePath == sourcePath }
                 ?: return@withLock null
             check(replacementBookId == null || pending.matches.any { it.id == replacementBookId })
-            val result = schedule(File(sourcePath), pending.originalName, pending.sourceFormat,
-                replacementBookId, pending.identifier)
+            val sourceFile = File(sourcePath)
+            val result = schedule(sourceFile, pending.originalName, pending.sourceFormat,
+                importedSources.fingerprintOf(sourceFile), replacementBookId, pending.identifier)
             _pendingImports.value = _pendingImports.value.filterNot { it.sourcePath == sourcePath }
             result
         }
@@ -102,7 +126,7 @@ class LocalBookImportScheduler @Inject constructor(
      * @param uri URI file người dùng chọn.
      * @param originalName Tên hiển thị gốc của file.
      * @param isReportedByCaller `true` nếu nơi gọi tự báo kết quả cho người dùng.
-     * @return ID WorkManager, hoặc null khi đang chờ lựa chọn cho EPUB trùng ID.
+     * @return Đã xếp lịch, đã có sẵn trên kệ, hoặc đang chờ lựa chọn cho EPUB trùng ID.
      * @throws BookConversionException Nếu phần mở rộng không được hỗ trợ.
      * @throws BookFileTooLargeException Nếu file vượt giới hạn dung lượng của định dạng thực tế.
      */
@@ -110,7 +134,7 @@ class LocalBookImportScheduler @Inject constructor(
         uri: Uri,
         originalName: String?,
         isReportedByCaller: Boolean = false
-    ): UUID? = withContext(Dispatchers.IO) {
+    ): LocalImportRequest = withContext(Dispatchers.IO) {
         val sourceFile = storageManager.importLocalBookSource(uri, originalName)
         val sourceFormat = formatSniffer.sniff(sourceFile)
         if (sourceFormat == null) {
@@ -129,9 +153,16 @@ class LocalBookImportScheduler @Inject constructor(
         }
 
         try {
+            val books = bookRepository.getAllBooks().first()
+            val fingerprint = importedSources.fingerprintOf(sourceFile)
+            val importedNames = importedSources.libraryFileNames(fingerprint)
+            books.firstOrNull { File(it.filePath).run { name in importedNames && isFile } }?.let { existing ->
+                sourceFile.delete()
+                return@withContext LocalImportRequest.AlreadyInLibrary(existing)
+            }
             val identifier = if (sourceFormat == BookSourceFormat.EPUB) readIdentifier(sourceFile) else null
             val matches = if (identifier == null) emptyList() else {
-                bookRepository.getAllBooks().first().filter { book ->
+                books.filter { book ->
                     try {
                         readIdentifier(File(book.filePath)) == identifier
                     } catch (error: CancellationException) {
@@ -147,9 +178,11 @@ class LocalBookImportScheduler @Inject constructor(
                         sourceFile.absolutePath, originalName, sourceFormat, identifier.orEmpty(), matches
                     )
                 }
-                return@withContext null
+                return@withContext LocalImportRequest.NeedsChoice
             }
-            schedule(sourceFile, originalName, sourceFormat, isReportedByCaller = isReportedByCaller)
+            LocalImportRequest.Scheduled(
+                schedule(sourceFile, originalName, sourceFormat, fingerprint, isReportedByCaller = isReportedByCaller)
+            )
         } catch (error: Throwable) {
             sourceFile.delete()
             throw error
@@ -162,6 +195,7 @@ class LocalBookImportScheduler @Inject constructor(
      * @param sourceFile File nguồn nội bộ.
      * @param originalName Tên file hiển thị.
      * @param sourceFormat Định dạng đã nhận diện.
+     * @param fingerprint Dấu của file nguồn, để lần sau nhận ra đúng file này.
      * @param replacementBookId ID nội bộ cần cập nhật, null nếu thêm mới.
      * @param identifier ID xuất bản cần kiểm tra lại khi cập nhật.
      * @param isReportedByCaller `true` nếu nơi gọi tự báo kết quả cho người dùng.
@@ -171,6 +205,7 @@ class LocalBookImportScheduler @Inject constructor(
         sourceFile: File,
         originalName: String?,
         sourceFormat: BookSourceFormat,
+        fingerprint: String,
         replacementBookId: String? = null,
         identifier: String? = null,
         isReportedByCaller: Boolean = false
@@ -195,6 +230,7 @@ class LocalBookImportScheduler @Inject constructor(
             .apply { if (isReportedByCaller) addTag(LocalBookImportWorker.TAG_REPORTED_BY_CALLER) }
             .build()
         return try {
+            importedSources.remember(outputFile, fingerprint)
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "${LocalBookImportWorker.UNIQUE_WORK_NAME}_${sourceFile.nameWithoutExtension}",
                 ExistingWorkPolicy.KEEP,

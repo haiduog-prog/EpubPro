@@ -31,6 +31,7 @@ import com.epubpro.core.storage.worker.EpubImportScheduler
 import com.epubpro.core.storage.worker.EpubImportWorker
 import com.epubpro.core.storage.worker.LocalBookImportScheduler
 import com.epubpro.core.storage.worker.LocalBookImportWorker
+import com.epubpro.core.storage.worker.LocalImportRequest
 import com.epubpro.core.storage.worker.ScannedBookImportScheduler
 import com.epubpro.core.storage.worker.ScannedBookImportWorker
 import com.epubpro.core.storage.worker.ScannedBookTooManyPagesException
@@ -519,11 +520,14 @@ class LibraryViewModel @Inject constructor(
                         if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
                     }
                 }
-                val workId = localBookImportScheduler.enqueue(uri, displayName)
-                if (workId == null) {
-                    _localImportJobState.value = null
-                } else {
-                    applyLocalImportUpdate(localImportTracker.track(workId))
+                when (val request = localBookImportScheduler.enqueue(uri, displayName)) {
+                    is LocalImportRequest.Scheduled ->
+                        applyLocalImportUpdate(localImportTracker.track(request.workId))
+                    is LocalImportRequest.AlreadyInLibrary -> {
+                        _localImportJobState.value = null
+                        _events.send(UserMessage(R.string.library_import_already_exists, listOf(request.book.title)))
+                    }
+                    LocalImportRequest.NeedsChoice -> _localImportJobState.value = null
                 }
             } catch (error: CancellationException) {
                 throw error
