@@ -39,11 +39,20 @@ import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.OnlineChapterSummary
 import com.epubpro.domain.model.OnlineNovelDetail
 
+/**
+ * Màn chi tiết truyện online: thông tin, tải về, mở bản đã tải và danh sách chương.
+ *
+ * @param onNavigateBack Gọi khi quay lại.
+ * @param onReadChapter Gọi khi đọc online một chương.
+ * @param onOpenDownloadedBook Gọi khi mở bản đã tải trong Tủ Sách, kèm ID sách.
+ * @param viewModel ViewModel của màn.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineNovelDetailScreen(
     onNavigateBack: () -> Unit,
     onReadChapter: (novelId: String, chapterIndex: Int) -> Unit,
+    onOpenDownloadedBook: (bookId: String) -> Unit,
     viewModel: OnlineNovelDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,12 +142,13 @@ fun OnlineNovelDetailScreen(
                     item {
                         NovelDetailHeader(
                             detail = detail,
-                            isDownloaded = uiState.isDownloaded,
+                            isDownloaded = uiState.downloadedBookId != null,
                             downloadPercent = uiState.downloadPercent,
                             lastReadChapterNumber = uiState.lastReadChapterNumber,
                             onContinueReadingClick = { chapter ->
                                 onReadChapter(detail.novelId, chapter)
                             },
+                            onOpenDownloadedClick = { uiState.downloadedBookId?.let(onOpenDownloadedBook) },
                             onDownloadClick = { onDownloadClick(false) },
                             onUpdateClick = { onDownloadClick(true) }
                         )
@@ -211,8 +221,11 @@ fun OnlineNovelDetailScreen(
  * @param detail Chi tiết thông tin bộ truyện online.
  * @param isDownloaded Cờ cho biết truyện này đã được tải về máy hay chưa.
  * @param downloadPercent Phần trăm tiến độ tải sách.
+ * @param lastReadChapterNumber Chương đọc online gần nhất, `null` nếu chưa đọc.
+ * @param onContinueReadingClick Callback khi đọc tiếp online từ chương gần nhất.
+ * @param onOpenDownloadedClick Callback khi mở bản đã tải bằng Reader đầy đủ.
  * @param onDownloadClick Callback khi nhấn nút tải trọn bộ file EPUB.
- * @param onUpdateClick Callback khi nguoi dung nhan nut cap nhat file EPUB.
+ * @param onUpdateClick Callback khi người dùng nhấn nút cập nhật file EPUB.
  */
 @Composable
 private fun NovelDetailHeader(
@@ -221,6 +234,7 @@ private fun NovelDetailHeader(
     downloadPercent: Int?,
     lastReadChapterNumber: Int?,
     onContinueReadingClick: (Int) -> Unit,
+    onOpenDownloadedClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onUpdateClick: () -> Unit
 ) {
@@ -289,7 +303,8 @@ private fun NovelDetailHeader(
                         color = MaterialTheme.colorScheme.primary
                     )
 
-                    if (lastReadChapterNumber != null && lastReadChapterNumber >= 1) {
+                    // Đã tải về thì đọc tiếp bằng Reader đầy đủ ở nút bên dưới, tránh hai nút cùng nghĩa.
+                    if (!isDownloaded && lastReadChapterNumber != null && lastReadChapterNumber >= 1) {
                         Spacer(modifier = Modifier.height(10.dp))
                         FilledTonalButton(
                             onClick = { onContinueReadingClick(lastReadChapterNumber) },
@@ -320,6 +335,24 @@ private fun NovelDetailHeader(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            if (isDownloaded) {
+                Button(
+                    onClick = onOpenDownloadedClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.online_novel_open_downloaded),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             // Download Full EPUB Button
             if (downloadPercent != null) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -346,7 +379,7 @@ private fun NovelDetailHeader(
                     )
                 }
             } else if (isDownloaded) {
-                Button(
+                OutlinedButton(
                     onClick = onUpdateClick,
                     modifier = Modifier
                         .fillMaxWidth()

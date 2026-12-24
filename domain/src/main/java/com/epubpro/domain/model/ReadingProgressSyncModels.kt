@@ -89,7 +89,23 @@ data class OnlineReadingProgress(
     val paragraphIndex: Int? = null,
     val paragraphOffset: Float? = null,
     val updatedAt: Long = System.currentTimeMillis()
-)
+) {
+    /**
+     * Đổi sang dạng tiến độ server để đối chiếu với tiến độ của sách đã tải.
+     *
+     * @return Cùng vị trí đọc, giữ nguyên mốc thời gian.
+     */
+    fun toRemoteReadingProgress(): RemoteReadingProgress = RemoteReadingProgress(
+        onlineNovelId = novelId,
+        chapterNumber = chapterNumber,
+        scrollTop = scrollTop,
+        chapterProgress = chapterProgress,
+        anchorText = anchorText,
+        paragraphIndex = paragraphIndex,
+        paragraphOffset = paragraphOffset,
+        updatedAt = updatedAt
+    )
+}
 
 /**
  * Tiến độ đọc kéo về từ backend (từ web hoặc thiết bị khác) để đối chiếu và gợi ý tiếp tục đọc.

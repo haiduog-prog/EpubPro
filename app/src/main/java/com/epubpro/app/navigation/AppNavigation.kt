@@ -226,7 +226,8 @@ fun AppNavHost(
                     onNavigateBack = { navController.popBackStack() },
                     onReadChapter = { novelId, chapterIndex ->
                         navController.navigate(Screen.OnlineChapterReader.createRoute(novelId, chapterIndex))
-                    }
+                    },
+                    onOpenDownloadedBook = { bookId -> navController.navigate(Screen.Reader.createRoute(bookId)) }
                 )
             }
 

@@ -8,6 +8,7 @@ import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.AiPreferencesManager
 import com.epubpro.core.storage.worker.OnlineNovelDownloadScheduler
 import com.epubpro.core.storage.worker.OnlineNovelDownloadWorker
+import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.OnlineNovelDetail
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
@@ -27,7 +28,7 @@ import javax.inject.Inject
  *
  * @property novelDetail Dữ liệu chi tiết truyện và danh sách các chương.
  * @property isLoading Cờ cho biết đang tải dữ liệu từ server.
- * @property isDownloaded Cờ cho biết sách đã được tải về máy hay chưa.
+ * @property downloadedBookId ID sách tương ứng trong Tủ Sách, `null` nếu chưa tải về máy.
  * @property downloadPercent Phần trăm tiến độ tải file EPUB (null nếu không trong tiến trình tải).
  * @property translatingChapterIndex Vị trí chương đang được AI dịch (null nếu không có chương nào đang dịch).
  * @property errorMessage Thông báo lỗi khi gọi API.
@@ -36,13 +37,33 @@ import javax.inject.Inject
 data class NovelDetailUiState(
     val novelDetail: OnlineNovelDetail? = null,
     val isLoading: Boolean = false,
-    val isDownloaded: Boolean = false,
+    val downloadedBookId: String? = null,
     val downloadPercent: Int? = null,
     val translatingChapterIndex: Int? = null,
     val lastReadChapterNumber: Int? = null,
     val errorMessage: String? = null,
     val userMessage: String? = null
 )
+
+/**
+ * Tìm bản đã tải của một truyện online trong Tủ Sách.
+ *
+ * Ưu tiên khớp `onlineNovelId`; sách cũ chưa có ID thì đối chiếu tên và tác giả. Có nhiều bản thì lấy bản đọc gần nhất.
+ *
+ * @param novelId ID truyện online.
+ * @param detail Thông tin truyện, `null` khi chưa nạp xong.
+ * @param localBooks Các sách trong Tủ Sách.
+ * @return Sách tương ứng, hoặc `null` nếu chưa tải.
+ */
+internal fun findDownloadedBook(novelId: String, detail: OnlineNovelDetail?, localBooks: List<Book>): Book? =
+    localBooks.filter { it.onlineNovelId == novelId }.maxByOrNull(Book::lastReadAt)
+        ?: detail?.let {
+            localBooks.filter { book ->
+                book.onlineNovelId == null &&
+                    book.title.trim().equals(detail.title.trim(), ignoreCase = true) &&
+                    book.author.trim().equals(detail.author.trim(), ignoreCase = true)
+            }.maxByOrNull(Book::lastReadAt)
+        }
 
 /**
  * ViewModel quản lý logic và trạng thái màn hình Chi Tiết Truyện Online.
@@ -87,21 +108,15 @@ class OnlineNovelDetailViewModel @Inject constructor(
     }
 
     /**
-     * Kiểm tra sách đã tải theo onlineNovelId; sách cũ chưa có ID được đối chiếu thêm title/author.
+     * Theo dõi Tủ Sách để biết truyện này đã được tải về máy chưa.
      */
     private fun checkIfDownloaded() {
         checkDownloadedJob?.cancel()
         checkDownloadedJob = viewModelScope.launch {
             bookRepository.getAllBooks().collect { localBooks ->
-                val detail = _uiState.value.novelDetail
-                val downloaded = localBooks.any { book ->
-                    book.onlineNovelId == novelId ||
-                        (book.onlineNovelId == null &&
-                            detail != null &&
-                            book.title.trim().equals(detail.title.trim(), ignoreCase = true) &&
-                            book.author.trim().equals(detail.author.trim(), ignoreCase = true))
+                _uiState.update {
+                    it.copy(downloadedBookId = findDownloadedBook(novelId, it.novelDetail, localBooks)?.id)
                 }
-                _uiState.update { it.copy(isDownloaded = downloaded) }
             }
         }
     }
@@ -143,7 +158,6 @@ class OnlineNovelDetailViewModel @Inject constructor(
                     WorkInfo.State.SUCCEEDED -> _uiState.update {
                         it.copy(
                             downloadPercent = null,
-                            isDownloaded = true,
                             userMessage = appContext.getString(R.string.online_download_full_success)
                         )
                     }

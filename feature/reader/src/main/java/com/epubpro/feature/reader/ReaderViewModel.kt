@@ -16,6 +16,7 @@ import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import com.epubpro.core.storage.worker.WebNovelDownloadScheduler
 import com.epubpro.core.storage.worker.WebNovelDownloadState
@@ -467,7 +468,8 @@ class ReaderViewModel @Inject constructor(
     private val webNovelPreferences: WebNovelPreferencesStore,
     private val webNextChapterLoader: WebNovelNextChapterLoader,
     private val webPaceStore: WebNovelSitePaceStore,
-    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
+    private val onlineReadingProgressRepository: OnlineReadingProgressRepository
 ) : ViewModel() {
 
     val bookId: String = checkNotNull(savedStateHandle["bookId"])
@@ -1641,7 +1643,10 @@ class ReaderViewModel @Inject constructor(
     ) {
         val remote = runCatching {
             readingProgressSyncCoordinator.pullProgressForNovel(onlineNovelId, force = forcePull)
-        }.getOrNull() ?: return
+        }.getOrNull()
+            // Không kéo được từ server (mất mạng, chưa đăng nhập): vẫn còn chỗ đọc online lưu trên máy này.
+            ?: onlineReadingProgressRepository.getProgress(onlineNovelId)?.toRemoteReadingProgress()
+            ?: return
 
         if (remote.updatedAt <= localUpdatedAt) return
 

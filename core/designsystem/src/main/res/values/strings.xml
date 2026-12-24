@@ -11,7 +11,7 @@
     <string name="action_collapse">Thu gọn</string>
     <string name="action_see_more">Xem thêm...</string>
     <string name="action_stop">Tắt</string>
-    <string name="online_download_full_epub">Tải toàn bộ EPUB về máy (Đọc Offline)</string>
+    <string name="online_download_full_epub">Tải về đọc offline</string>
     <string name="reader_reading_now">Đang đọc</string>
     <string name="coming_soon_suffix">%1$s (Coming Soon)</string>
 
@@ -539,9 +539,10 @@
     <string name="online_upload_failed_msg">Upload thất bại: %1$s</string>
     <string name="online_file_process_error">Lỗi xử lý file: %1$s</string>
     <string name="online_chapter_load_error">Không thể tải nội dung chương</string>
+    <string name="online_novel_open_downloaded">Đọc sách đã tải</string>
     <string name="online_novel_continue_reading_format">Tiếp tục đọc • Chương %1$d</string>
     <string name="reader_sync_prompt_title">Đồng bộ tiến độ đọc</string>
-    <string name="reader_sync_prompt_message">Phát hiện tiến độ mới hơn trên thiết bị khác ở Chương %1$d. Bạn có muốn chuyển tới chương này không?</string>
+    <string name="reader_sync_prompt_message">Lần đọc gần nhất của bạn là Chương %1$d, trên web, thiết bị khác hoặc bản đọc online. Chuyển tới chương này?</string>
     <string name="reader_sync_prompt_confirm">Chuyển tới</string>
     <string name="online_detail_load_error">Không thể tải chi tiết truyện</string>
     <string name="online_download_fail_http">Tải sách thất bại (HTTP %1$d): %2$s</string>

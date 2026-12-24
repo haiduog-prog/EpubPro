@@ -33,3 +33,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Sửa kèm: trang cũ báo vị trí trễ có thể ghi đè chỗ vừa mở; bàn phím không còn che trang sách khi quay về Reader.
 - Kiểm tra: toàn bộ unit test đạt; trên máy, sách 800 chương (8,5 triệu ký tự) tìm hết trong chưa tới 2 giây.
 - Lưu ý: hiện tối đa 300 kết quả đầu. Sách chưa lập chỉ mục xong thì màn tìm sẽ báo.
+
+### 5. Truyện online đã tải mở bằng Reader đầy đủ
+- Màn chi tiết truyện có nút "Đọc sách đã tải", mở thẳng Reader có nghe, lật trang và tìm trong sách.
+- Đọc online tới đâu, mở bản đã tải sẽ được mời chuyển tới đúng chỗ đó, kể cả khi mất mạng hoặc chưa đăng nhập.
+- Sửa kèm: chữ trên nút tải bị cắt mất dòng dưới.
+- Kiểm tra: thử trọn luồng đọc online, tải về, mở bản đã tải trên máy với máy chủ giả (máy thử chưa đăng nhập kho thật).
+- Lưu ý: bấm vào từng chương trong danh sách vẫn đọc online như cũ, vì bản tải về có thể cũ hơn bản trên server.
