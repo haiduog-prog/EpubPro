@@ -538,6 +538,9 @@
     <string name="online_translate_failed">Dịch thất bại: %1$s</string>
     <string name="online_upload_failed_msg">Upload thất bại: %1$s</string>
     <string name="online_file_process_error">Lỗi xử lý file: %1$s</string>
+    <string name="online_chapter_is_latest">Bạn đã đọc tới chương mới nhất</string>
+    <string name="reader_font_size_decrease">Giảm cỡ chữ</string>
+    <string name="reader_font_size_increase">Tăng cỡ chữ</string>
     <string name="online_chapter_load_error">Không thể tải nội dung chương</string>
     <string name="online_novel_open_downloaded">Đọc sách đã tải</string>
     <string name="online_novel_continue_reading_format">Tiếp tục đọc • Chương %1$d</string>

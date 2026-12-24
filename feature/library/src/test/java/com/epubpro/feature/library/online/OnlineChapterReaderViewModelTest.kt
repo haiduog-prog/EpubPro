@@ -27,6 +27,7 @@ import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -162,6 +163,31 @@ class OnlineChapterReaderViewModelTest {
         assertEquals(ReadingProgressSource.ONLINE_CHAPTER_READER, payloadCaptor.lastValue.source)
     }
 
+    /** Sang chương sau: lưu chỗ cuối một lần, sau đó màn cũ đang mờ dần không được ghi đè chương mới. */
+    @Test
+    fun leavingForNextChapterSavesOnceThenStopsRecording() = runTest {
+        val viewModel = openChapter12()
+        advanceUntilIdle()
+        viewModel.onScrollChanged(scrollTopPx = 900, progress = 1f)
+
+        assertEquals(13, viewModel.leaveForAdjacentChapter(1))
+        clearInvocations(mockSyncCoordinator)
+        viewModel.onScrollChanged(scrollTopPx = 100, progress = 0.1f)
+        viewModel.flushProgress()
+        advanceUntilIdle()
+
+        verify(mockSyncCoordinator, never()).persistOnlineAndScheduleSync(any(), any(), any())
+        assertEquals("bấm hai lần chỉ chuyển một chương", null, viewModel.leaveForAdjacentChapter(1))
+    }
+
+    /** Chương đầu không lùi được, chương cuối không tới được; chưa biết tổng số chương thì vẫn cho thử. */
+    @Test
+    fun adjacentChaptersStopAtBothEnds() {
+        assertEquals(false, ChapterReaderUiState(chapterIndex = 1, totalChapters = 5).hasPreviousChapter)
+        assertEquals(false, ChapterReaderUiState(chapterIndex = 5, totalChapters = 5).hasNextChapter)
+        assertEquals(true, ChapterReaderUiState(chapterIndex = 5, totalChapters = 0).hasNextChapter)
+    }
+
     /**
      * Mở chương 12 của `novel-42` với nội dung tải thành công ở cả hai phiên bản.
      *
@@ -186,7 +212,8 @@ class OnlineChapterReaderViewModelTest {
             onlineNovelRepository = mockOnlineNovelRepository,
             bookBibleRepository = mockBookBibleRepository,
             onlineReadingProgressRepository = mockOnlineProgressRepository,
-            readingProgressSyncCoordinator = mockSyncCoordinator
+            readingProgressSyncCoordinator = mockSyncCoordinator,
+            readerPreferencesManager = mock()
         )
     }
 }

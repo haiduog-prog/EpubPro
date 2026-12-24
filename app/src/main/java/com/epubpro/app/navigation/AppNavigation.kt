@@ -240,6 +240,12 @@ fun AppNavHost(
             ) {
                 com.epubpro.feature.library.online.OnlineChapterReaderScreen(
                     onNavigateBack = { navController.popBackStack() },
+                    onOpenChapter = { novelId, chapterNumber ->
+                        navController.navigate(Screen.OnlineChapterReader.createRoute(novelId, chapterNumber)) {
+                            // Thay chương cũ để nút Trở về luôn ra màn chi tiết, không lùi từng chương.
+                            popUpTo(Screen.OnlineChapterReader.route) { inclusive = true }
+                        }
+                    },
                     onOpenBookBible = { novelId, chapterNumber ->
                         navController.navigate(Screen.BookBible.createRoute("ONLINE_NOVEL", novelId, chapterNumber))
                     }

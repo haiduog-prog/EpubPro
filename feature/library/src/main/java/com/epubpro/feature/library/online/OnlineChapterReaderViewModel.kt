@@ -3,12 +3,14 @@ package com.epubpro.feature.library.online
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.network.ReadingProgressSyncManager
 import com.epubpro.domain.model.BookBibleSource
 import com.epubpro.domain.model.BookBibleSourceType
 import com.epubpro.domain.model.ChapterNumberNormalizer
 import com.epubpro.domain.model.OnlineReadingProgress
 import com.epubpro.domain.model.ReaderParagraphSegmenter
+import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
@@ -42,6 +44,8 @@ import kotlin.math.abs
  * @property initialScrollTop Vị trí cuộn pixel (`>= 0`) cần khôi phục khi mở lại đúng chương đang đọc dở.
  * @property initialScrollProgress Tỷ lệ cuộn dự phòng (`0f..1f`) khi không có `initialScrollTop`.
  * @property initialParagraphAnchor Mốc đoạn cần khôi phục (ưu tiên hơn `initialScrollTop`), `null` nếu chưa có.
+ * @property chapterTitle Tên chương trên server, `null` khi chưa biết.
+ * @property totalChapters Tổng số chương của truyện, `0` khi chưa biết.
  */
 data class ChapterReaderUiState(
     val novelId: String = "",
@@ -52,8 +56,16 @@ data class ChapterReaderUiState(
     val errorMessage: String? = null,
     val initialScrollTop: Int = 0,
     val initialScrollProgress: Float = 0f,
-    val initialParagraphAnchor: ReadingParagraphAnchor? = null
+    val initialParagraphAnchor: ReadingParagraphAnchor? = null,
+    val chapterTitle: String? = null,
+    val totalChapters: Int = 0
 ) {
+    /** Có chương trước để chuyển tới. */
+    val hasPreviousChapter: Boolean get() = chapterIndex > 1
+
+    /** Có chương sau; chưa biết tổng số chương thì vẫn cho thử. */
+    val hasNextChapter: Boolean get() = totalChapters <= 0 || chapterIndex < totalChapters
+
     /** Kho Drive dùng tiền tố gdrive- của Web Reader và chỉ cung cấp văn bản trong EPUB. */
     val supportsOriginalVersion: Boolean get() = !novelId.startsWith("gdrive-")
 
@@ -78,7 +90,8 @@ class OnlineChapterReaderViewModel @Inject constructor(
     private val onlineNovelRepository: OnlineNovelRepository,
     private val bookBibleRepository: BookBibleRepository,
     private val onlineReadingProgressRepository: OnlineReadingProgressRepository,
-    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
+    private val readerPreferencesManager: ReaderPreferencesManager
 ) : ViewModel() {
 
     val novelId: String = checkNotNull(savedStateHandle["novelId"])
@@ -90,6 +103,12 @@ class OnlineChapterReaderViewModel @Inject constructor(
         ChapterReaderUiState(novelId = novelId, chapterIndex = chapterIndex, isLoading = true)
     )
     val uiState: StateFlow<ChapterReaderUiState> = _uiState.asStateFlow()
+
+    /** Cài đặt chữ dùng chung với Reader EPUB, để hai màn đọc trông giống nhau. */
+    val readerSettings: StateFlow<ReaderSettings> = readerPreferencesManager.settings
+
+    /** Đã chuyển sang chương khác: màn này còn hiện vài trăm ms lúc chuyển cảnh, không được ghi tiến độ nữa. */
+    private var hasLeftChapter = false
 
     @Volatile
     private var totalChapters: Int = 0
@@ -197,7 +216,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
      *        bản gốc (khi đó không gửi mốc đoạn và server sẽ xóa mốc cũ).
      */
     fun onScrollChanged(scrollTopPx: Int, progress: Float, anchor: ReadingParagraphAnchor? = null) {
-        if (!contentLoadedSuccessfully) return
+        if (!contentLoadedSuccessfully || hasLeftChapter) return
         val safeScrollTop = scrollTopPx.coerceAtLeast(0)
         val clamped = progress.coerceIn(0f, 1f)
         if (safeScrollTop > 0 || clamped > 0f) {
@@ -228,7 +247,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
      * hoặc ứng dụng đi vào nền (`ON_STOP` / `onDispose`).
      */
     fun flushProgress() {
-        if (!contentLoadedSuccessfully) return
+        if (!contentLoadedSuccessfully || hasLeftChapter) return
         scrollSaveJob?.cancel()
         // Chưa cuộn kể từ lần lưu trước: lưu lại sẽ đóng dấu thời gian mới cho vị trí cũ và đè tiến độ
         // mới hơn đọc ở thiết bị khác.
@@ -239,6 +258,32 @@ class OnlineChapterReaderViewModel @Inject constructor(
             scrollProgress = latestScrollProgress,
             trigger = ReadingProgressSyncTrigger.IMMEDIATE
         )
+    }
+
+    /**
+     * Lưu vị trí cuối rồi khóa màn này lại trước khi mở chương khác, để lần lưu lúc đóng màn không ghi đè chương mới.
+     *
+     * @param offset `1` để sang chương sau, `-1` để về chương trước.
+     * @return Số chương cần mở, hoặc `null` nếu không có chương đó hoặc đang chuyển chương rồi.
+     */
+    fun leaveForAdjacentChapter(offset: Int): Int? {
+        val state = _uiState.value
+        val hasTarget = if (offset > 0) state.hasNextChapter else state.hasPreviousChapter
+        if (hasLeftChapter || !hasTarget) return null
+        flushProgress()
+        hasLeftChapter = true
+        return chapterIndex + offset
+    }
+
+    /**
+     * Tăng hoặc giảm cỡ chữ; đổi luôn cho Reader EPUB vì dùng chung cài đặt.
+     *
+     * @param deltaSp Số sp cộng thêm, âm để giảm.
+     */
+    fun changeFontSize(deltaSp: Float) {
+        readerPreferencesManager.updateSettings {
+            it.copy(fontSizeSp = (it.fontSizeSp + deltaSp).coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP))
+        }
     }
 
     /**
@@ -370,6 +415,14 @@ class OnlineChapterReaderViewModel @Inject constructor(
                     totalChapters = detailRes.totalChapters.takeIf { it > 0 }
                         ?: detailRes.chapters.size.takeIf { it > 0 }
                         ?: chapterIndex
+                    _uiState.update { state ->
+                        state.copy(
+                            chapterTitle = detailRes.chapters
+                                .firstOrNull { it.chapterIndex == chapterIndex }
+                                ?.chapterTitle?.takeIf(String::isNotBlank),
+                            totalChapters = totalChapters
+                        )
+                    }
                 }
                 if (!_uiState.value.supportsOriginalVersion) return@launch
                 val originalRes = onlineNovelRepository.getChapterContent(novelId, chapterIndex, "original").getOrNull()
@@ -426,10 +479,14 @@ class OnlineChapterReaderViewModel @Inject constructor(
     private fun estimateParagraphIndex(count: Int, scrollProgress: Float): Int =
         ((count - 1) * scrollProgress).toInt().coerceIn(0, count - 1)
 
-    private companion object {
-        const val LOCAL_SCROLL_DEBOUNCE_MS = 300L
-        const val OPEN_SYNC_WAIT_MS = 5_000L
-        const val MIN_SCROLL_SAVE_DELTA = 0.02f
-        const val MIN_SCROLL_TOP_DELTA_PX = 80
+    companion object {
+        /** Cỡ chữ nhỏ nhất và lớn nhất, giống bảng cài đặt của Reader EPUB. */
+        const val MIN_FONT_SIZE_SP = 12f
+        const val MAX_FONT_SIZE_SP = 32f
+
+        private const val LOCAL_SCROLL_DEBOUNCE_MS = 300L
+        private const val OPEN_SYNC_WAIT_MS = 5_000L
+        private const val MIN_SCROLL_SAVE_DELTA = 0.02f
+        private const val MIN_SCROLL_TOP_DELTA_PX = 80
     }
 }

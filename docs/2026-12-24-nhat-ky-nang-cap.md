@@ -40,3 +40,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Sửa kèm: chữ trên nút tải bị cắt mất dòng dưới.
 - Kiểm tra: thử trọn luồng đọc online, tải về, mở bản đã tải trên máy với máy chủ giả (máy thử chưa đăng nhập kho thật).
 - Lưu ý: bấm vào từng chương trong danh sách vẫn đọc online như cũ, vì bản tải về có thể cũ hơn bản trên server.
+
+### 6. Màn đọc online: chuyển chương và cỡ chữ
+- Cuối chương có nút "Chương trước" và "Chương sau", không phải quay về danh sách nữa. Chương cuối báo đã đọc tới chương mới nhất.
+- Chữ, giãn dòng và lề dùng chung cài đặt với Reader. Menu ⋮ chỉnh được cỡ chữ, đổi xong vẫn đứng đúng đoạn đang đọc.
+- Thanh trên hiện tên chương thay vì chỉ số chương.
+- Kiểm tra: 2 unit test mới; thử trên máy với máy chủ giả, đã xóa truyện thử và khôi phục địa chỉ máy chủ gốc.
+- Lưu ý: đổi cỡ chữ ở đây cũng đổi cỡ chữ của Reader.
