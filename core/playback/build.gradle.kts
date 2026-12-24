@@ -44,4 +44,7 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.json)
+    testImplementation(libs.mockito.core)
+    testImplementation(libs.mockito.kotlin)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

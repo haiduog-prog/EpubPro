@@ -1,5 +1,6 @@
 package com.epubpro.core.reader.tts
 
+import android.util.Log
 import com.epubpro.core.reader.engine.EpubChapterHeader
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.convert.HtmlConverter
@@ -23,11 +24,17 @@ import com.epubpro.domain.repository.AiChapterRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
@@ -70,7 +77,34 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
         val preferAiContent: Boolean
     )
 
+    /**
+     * HTML một chương đúng như TTS đang đọc.
+     *
+     * @property html HTML bản AI, bản Convert hoặc bản gốc.
+     * @property usesAiContent `true` nếu [html] là bản AI thuần Việt.
+     */
+    private data class SpokenChapterHtml(val html: String, val usesAiContent: Boolean)
+
+    /**
+     * Mốc đoạn gửi kèm tiến độ lên server.
+     *
+     * @property paragraphIndex Chỉ số đoạn web, hoặc đoạn EPUB/TTS khi [offset] là `null`.
+     * @property offset Phần đoạn web đã đọc, `null` khi không quy đổi được sang mốc web.
+     */
+    private data class SyncAnchor(val paragraphIndex: Int, val offset: Float?)
+
     private val preparationGeneration = AtomicLong(0L)
+
+    /** Không hủy theo TtsService: lần ghi cuối khi bấm dừng phải xong dù service đã đóng. */
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saveMutex = Mutex()
+
+    /** Số thứ tự lần yêu cầu lưu mới nhất theo sách, để lần ghi nền cũ không đè lên vị trí mới hơn. */
+    private val latestSaveSequences = ConcurrentHashMap<String, Long>()
+
+    /** Bảng đổi mốc đoạn web của chương lưu gần nhất, khóa là HTML chương. */
+    @Volatile
+    private var cachedWebAnchorMap: Pair<String, WebParagraphAnchorMap>? = null
 
     @Volatile
     private var session: Session? = null
@@ -101,19 +135,38 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
     suspend fun loadChapter(chapterIndex: Int): TtsChapterContent? = withContext(Dispatchers.IO) {
         val activeSession = refreshIfBookFileReplaced(session ?: throw TtsPlaybackException(R.string.tts_error_session_not_prepared))
         val header = activeSession.headers.getOrNull(chapterIndex) ?: return@withContext null
+        val spoken = loadSpokenHtml(activeSession, chapterIndex, header)
+        TtsChapterContent(
+            chapterIndex = chapterIndex,
+            chapterTitle = header.title,
+            chunks = TtsTextParser.parseHtmlToChunks(spoken.html),
+            usesAiContent = spoken.usesAiContent
+        )
+    }
+
+    /**
+     * Đọc HTML chương theo đúng bản TTS sẽ đọc: AI nếu phiên yêu cầu và còn hợp lệ, rồi Convert, rồi bản gốc.
+     *
+     * @param activeSession Phiên phát đang dùng.
+     * @param chapterIndex Chỉ số chương EPUB.
+     * @param header Thông tin chương trong EPUB.
+     * @return HTML chương kèm cờ cho biết có phải bản AI không.
+     */
+    private suspend fun loadSpokenHtml(
+        activeSession: Session,
+        chapterIndex: Int,
+        header: EpubChapterHeader
+    ): SpokenChapterHtml {
         val sourceHtml = epubEngine.loadChapterHtml(activeSession.file, header.entryName)
         val aiHtml = if (activeSession.preferAiContent) {
             loadValidAiCache(activeSession.book.id, chapterIndex, sourceHtml)
         } else {
             null
         }
-        val convertedHtml = if (aiHtml == null) loadConvertedHtml(activeSession.book.id, sourceHtml) else null
-        val chunks = TtsTextParser.parseHtmlToChunks(aiHtml ?: convertedHtml ?: sourceHtml)
-        TtsChapterContent(
-            chapterIndex = chapterIndex,
-            chapterTitle = header.title,
-            chunks = chunks,
-            usesAiContent = aiHtml != null
+        if (aiHtml != null) return SpokenChapterHtml(aiHtml, usesAiContent = true)
+        return SpokenChapterHtml(
+            html = loadConvertedHtml(activeSession.book.id, sourceHtml) ?: sourceHtml,
+            usesAiContent = false
         )
     }
 
@@ -137,23 +190,145 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
         )
     }
 
+    /**
+     * Lưu chỗ đang nghe giữa chương vào Room rồi xếp lịch đẩy lên server. Chạy nền trên [saveScope] nên gọi
+     * được ngay trước khi [clear] phiên hoặc dừng service.
+     *
+     * @param position Chỗ đang nghe.
+     * @param trigger Đẩy lên server ngay hay chờ gom (dùng khi lưu định kỳ lúc đang phát).
+     * @return `false` nếu phiên của sách này chưa chuẩn bị xong nên chưa lưu được.
+     */
+    fun saveListeningPosition(
+        position: TtsListeningPosition,
+        trigger: ReadingProgressSyncTrigger
+    ): Boolean {
+        val activeSession = session?.takeIf { it.book.id == position.bookId } ?: return false
+        val sequence = nextSaveSequence(position.bookId)
+        val savedAt = System.currentTimeMillis()
+        saveScope.launch {
+            try {
+                writeReadingProgress(
+                    sequence = sequence,
+                    activeSession = activeSession,
+                    chapterIndex = position.chapterIndex,
+                    currentCfi = position.toLocator(),
+                    progressPercentage = position.bookProgress(activeSession.headers.size),
+                    chapterProgress = position.chapterFraction,
+                    savedAt = savedAt,
+                    trigger = trigger,
+                    resolveAnchor = { resolveListeningAnchor(activeSession, position) }
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Không lưu được vị trí đang nghe", error)
+            }
+        }
+        return true
+    }
+
+    /**
+     * Đánh số một yêu cầu lưu mới của sách; mọi yêu cầu có số nhỏ hơn sẽ bị bỏ qua khi tới lượt ghi.
+     *
+     * @param bookId ID sách cần lưu.
+     * @return Số thứ tự của yêu cầu này.
+     */
+    private fun nextSaveSequence(bookId: String): Long =
+        latestSaveSequences.compute(bookId) { _, latest -> (latest ?: 0L) + 1L } ?: 1L
+
+    /**
+     * Đổi chỗ đang nghe thành mốc đoạn web. Bản AI có số đoạn khác nội dung server nên không gửi mốc web,
+     * giống Reader.
+     *
+     * @param activeSession Phiên phát lúc yêu cầu lưu.
+     * @param position Chỗ đang nghe.
+     * @return Mốc đoạn để gửi lên server.
+     */
+    private suspend fun resolveListeningAnchor(
+        activeSession: Session,
+        position: TtsListeningPosition
+    ): SyncAnchor {
+        val fallback = SyncAnchor(position.paragraphIndex, offset = null)
+        val header = activeSession.headers.getOrNull(position.chapterIndex) ?: return fallback
+        val spoken = loadSpokenHtml(activeSession, position.chapterIndex, header)
+        if (spoken.usesAiContent) return fallback
+        val map = cachedWebAnchorMap?.takeIf { it.first == spoken.html }?.second
+            ?: WebParagraphAnchorMapper.build(spoken.html).also { cachedWebAnchorMap = spoken.html to it }
+        val anchor = map.toWebAnchor(position.paragraphIndex, position.paragraphFraction) ?: return fallback
+        return SyncAnchor(anchor.index, anchor.offset)
+    }
+
+    /**
+     * Lưu tiến độ ở đầu một chương, hoặc 100% khi đã đọc hết sách.
+     *
+     * @param activeSession Phiên phát đang dùng.
+     * @param chapterIndex Chỉ số chương EPUB.
+     * @param progressPercentage Tiến độ cả sách; `1f` nghĩa là đã đọc xong.
+     */
     private suspend fun saveReadingProgress(
         activeSession: Session,
         chapterIndex: Int,
         progressPercentage: Float
     ) {
+        val isCompleted = progressPercentage >= 1f
+        writeReadingProgress(
+            sequence = nextSaveSequence(activeSession.book.id),
+            activeSession = activeSession,
+            chapterIndex = chapterIndex,
+            currentCfi = "",
+            progressPercentage = progressPercentage,
+            chapterProgress = if (isCompleted) 1f else 0f,
+            savedAt = System.currentTimeMillis(),
+            trigger = ReadingProgressSyncTrigger.IMMEDIATE,
+            // Đầu chương: mốc web là đoạn 0, offset 0.
+            // Lúc đọc xong cả sách không biết số đoạn chương cuối nên không gửi mốc.
+            resolveAnchor = { SyncAnchor(paragraphIndex = 0, offset = if (isCompleted) null else 0f) }
+        )
+    }
+
+    /**
+     * Ghi tiến độ vào Room rồi xếp lịch đẩy lên server, bỏ qua nếu đã có yêu cầu lưu mới hơn.
+     *
+     * @param sequence Số thứ tự lấy từ [nextSaveSequence] lúc yêu cầu lưu.
+     * @param activeSession Phiên phát lúc yêu cầu lưu.
+     * @param chapterIndex Chỉ số chương EPUB.
+     * @param currentCfi Locator trong chương; rỗng nghĩa là đầu chương.
+     * @param progressPercentage Tiến độ cả sách (`0f..1f`).
+     * @param chapterProgress Tiến độ trong chương (`0f..1f`).
+     * @param savedAt Thời điểm yêu cầu lưu (epoch millis).
+     * @param trigger Đẩy lên server ngay hay chờ gom.
+     * @param resolveAnchor Tính mốc đoạn gửi server; chỉ gọi cho sách gắn truyện online.
+     */
+    private suspend fun writeReadingProgress(
+        sequence: Long,
+        activeSession: Session,
+        chapterIndex: Int,
+        currentCfi: String,
+        progressPercentage: Float,
+        chapterProgress: Float,
+        savedAt: Long,
+        trigger: ReadingProgressSyncTrigger,
+        resolveAnchor: suspend () -> SyncAnchor
+    ) {
         val totalChapters = activeSession.headers.size.coerceAtLeast(1)
-        val now = System.currentTimeMillis()
         val clampedProgress = progressPercentage.coerceIn(0f, 1f)
         val localProgress = ReadingProgress(
             bookId = activeSession.book.id,
-            currentCfi = "",
+            currentCfi = currentCfi,
             chapterIndex = chapterIndex,
             pageIndex = 1,
             progressPercentage = clampedProgress,
             totalChapters = totalChapters,
-            updatedAt = now
+            updatedAt = savedAt
         )
+        // Ghi Room trước khi tính mốc web để vị trí trên máy không phải chờ phân tích HTML.
+        saveMutex.withLock {
+            if (sequence != latestSaveSequences[activeSession.book.id]) return
+            bookRepository.saveReadingProgress(localProgress)
+        }
+        // Sách chỉ có trên máy không đồng bộ lên server.
+        if (activeSession.book.onlineNovelId.isNullOrBlank()) return
+        val anchor = resolveAnchor()
         val descriptors = activeSession.headers.map { header ->
             ChapterDescriptor(
                 index = header.index,
@@ -181,24 +356,21 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
             bookTitle = activeSession.book.title,
             bookAuthor = activeSession.book.author,
             chapterNumber = canonicalChapterNumber,
-            chapterProgress = if (clampedProgress >= 1f) 1f else 0f,
+            chapterProgress = chapterProgress,
             overallProgress = clampedProgress,
             totalChapters = contentTotalChapters,
-            // TTS chỉ lưu khi bắt đầu đọc một chương từ đầu: mốc web là đoạn 0, offset 0.
-            // Lúc đọc xong cả sách không biết số đoạn chương cuối nên không gửi mốc.
-            paragraphIndex = 0,
-            paragraphOffset = if (clampedProgress < 1f) 0f else null,
+            paragraphIndex = anchor.paragraphIndex,
+            paragraphOffset = anchor.offset,
             anchorText = null,
-            updatedAt = now,
+            updatedAt = savedAt,
             source = ReadingProgressSource.TTS_PLAYBACK
         )
-        // Ghi trực tiếp Room (đảm bảo tuần tự trong suspend call) và xếp lịch đồng bộ ngay lên backend.
-        bookRepository.saveReadingProgress(localProgress)
-        readingProgressSyncCoordinator.scheduleSync(
-            syncPayload = syncPayload,
-            trigger = ReadingProgressSyncTrigger.IMMEDIATE
-        )
+        saveMutex.withLock {
+            if (sequence != latestSaveSequences[activeSession.book.id]) return
+            readingProgressSyncCoordinator.scheduleSync(syncPayload = syncPayload, trigger = trigger)
+        }
     }
+
     fun clear() {
         preparationGeneration.incrementAndGet()
         session = null
@@ -283,6 +455,10 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
         MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        const val TAG = "TtsChapterPlayback"
+    }
 }
 
 internal fun chapterStartProgress(chapterIndex: Int, totalChapters: Int): Float {
