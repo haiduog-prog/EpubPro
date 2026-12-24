@@ -46,6 +46,7 @@ import com.epubpro.core.reader.filter.SanitizedEpubHtml
 import com.epubpro.core.reader.style.CssInjector
 import com.epubpro.domain.model.ContentFilterPreferences
 import kotlinx.coroutines.Dispatchers
+import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.TtsChunk
 import kotlinx.coroutines.delay
@@ -265,7 +266,10 @@ private fun WebView.captureTransitionFrame(
  * @param onAdjacentChapterCommitted Callback khi JS đã thay DOM sang chương kề ngay tại chỗ (không reload);
  *        tham số là hướng chuyển: dương là chương sau, âm là chương trước.
  * @param chapterNavigator Navigator để nút chuyển chương bên ngoài đi qua luồng màn che chuyển cảnh.
- * @param onTextSelected Callback khi người dùng bôi đen chọn đoạn văn bản.
+ * @param highlights Các đoạn người đọc đã tô trong chương đang hiện.
+ * @param onHighlightSelection Callback lưu vùng đang chọn thành đoạn đã tô; `null` khi không định vị được.
+ * @param onListenFromSelection Callback nghe từ vùng đang chọn; `null` khi không định vị được.
+ * @param onHighlightTapped Callback khi người đọc chạm vào một đoạn đã tô, kèm ID đoạn.
  * @param onAddSelectionToFilter Callback thêm đoạn văn bản đang chọn vào bộ lọc nội dung.
  * @param onCfiChanged Callback báo mã vị trí CFI thay đổi, kèm `chapterReloadToken` như [onPageChanged].
  */
@@ -299,7 +303,10 @@ fun EpubProWebView(
     onPreviousChapterPrefetch: () -> Unit = {},
     onAdjacentChapterCommitted: (direction: Int) -> Unit,
     chapterNavigator: ReaderChapterNavigator? = null,
-    onTextSelected: (String) -> Unit,
+    highlights: List<Highlight> = emptyList(),
+    onHighlightSelection: (ReaderTextSelection?) -> Unit = {},
+    onListenFromSelection: (ReaderTextSelection?) -> Unit = {},
+    onHighlightTapped: (highlightId: String) -> Unit = {},
     onAddSelectionToFilter: (String) -> Unit = {},
     onCfiChanged: (cfi: String, reloadToken: Int) -> Unit
 ) {
@@ -321,7 +328,9 @@ fun EpubProWebView(
     val currentAccentColor by rememberUpdatedState(accentColor)
     val currentFilterPreferences by rememberUpdatedState(filterPreferences)
     val currentChapterReloadToken by rememberUpdatedState(chapterReloadToken)
-    val currentOnTextSelected by rememberUpdatedState(onTextSelected)
+    val currentOnHighlightSelection by rememberUpdatedState(onHighlightSelection)
+    val currentOnListenFromSelection by rememberUpdatedState(onListenFromSelection)
+    val currentOnHighlightTapped by rememberUpdatedState(onHighlightTapped)
     val currentOnAddSelectionToFilter by rememberUpdatedState(onAddSelectionToFilter)
     val currentOnCfiChanged by rememberUpdatedState(onCfiChanged)
 
@@ -425,8 +434,8 @@ fun EpubProWebView(
 
     val jsBridge = remember {
         ReaderJsBridge(
-            onTextSelectedListener = { selectionJson ->
-                mainHandler.post { currentOnTextSelected(selectionJson) }
+            onHighlightTappedListener = { highlightId ->
+                mainHandler.post { currentOnHighlightTapped(highlightId) }
             },
             onCfiChangedListener = { cfi, loadGeneration ->
                 mainHandler.post {
@@ -590,6 +599,17 @@ fun EpubProWebView(
         }
     }
 
+    LaunchedEffect(highlights, layoutReadyGeneration) {
+        val webView = webViewRef ?: return@LaunchedEffect
+        // Trang chưa dựng xong thì chờ; khi xong layoutReadyGeneration đổi và effect chạy lại.
+        if (layoutReadyGeneration == 0 || layoutReadyGeneration != currentLoadedGeneration) return@LaunchedEffect
+        val quotedHighlights = CssInjector.quoteForJsArgument(highlights.toHighlightsJson())
+        webView.evaluateJavascript(
+            "if (typeof epubproSetHighlights === 'function') { epubproSetHighlights(JSON.parse($quotedHighlights)); }",
+            null
+        )
+    }
+
     // Câu đã đưa lên trang. Khởi tạo bằng câu đang đọc lúc mở Reader để việc mở sách không bị kéo khỏi chỗ đọc.
     var shownTtsChunk by remember { mutableStateOf(activeTtsChunk) }
     LaunchedEffect(activeTtsChunk, layoutReadyGeneration) {
@@ -633,6 +653,8 @@ fun EpubProWebView(
                     this.onAddSelectionToFilter = { selectedText ->
                         currentOnAddSelectionToFilter(selectedText)
                     }
+                    this.onHighlightSelection = { selection -> currentOnHighlightSelection(selection) }
+                    this.onListenFromSelection = { selection -> currentOnListenFromSelection(selection) }
                     this.isChapterPullEnabled = {
                         !currentReaderSettings.isHorizontalPagination &&
                             transitionCover == null &&

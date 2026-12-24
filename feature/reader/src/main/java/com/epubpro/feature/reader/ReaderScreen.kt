@@ -128,17 +128,18 @@ import com.epubpro.feature.reader.brightness.BrightnessHud
 import com.epubpro.feature.reader.brightness.BrightnessWindowEffect
 import com.epubpro.feature.reader.brightness.ExtraDimOverlay
 import com.epubpro.feature.reader.brightness.findActivity
+import com.epubpro.feature.reader.highlight.HighlightBottomSheet
 import com.epubpro.feature.reader.toc.TocBottomSheet
 import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
 import com.epubpro.feature.reader.tts.TtsMiniPlayerBar
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
 import com.epubpro.feature.reader.webview.EpubProWebView
+import com.epubpro.feature.reader.webview.ReaderTextPosition
 import com.epubpro.feature.reader.webview.rememberReaderChapterNavigator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -340,6 +341,9 @@ fun ReaderScreen(
                     is TtsPlayerState.Paused -> state.currentChunk
                     else -> null
                 }
+                val chapterHighlights = remember(uiState.bookHighlights, uiState.currentChapterIndex) {
+                    uiState.bookHighlights.filter { it.chapterIndex == uiState.currentChapterIndex }
+                }
 
                 EpubProWebView(
                     htmlContent = uiState.displayedChapterHtml,
@@ -372,17 +376,10 @@ fun ReaderScreen(
                     onPreviousChapterPrefetch = {
                         viewModel.prefetchChapter(uiState.currentChapterIndex - 1)
                     },
-                    onTextSelected = { json ->
-                        try {
-                            val obj = JSONObject(json)
-                            val text = obj.optString("selectedText")
-                            if (text.isNotBlank()) {
-                                viewModel.addHighlight(text)
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    },
+                    highlights = chapterHighlights,
+                    onHighlightSelection = viewModel::highlightSelection,
+                    onListenFromSelection = { selection -> viewModel.listenFrom(selection?.start, ttsService) },
+                    onHighlightTapped = viewModel::openHighlight,
                     onAddSelectionToFilter = viewModel::addSelectionToContentFilter,
                     onCfiChanged = viewModel::updateCfiPosition
                 )
@@ -912,6 +909,19 @@ fun ReaderScreen(
             }
         }
 
+        uiState.openedHighlight?.let { highlight ->
+            HighlightBottomSheet(
+                highlight = highlight,
+                onDismiss = { note -> viewModel.closeHighlight(highlight, note) },
+                onListen = { note ->
+                    viewModel.closeHighlight(highlight, note)
+                    viewModel.listenFrom(ReaderTextPosition.fromLocator(highlight.startCfi), ttsService)
+                },
+                onDelete = {
+                    viewModel.deleteHighlight(highlight.id)
+                }
+            )
+        }
         uiState.replaceTextPattern?.let { pattern ->
             ReplaceTextBottomSheet(
                 initialPattern = pattern,

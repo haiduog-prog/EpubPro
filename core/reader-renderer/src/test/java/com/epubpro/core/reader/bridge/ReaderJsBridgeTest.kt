@@ -9,7 +9,6 @@ class ReaderJsBridgeTest {
     fun layoutReadyForwardsLoadGeneration() {
         var receivedGeneration = -1
         val bridge = ReaderJsBridge(
-            onTextSelectedListener = {},
             onCfiChangedListener = { _, _ -> },
             onPageTappedListener = {},
             onReaderLayoutReadyListener = { receivedGeneration = it }
@@ -21,12 +20,26 @@ class ReaderJsBridgeTest {
     }
 
 
+    /** Chạm vào đoạn đã tô phải báo đúng đoạn nào. */
+    @Test
+    fun highlightTapForwardsId() {
+        var tappedId = ""
+        val bridge = ReaderJsBridge(
+            onCfiChangedListener = { _, _ -> },
+            onPageTappedListener = {},
+            onHighlightTappedListener = { tappedId = it }
+        )
+
+        bridge.onHighlightTapped("highlight-1")
+
+        assertEquals("highlight-1", tappedId)
+    }
+
     @Test
     fun prefetchCallbacksForwardToListeners() {
         var nextPrefetchCount = 0
         var previousPrefetchCount = 0
         val bridge = ReaderJsBridge(
-            onTextSelectedListener = {},
             onCfiChangedListener = { _, _ -> },
             onPageTappedListener = {},
             onNextChapterPrefetchListener = { nextPrefetchCount++ },

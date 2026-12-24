@@ -64,3 +64,11 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Giọng đọc hỏng thì màn nghe và thanh nghe báo lý do, có nút "Chọn giọng khác" và "Thử lại". Trước đây màn trống trơn.
 - Giọng đọc hỏng thì giữ nguyên chỗ nghe. Trước đây mỗi lần bấm phát bị nhảy qua hai câu.
 - Kiểm tra: 3 unit test mới; thử trên máy việc tô câu, lật trang, cuộn dọc và lỗi giọng đọc. **Chưa nghe thử được bằng giọng thật**, vì máy đang cắm không có giọng đọc nào dùng được.
+
+### 9. Tô màu đoạn văn và "Nghe từ đây"
+- Giữ chữ để chọn, thanh công cụ có thêm "Tô màu" và "Nghe từ đây", cạnh "Thay thế" có sẵn. "Sao chép" chuyển vào dấu ba chấm.
+- Đoạn tô màu hiện ngay trên trang và còn đó khi mở lại sách. Trước đây app có tab Highlights nhưng không có cách nào tạo highlight.
+- Chạm vào đoạn đã tô để ghi chú (tự lưu khi đóng), nghe từ đó, hoặc bỏ tô.
+- "Nghe từ đây" đọc từ đúng câu đang chọn. Chưa thiết lập giọng thì mở phần thiết lập trước, xong vẫn bắt đầu từ câu đó.
+- Bản AI hoặc bản Convert có chữ khác bản gốc thì đoạn tô không hiện ở bản đó, tránh tô nhầm chỗ.
+- Kiểm tra: 6 unit test mới; thử trên máy việc chọn qua hai đoạn, lật chương hai chiều, nền tối, mở từ tab Highlights, ghi chú và bỏ tô. "Nghe từ đây" mới kiểm được chỗ bắt đầu, chưa nghe được tiếng (lý do như mục 8).

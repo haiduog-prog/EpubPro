@@ -25,6 +25,12 @@ object CssInjector {
     /** Độ đậm nền highlight TTS của màu nhấn gần trung tính trên nền đọc tối. */
     private const val NEUTRAL_ALPHA_DARK = "0.14"
 
+    /** Nền đoạn người đọc đã tô, trên nền đọc sáng. */
+    private const val SAVED_HIGHLIGHT_LIGHT = "rgba(255, 213, 79, 0.5)"
+
+    /** Nền đoạn người đọc đã tô, trên nền đọc tối; nhạt hơn để chữ sáng vẫn rõ. */
+    private const val SAVED_HIGHLIGHT_DARK = "rgba(255, 213, 79, 0.28)"
+
     fun generateMetaAndViewport(): String {
         return """
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -55,7 +61,7 @@ object CssInjector {
         accentColorArgb: Int,
         themeMode: ReaderThemeMode
     ): Pair<String, String> {
-        val isDarkReader = themeMode == ReaderThemeMode.DARK || themeMode == ReaderThemeMode.MIDNIGHT
+        val isDarkReader = themeMode.isDarkPage()
         val red = (accentColorArgb shr 16) and 0xFF
         val green = (accentColorArgb shr 8) and 0xFF
         val blue = accentColorArgb and 0xFF
@@ -68,6 +74,14 @@ object CssInjector {
         }
         return "rgba($red, $green, $blue, $alpha)" to toCssHex(accentColorArgb)
     }
+
+    /**
+     * Cho biết nền trang đọc là nền tối, để chọn độ đậm của các vùng tô.
+     *
+     * @return `true` với các nền chữ sáng trên nền tối.
+     */
+    private fun ReaderThemeMode.isDarkPage(): Boolean =
+        this == ReaderThemeMode.DARK || this == ReaderThemeMode.MIDNIGHT
 
     /**
      * Đổi màu ARGB sang chuỗi CSS `#RRGGBB` chữ hoa, bỏ kênh alpha.
@@ -90,6 +104,7 @@ object CssInjector {
         val safeFontFamily = sanitizeFontFamily(settings.fontFamily)
         val (ttsHighlightBg, ttsHighlightBorder) =
             resolveTtsHighlightColors(accentColorArgb, settings.themeMode)
+        val savedHighlightBg = if (settings.themeMode.isDarkPage()) SAVED_HIGHLIGHT_DARK else SAVED_HIGHLIGHT_LIGHT
         val pageColors = settings.themeMode.pageColors()
         val bgColor = toCssHex(pageColors.backgroundArgb)
         val textColor = toCssHex(pageColors.textArgb)
@@ -265,6 +280,10 @@ object CssInjector {
                 }
                 ::highlight(epubpro-tts-sentence) {
                     background-color: $ttsHighlightBg;
+                }
+                epubpro-mark {
+                    background-color: $savedHighlightBg !important;
+                    border-radius: 2px !important;
                 }
                 $scrollbarCss
                 $paginationCss
@@ -1079,6 +1098,11 @@ object CssInjector {
                 };
 
                 function handleConfiguredTap(x, y) {
+                    var highlightId = findSavedHighlightAt(x, y);
+                    if (highlightId && window.ReaderJsBridge && window.ReaderJsBridge.onHighlightTapped) {
+                        window.ReaderJsBridge.onHighlightTapped(highlightId);
+                        return;
+                    }
                     var width = window.innerWidth || 1;
                     var height = window.innerHeight || 1;
                     var column = Math.min(2, Math.max(0, Math.floor(x / (width / 3))));
@@ -1213,6 +1237,7 @@ object CssInjector {
                         for (var m = 0; m < activeTtsInBody.length; m++) {
                             activeTtsInBody[m].classList.remove('tts-active-paragraph');
                         }
+                        clearSavedHighlights();
                         // Khi quay lại, lọc từ bản gốc thay vì áp dụng lần hai lên chữ đã thay.
                         var oldHtml = originalChapterHtml === null ? document.body.innerHTML : originalChapterHtml;
                         originalChapterHtml = null;
@@ -1690,6 +1715,7 @@ object CssInjector {
                 // Chỗ câu TTS vừa đọc, để biết người đọc còn đang xem theo hay đã lật đi chỗ khác.
                 var lastTtsParagraph = -1;
                 var lastTtsFraction = 0;
+                var lastTtsEndFraction = 1;
                 var lastTtsPage = 0;
 
                 // Tô riêng câu đang đọc mà không chèn thẻ vào trang. WebView cũ không hỗ trợ thì trả về false.
@@ -1717,6 +1743,7 @@ object CssInjector {
                     var previousPage = lastTtsPage;
                     lastTtsParagraph = index;
                     lastTtsFraction = startFraction;
+                    lastTtsEndFraction = endFraction;
 
                     if (window.epubproIsHorizontal) {
                         var pw = window.innerWidth || document.documentElement.clientWidth || 1;
@@ -1781,6 +1808,162 @@ object CssInjector {
                         }
                     } catch(e) {
                         dbg('TTS_HL_ERR', e.message);
+                    }
+                };
+
+                // Khoảng trắng và ký tự ẩn không tham gia so chữ: chữ lấy từ vùng chọn có xuống dòng giữa các đoạn,
+                // còn trong trang thì không.
+                var IGNORED_CHARACTERS = /[\s\u200B\u00AD\u2060\uFEFF]/;
+
+                // Chữ nằm trong range, bỏ ký tự ẩn, kèm chỗ của từng chữ trong trang.
+                function collectCharacters(range) {
+                    var root = range.commonAncestorContainer;
+                    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+                    var characters = [], nodes = [], offsets = [];
+                    var node = root.nodeType === 3 ? root : walker.nextNode();
+                    while (node) {
+                        if (range.intersectsNode(node)) {
+                            var from = node === range.startContainer ? range.startOffset : 0;
+                            var to = node === range.endContainer ? range.endOffset : node.data.length;
+                            for (var i = from; i < to; i++) {
+                                var character = node.data.charAt(i);
+                                if (IGNORED_CHARACTERS.test(character)) continue;
+                                characters.push(character);
+                                nodes.push(node);
+                                offsets.push(i);
+                            }
+                        } else if (nodes.length > 0) {
+                            break;
+                        }
+                        node = walker.nextNode();
+                    }
+                    return { text: characters.join(''), nodes: nodes, offsets: offsets };
+                }
+
+                function rangeOfParagraphs(first, last) {
+                    var range = document.createRange();
+                    range.setStartBefore(first);
+                    range.setEndAfter(last);
+                    return range;
+                }
+
+                // Chỉ số đoạn chứa nút chữ, hoặc -1 nếu chữ nằm ngoài các đoạn đọc được.
+                function indexOfParagraphContaining(node, paragraphs) {
+                    for (var element = node.parentNode; element; element = element.parentNode) {
+                        var index = paragraphs.indexOf(element);
+                        if (index >= 0) return index;
+                    }
+                    return -1;
+                }
+
+                // Chữ đang bôi đen và chỗ của nó, dạng JSON; chuỗi rỗng khi không chọn gì hoặc không định vị được.
+                window.epubproDescribeSelection = function() {
+                    try {
+                        var selection = window.getSelection();
+                        if (!selection || !selection.rangeCount) return '';
+                        var selected = collectCharacters(selection.getRangeAt(0));
+                        var last = selected.nodes.length - 1;
+                        if (last < 0) return '';
+                        var paragraphs = getEpubproTtsParagraphs();
+                        var startParagraph = indexOfParagraphContaining(selected.nodes[0], paragraphs);
+                        var endParagraph = indexOfParagraphContaining(selected.nodes[last], paragraphs);
+                        if (startParagraph < 0 || endParagraph < 0) return '';
+                        var start = walkParagraphText(
+                            paragraphs[startParagraph], selected.nodes[0], selected.offsets[0], -1);
+                        var end = walkParagraphText(
+                            paragraphs[endParagraph], selected.nodes[last], selected.offsets[last], -1);
+                        return JSON.stringify({
+                            text: selection.toString().trim(),
+                            startParagraph: startParagraph,
+                            startFraction: Math.max(0, start.before) / Math.max(1, start.total),
+                            endParagraph: endParagraph,
+                            endFraction: Math.min(1, (Math.max(0, end.before) + 1) / Math.max(1, end.total))
+                        });
+                    } catch (e) {
+                        dbg('SELECTION_ERR', e.message);
+                        return '';
+                    }
+                };
+
+                function findSavedHighlightAt(x, y) {
+                    var element = document.elementFromPoint(x, y);
+                    var mark = element && element.closest ? element.closest('epubpro-mark') : null;
+                    return mark ? mark.getAttribute('data-id') : null;
+                }
+
+                function clearSavedHighlights() {
+                    var marks = document.querySelectorAll('epubpro-mark');
+                    for (var i = 0; i < marks.length; i++) {
+                        var parent = marks[i].parentNode;
+                        if (!parent) continue;
+                        while (marks[i].firstChild) parent.insertBefore(marks[i].firstChild, marks[i]);
+                        parent.removeChild(marks[i]);
+                        parent.normalize();
+                    }
+                }
+
+                // Bọc các chữ [from, to) bằng thẻ nội dòng riêng, không đổi cách chia đoạn và chia trang.
+                function wrapCharacters(collected, from, to, id) {
+                    var pieces = [];
+                    for (var i = from; i < to; i++) {
+                        var piece = pieces[pieces.length - 1];
+                        if (!piece || piece.node !== collected.nodes[i]) {
+                            // Khoảng trắng giữa hai phần liền nhau cũng thuộc vùng tô.
+                            if (piece) piece.end = piece.node.data.length;
+                            pieces.push({
+                                node: collected.nodes[i],
+                                start: piece ? 0 : collected.offsets[i],
+                                end: collected.offsets[i] + 1
+                            });
+                        } else {
+                            piece.end = collected.offsets[i] + 1;
+                        }
+                    }
+                    for (var j = 0; j < pieces.length; j++) {
+                        var node = pieces[j].node;
+                        if (pieces[j].end < node.data.length) node.splitText(pieces[j].end);
+                        if (pieces[j].start > 0) node = node.splitText(pieces[j].start);
+                        var mark = document.createElement('epubpro-mark');
+                        mark.setAttribute('data-id', id);
+                        node.parentNode.insertBefore(mark, node);
+                        mark.appendChild(node);
+                    }
+                }
+
+                function nearestIndexOf(text, needle, expected) {
+                    var nearest = -1;
+                    for (var i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) {
+                        if (nearest < 0 || Math.abs(i - expected) < Math.abs(nearest - expected)) nearest = i;
+                    }
+                    return nearest;
+                }
+
+                // Tô lại các đoạn đã lưu. Chỉ tô khi chữ trên trang còn khớp chữ đã lưu, vì bản AI, bản Convert
+                // hoặc bộ lọc có thể làm chương đang xem khác với lúc người đọc tô.
+                window.epubproSetHighlights = function(highlights) {
+                    try {
+                        clearSavedHighlights();
+                        var paragraphs = getEpubproTtsParagraphs();
+                        for (var i = 0; i < highlights.length; i++) {
+                            var item = highlights[i];
+                            var first = paragraphs[item.startParagraph];
+                            var last = paragraphs[Math.max(item.startParagraph, item.endParagraph)];
+                            if (!first || !last) continue;
+                            var needle = Array.from(item.text).filter(function(character) {
+                                return !IGNORED_CHARACTERS.test(character);
+                            }).join('');
+                            if (!needle) continue;
+                            var collected = collectCharacters(rangeOfParagraphs(first, last));
+                            var expected = item.startFraction *
+                                collectCharacters(rangeOfParagraphs(first, first)).text.length;
+                            var start = nearestIndexOf(collected.text, needle, expected);
+                            if (start >= 0) wrapCharacters(collected, start, start + needle.length, item.id);
+                        }
+                        // Bọc chữ làm vùng tô câu đang nghe bị lệch, nên tô lại câu đó.
+                        var spoken = document.querySelector('.tts-sentence-marked');
+                        if (spoken) markTtsSentence(spoken, lastTtsFraction, lastTtsEndFraction);
+                    } catch (e) {
+                        dbg('HIGHLIGHT_ERR', e.message);
                     }
                 };
 

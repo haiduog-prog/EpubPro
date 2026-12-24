@@ -16,6 +16,8 @@ import com.epubpro.core.designsystem.R
 import org.json.JSONTokener
 
 private const val FILTER_SELECTION_MENU_ITEM_ID = 0x45504601
+private const val HIGHLIGHT_SELECTION_MENU_ITEM_ID = 0x45504602
+private const val LISTEN_SELECTION_MENU_ITEM_ID = 0x45504603
 
 /** Kéo quá mép chừng này thì hiện gợi ý chuyển chương. */
 private const val PULL_HINT_DISTANCE_DP = 32f
@@ -46,6 +48,12 @@ internal class ReaderSelectionWebView(
         set(value) {
             onOpenReplaceDialog = value
         }
+
+    /** Lưu vùng chọn thành đoạn đã tô; nhận `null` khi không định vị được vùng chọn trong chương. */
+    var onHighlightSelection: (ReaderTextSelection?) -> Unit = {}
+
+    /** Bắt đầu nghe từ câu chứa chữ đầu tiên được chọn; nhận `null` khi không định vị được. */
+    var onListenFromSelection: (ReaderTextSelection?) -> Unit = {}
 
     /** Cho phép kéo quá mép để chuyển chương. Chỉ bật khi cuộn dọc và trang đã dựng xong. */
     var isChapterPullEnabled: () -> Boolean = { false }
@@ -151,6 +159,19 @@ internal class ReaderSelectionWebView(
     }
 
     /**
+     * Hỏi trang vùng đang chọn nằm ở đâu trong chương rồi đóng thanh chọn chữ.
+     *
+     * @param actionMode ActionMode cần đóng sau khi đã đọc vùng chọn.
+     * @param onDescribed Nhận vùng chọn, hoặc `null` nếu trang không định vị được.
+     */
+    private fun describeSelection(actionMode: ActionMode, onDescribed: (ReaderTextSelection?) -> Unit) {
+        evaluateJavascript(DESCRIBE_SELECTION_JAVASCRIPT) { encodedSelection ->
+            onDescribed(ReaderTextSelection.fromJson(decodeSelectedText(encodedSelection)))
+            actionMode.finish()
+        }
+    }
+
+    /**
      * Giải mã chuỗi JSON do [evaluateJavascript] trả về thành văn bản thuần.
      *
      * @param encodedText Giá trị JSON được WebView trả về.
@@ -176,7 +197,7 @@ internal class ReaderSelectionWebView(
          */
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             val created = delegate.onCreateActionMode(mode, menu)
-            if (created) addFilterMenuItem(menu)
+            if (created) addReaderMenuItems(menu)
             return created
         }
 
@@ -189,7 +210,7 @@ internal class ReaderSelectionWebView(
          */
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             val prepared = delegate.onPrepareActionMode(mode, menu)
-            return addFilterMenuItem(menu) || prepared
+            return addReaderMenuItems(menu) || prepared
         }
 
         /**
@@ -200,11 +221,13 @@ internal class ReaderSelectionWebView(
          * @return `true` khi action đã được xử lý.
          */
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-            if (item.itemId == FILTER_SELECTION_MENU_ITEM_ID) {
-                addCurrentSelectionToFilter(mode)
-                return true
+            when (item.itemId) {
+                HIGHLIGHT_SELECTION_MENU_ITEM_ID -> describeSelection(mode) { onHighlightSelection(it) }
+                LISTEN_SELECTION_MENU_ITEM_ID -> describeSelection(mode) { onListenFromSelection(it) }
+                FILTER_SELECTION_MENU_ITEM_ID -> addCurrentSelectionToFilter(mode)
+                else -> return delegate.onActionItemClicked(mode, item)
             }
-            return delegate.onActionItemClicked(mode, item)
+            return true
         }
 
         /**
@@ -233,20 +256,22 @@ internal class ReaderSelectionWebView(
         }
 
         /**
-         * Thêm action thay thế nếu menu chưa chứa item tương ứng.
+         * Thêm các action của Reader (tô sáng, nghe từ đây, thay thế) nếu menu chưa có.
          *
          * @param menu Menu ActionMode hiện tại.
          * @return `true` khi menu vừa được thay đổi.
          */
-        private fun addFilterMenuItem(menu: Menu): Boolean {
+        private fun addReaderMenuItems(menu: Menu): Boolean {
             if (menu.findItem(FILTER_SELECTION_MENU_ITEM_ID) != null) return false
 
-            menu.add(
-                Menu.NONE,
-                FILTER_SELECTION_MENU_ITEM_ID,
-                Menu.NONE,
-                R.string.reader_action_replace
-            ).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            listOf(
+                HIGHLIGHT_SELECTION_MENU_ITEM_ID to R.string.reader_action_highlight,
+                LISTEN_SELECTION_MENU_ITEM_ID to R.string.reader_action_tts_read,
+                FILTER_SELECTION_MENU_ITEM_ID to R.string.reader_action_replace
+            ).forEach { (itemId, titleRes) ->
+                menu.add(Menu.NONE, itemId, Menu.NONE, titleRes)
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            }
             return true
         }
     }
@@ -254,5 +279,8 @@ internal class ReaderSelectionWebView(
     private companion object {
         const val SELECTED_TEXT_JAVASCRIPT =
             "(function(){var selection=window.getSelection();return selection ? selection.toString() : '';})()"
+
+        const val DESCRIBE_SELECTION_JAVASCRIPT =
+            "(typeof epubproDescribeSelection === 'function') ? epubproDescribeSelection() : ''"
     }
 }

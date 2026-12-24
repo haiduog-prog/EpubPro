@@ -100,6 +100,8 @@ import java.util.UUID
 import javax.inject.Inject
 import org.jsoup.Jsoup
 import kotlin.math.abs
+import com.epubpro.feature.reader.webview.ReaderTextPosition
+import com.epubpro.feature.reader.webview.ReaderTextSelection
 
 private const val WIDGET_TEXT_MAX_CHARS = 800
 private const val SANITIZED_CHAPTER_CACHE_MAX_BYTES = 4 * 1024 * 1024
@@ -215,8 +217,14 @@ data class ReaderUiState(
     val isLoadingNextWebChapter: Boolean = false,
     val webVerifyUrl: String? = null,
     val remoteSyncPrompt: RemoteReadingProgressPrompt? = null,
-    val returnPoint: ReaderReturnPoint? = null
+    val returnPoint: ReaderReturnPoint? = null,
+    val bookHighlights: List<Highlight> = emptyList(),
+    val openedHighlightId: String? = null
 ) {
+    /** Đoạn đã tô mà người đọc vừa chạm vào để xem hoặc sửa ghi chú; `null` khi không mở đoạn nào. */
+    val openedHighlight: Highlight?
+        get() = openedHighlightId?.let { id -> bookHighlights.firstOrNull { it.id == id } }
+
     /**
      * Chỗ để quay về sau khi nhảy bằng mục lục hoặc tìm kiếm. Đọc tiếp qua vài chương ở chỗ mới thì coi như
      * đã chuyển hẳn sang đó, không mời quay về nữa.
@@ -510,6 +518,9 @@ class ReaderViewModel @Inject constructor(
     /** Chương đích của lần nạp chương gần nhất, chỉ có nghĩa khi [chapterLoadJob] còn chạy. */
     private var pendingChapterIndex: Int? = null
     private var cachedTtsChunks: Pair<String, List<TtsChunk>>? = null
+
+    /** Điểm người đọc chọn để nghe, giữ lại trong lúc họ thiết lập giọng đọc lần đầu. */
+    private var pendingListenPosition: ReaderTextPosition? = null
     /** Bảng ánh xạ đoạn EPUB ↔ mốc đoạn web của HTML chương đang hiển thị (khóa là HTML). */
     @Volatile
     private var cachedWebAnchorMap: Pair<String, WebParagraphAnchorMap>? = null
@@ -605,6 +616,12 @@ class ReaderViewModel @Inject constructor(
                 hanVietConverter = null
                 _uiState.update { it.copy(convertHasDictionary = convertStore.hasBaseDictionary()) }
                 refreshConvertedChapter()
+            }
+        }
+
+        viewModelScope.launch {
+            bookmarkRepository.getHighlightsForBook(bookId).collect { highlights ->
+                _uiState.update { it.copy(bookHighlights = highlights) }
             }
         }
 
@@ -2106,23 +2123,83 @@ class ReaderViewModel @Inject constructor(
         _uiState.update { it.copy(bookmarkMessageRes = null) }
     }
 
-    fun addHighlight(selectedText: String, colorHex: String = "#FFEB3B", note: String? = null) {
-        viewModelScope.launch {
-            val state = _uiState.value
-            bookmarkRepository.addHighlight(
-                Highlight(
-                    id = UUID.randomUUID().toString(),
-                    bookId = bookId,
-                    chapterIndex = state.currentChapterIndex,
-                    startCfi = state.currentCfi,
-                    endCfi = state.currentCfi,
-                    selectedText = selectedText,
-                    colorHex = colorHex,
-                    note = note,
-                    createdAt = System.currentTimeMillis()
-                )
-            )
+    /**
+     * Lưu vùng đang bôi đen thành một đoạn highlight của chương hiện tại.
+     *
+     * @param selection Vùng chọn do trang báo, hoặc `null` khi trang không định vị được (sẽ báo người đọc chọn lại).
+     */
+    fun highlightSelection(selection: ReaderTextSelection?) {
+        if (selection == null) {
+            showSelectionNotLocated()
+            return
         }
+        saveHighlight(
+            Highlight(
+                id = UUID.randomUUID().toString(),
+                bookId = bookId,
+                chapterIndex = _uiState.value.currentChapterIndex,
+                startCfi = selection.start.toLocator(),
+                endCfi = selection.end.toLocator(),
+                selectedText = selection.text,
+                colorHex = DEFAULT_HIGHLIGHT_COLOR,
+                note = null,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /**
+     * Mở bảng xem và ghi chú cho đoạn highlight vừa chạm.
+     *
+     * @param highlightId ID đoạn highlight.
+     */
+    fun openHighlight(highlightId: String) {
+        _uiState.update { it.copy(openedHighlightId = highlightId) }
+    }
+
+    /**
+     * Đóng bảng của đoạn highlight và lưu ghi chú nếu có sửa.
+     *
+     * @param highlight Đoạn đang mở.
+     * @param note Ghi chú hiện tại; để trống là không có ghi chú.
+     */
+    fun closeHighlight(highlight: Highlight, note: String) {
+        _uiState.update { it.copy(openedHighlightId = null) }
+        val updated = highlight.copy(note = note.trim().ifEmpty { null })
+        if (updated != highlight) saveHighlight(updated)
+    }
+
+    /**
+     * Ghi đoạn highlight vào cơ sở dữ liệu, báo người đọc nếu không ghi được.
+     *
+     * @param highlight Đoạn cần ghi; trùng ID thì ghi đè đoạn cũ.
+     */
+    private fun saveHighlight(highlight: Highlight) {
+        viewModelScope.launch {
+            try {
+                bookmarkRepository.addHighlight(highlight)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("EpubPro_VM", "Failed to save highlight for book $bookId", error)
+                _uiState.update { it.copy(bookmarkMessageRes = R.string.reader_highlight_save_error) }
+            }
+        }
+    }
+
+    /**
+     * Xóa một đoạn highlight và đóng bảng của nó.
+     *
+     * @param highlightId ID đoạn cần xóa.
+     */
+    fun deleteHighlight(highlightId: String) {
+        _uiState.update { it.copy(openedHighlightId = null) }
+        viewModelScope.launch { bookmarkRepository.deleteHighlight(highlightId) }
+    }
+
+    /** Báo người đọc rằng trang không xác định được chỗ vừa chọn nằm ở đoạn nào. */
+    private fun showSelectionNotLocated() {
+        _uiState.update { it.copy(bookmarkMessageRes = R.string.reader_selection_not_located) }
     }
 
     /**
@@ -2666,7 +2743,28 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Nghe từ câu chứa điểm đã chọn mà vẫn ở lại trang đang đọc. Chưa thiết lập giọng thì mở phần thiết lập
+     * trước rồi nghe từ đúng điểm đó.
+     *
+     * @param position Điểm bắt đầu nghe, hoặc `null` khi trang không định vị được chỗ đã chọn.
+     * @param ttsService Service TTS đích.
+     */
+    fun listenFrom(position: ReaderTextPosition?, ttsService: TtsService?) {
+        if (position == null) {
+            showSelectionNotLocated()
+            return
+        }
+        if (ttsPreferencesManager.getSettings().isConfigured) {
+            startTtsServicePlayback(ttsService, position)
+        } else {
+            pendingListenPosition = position
+            openTtsSetupBottomSheet()
+        }
+    }
+
     fun dismissTtsSetupBottomSheet() {
+        pendingListenPosition = null
         _uiState.update { it.copy(showTtsSetupBottomSheet = false) }
     }
 
@@ -2698,15 +2796,23 @@ class ReaderViewModel @Inject constructor(
             )
         }
         ttsService?.updateSettings(newSettings)
-        startTtsServicePlayback(ttsService)
+        val startPosition = pendingListenPosition
+        pendingListenPosition = null
+        startTtsServicePlayback(ttsService, startPosition)
     }
 
-    fun startTtsServicePlayback(ttsService: TtsService?) {
+    /**
+     * Phát chương đang hiện.
+     *
+     * @param ttsService Service TTS đích.
+     * @param startPosition Điểm bắt đầu nghe; `null` thì nghe tiếp từ chỗ đã lưu của chương.
+     */
+    fun startTtsServicePlayback(ttsService: TtsService?, startPosition: ReaderTextPosition? = null) {
         val state = _uiState.value
         val html = state.displayedChapterHtml
         val cachedChunks = cachedTtsChunks?.takeIf { it.first == html }?.second
         if (cachedChunks != null) {
-            loadTtsContent(state, cachedChunks, ttsService)
+            loadTtsContent(state, cachedChunks, ttsService, startPosition)
             return
         }
 
@@ -2717,7 +2823,7 @@ class ReaderViewModel @Inject constructor(
                 if (_uiState.value.currentChapterIndex == state.currentChapterIndex &&
                     _uiState.value.displayedChapterHtml == html
                 ) {
-                    loadTtsContent(state, chunks, ttsService)
+                    loadTtsContent(state, chunks, ttsService, startPosition)
                 }
             }
         }
@@ -2729,14 +2835,16 @@ class ReaderViewModel @Inject constructor(
      * @param state Trạng thái reader tại thời điểm yêu cầu phát.
      * @param chunks Danh sách chunk đã parse.
      * @param ttsService Service TTS đích.
+     * @param startPosition Điểm bắt đầu nghe do người đọc chọn; `null` thì dùng chỗ đã lưu.
      */
     private fun loadTtsContent(
         state: ReaderUiState,
         chunks: List<TtsChunk>,
-        ttsService: TtsService?
+        ttsService: TtsService?,
+        startPosition: ReaderTextPosition?
     ) {
-        val savedChunkIndex =
-            ttsPreferencesManager.getLastTtsChunkIndex(bookId, state.currentChapterIndex)
+        val savedChunkIndex = startPosition?.paragraphIndex
+            ?: ttsPreferencesManager.getLastTtsChunkIndex(bookId, state.currentChapterIndex)
         val validIndex = savedChunkIndex.coerceIn(0, (chunks.size - 1).coerceAtLeast(0))
 
         ttsService?.loadContent(
@@ -2746,8 +2854,9 @@ class ReaderViewModel @Inject constructor(
             parsedChunks = chunks,
             startIndex = validIndex,
             // Chỗ nghe đã lưu có thể nằm giữa trang; chỉ dùng phần đoạn khi đó đúng là đoạn đầu trang.
-            startFraction = state.firstVisibleParagraphFraction
-                .takeIf { validIndex == state.firstVisibleParagraphIndex } ?: 0f,
+            startFraction = startPosition?.fraction
+                ?: state.firstVisibleParagraphFraction.takeIf { validIndex == state.firstVisibleParagraphIndex }
+                ?: 0f,
             chapterIndex = state.currentChapterIndex,
             chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
             preferAiContent = state.contentVersion == ReaderContentVersion.AI
@@ -2785,6 +2894,7 @@ class ReaderViewModel @Inject constructor(
         private const val STATE_TTS_PLAYER_REQUEST_CONSUMED = "tts_player_request_consumed"
         private const val STATE_SHOW_TTS_PLAYER = "show_tts_player_screen"
         private const val PARAGRAPH_LOCATOR_PREFIX = "epubpro:paragraph:"
+        private const val DEFAULT_HIGHLIGHT_COLOR = "#FFEB3B"
         /** Chênh lệch phần đoạn coi như cùng vị trí (không cần nạp lại chương để nhảy tới mốc web). */
         private const val SAME_POSITION_FRACTION_TOLERANCE = 0.02f
         /** Ngăn cách chỉ số đoạn và phần đoạn đã đọc trong locator (`epubpro:paragraph:N@F`). */

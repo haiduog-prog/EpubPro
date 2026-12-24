@@ -4,7 +4,6 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 
 class ReaderJsBridge(
-    private val onTextSelectedListener: (selectionJson: String) -> Unit,
     private val onCfiChangedListener: (cfi: String, loadGeneration: Int) -> Unit,
     private val onPageTappedListener: () -> Unit,
     private val onPageChangedListener: (
@@ -18,11 +17,17 @@ class ReaderJsBridge(
     private val onNextChapterPrefetchListener: () -> Unit = {},
     private val onPreviousChapterPrefetchListener: () -> Unit = {},
     private val onAdjacentChapterCommittedListener: (direction: Int) -> Unit = {},
-    private val onReaderLayoutReadyListener: (loadGeneration: Int) -> Unit = {}
+    private val onReaderLayoutReadyListener: (loadGeneration: Int) -> Unit = {},
+    private val onHighlightTappedListener: (highlightId: String) -> Unit = {}
 ) {
+    /**
+     * Báo người đọc vừa chạm vào một đoạn đã tô.
+     *
+     * @param highlightId ID đoạn đã tô.
+     */
     @JavascriptInterface
-    fun onTextSelected(selectionJson: String) {
-        onTextSelectedListener(selectionJson)
+    fun onHighlightTapped(highlightId: String) {
+        onHighlightTappedListener(highlightId)
     }
 
     /**

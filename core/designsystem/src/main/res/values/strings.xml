@@ -257,8 +257,13 @@
     <string name="reader_brightness_hud_format">%1$d%%</string>
     <string name="reader_action_filter">Lọc từ</string>
     <string name="reader_action_replace">Thay thế</string>
+    <string name="reader_selection_not_located">Không xác định được đoạn này trong chương. Hãy chọn lại.</string>
+    <string name="reader_highlight_save_error">Không thể lưu đoạn tô màu. Vui lòng thử lại.</string>
+    <string name="reader_highlight_note_label">Ghi chú</string>
+    <string name="reader_highlight_note_hint">Tự lưu khi đóng</string>
+    <string name="reader_highlight_delete">Bỏ tô màu</string>
     <string name="reader_action_highlight">Tô màu</string>
-    <string name="reader_action_tts_read">Đọc từ đây</string>
+    <string name="reader_action_tts_read">Nghe từ đây</string>
     <string name="reader_action_ai_polish">AI Thuần Việt</string>
     <string name="reader_filter_added_format">Đã thêm \"%1$s\" vào bộ lọc nội dung</string>
     <string name="reader_highlight_added">Đã lưu đoạn highlight</string>
