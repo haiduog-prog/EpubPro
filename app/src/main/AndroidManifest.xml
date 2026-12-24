@@ -175,6 +175,15 @@
             android:targetActivity=".MainActivity" />
 
         <!-- Nhận broadcast cập nhật widget từ chính app; không export để app khác không ép vẽ lại widget. -->
+        <!-- Nút phát trên tai nghe khi dịch vụ nghe đã dừng -->
+        <receiver
+            android:name="com.epubpro.core.reader.tts.TtsMediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".widget.TtsWidgetStateReceiver"
             android:exported="false">

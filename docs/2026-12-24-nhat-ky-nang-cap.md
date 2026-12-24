@@ -207,3 +207,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - So bằng dấu SHA-256 của toàn bộ file gốc, không so theo tên. File khác nội dung vẫn được nhập; EPUB trùng ID nhưng khác nội dung vẫn hỏi như cũ.
 - Chỉ nhận ra các file nhập từ bản này trở đi. Các bản trùng đã có thì xóa tay.
 - Kiểm tra: 1 unit test mới; trên máy mở hai lần cùng một file: kệ chỉ thêm một bản, lần sau mở đúng chương 2 đang đọc. Đường nút "+" và trình duyệt mới kiểm bằng test và build, chưa bấm thử trên máy.
+
+### 30. Bấm nút phát trên tai nghe để nghe tiếp, kể cả khi app đã đóng
+- Trước đây hết hẹn giờ, đã dừng nghe hoặc máy đã tắt app thì nút phát trên tai nghe không làm gì (hoặc mở app nhạc khác); phải lấy máy ra mở app. Giờ nút phát đọc tiếp cuốn gần nhất tại đúng câu đang dở.
+- Chỉ nút phát (và nút giữa của tai nghe dây) mới bắt đầu nghe; nút tạm dừng, dừng, tới, lùi thì không. Nếu app khác vừa phát nhạc sau EpubPro thì nút vẫn thuộc về app đó, do Android quyết định.
+- Không chạy được sau khi "Buộc dừng" trong cài đặt máy.
+- Kiểm tra: 1 unit test mới; trên máy (giọng câm) gửi phím phát khi dịch vụ nghe đã đóng và khi tiến trình app đã chết hẳn: cả hai lần đều đọc tiếp đúng câu. Chưa thử với tai nghe Bluetooth thật và máy Android 12 trở lên.

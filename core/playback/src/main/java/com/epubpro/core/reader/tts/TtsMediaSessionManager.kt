@@ -27,6 +27,7 @@ class TtsMediaSessionManager(
             override fun onSkipToPrevious() { onSkipPrevious() }
             override fun onStop() { this@TtsMediaSessionManager.onStop() }
         })
+        TtsMediaButtonReceiver.register(context, this)
         isActive = true
     }
 
