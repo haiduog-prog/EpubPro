@@ -65,6 +65,14 @@
     <string name="library_filter_reading">Đang đọc (%1$d)</string>
     <string name="library_filter_unread">Chưa đọc (%1$d)</string>
     <string name="library_filter_completed">Đã đọc xong (%1$d)</string>
+    <string name="library_filter_empty_title">Chưa có sách nào ở mục này</string>
+    <string name="library_filter_empty_subtitle">Chọn “Tất cả sách” để xem cả kệ.</string>
+    <string name="library_sort_title">Sắp xếp theo</string>
+    <string name="library_sort_button">Sắp xếp, đang theo: %1$s</string>
+    <string name="library_sort_recently_read">Đọc gần đây</string>
+    <string name="library_sort_recently_added">Mới thêm</string>
+    <string name="library_sort_title_az">Tên sách A–Z</string>
+    <string name="library_sort_author_az">Tác giả A–Z</string>
     <string name="library_filter_offline">Đã tải về</string>
     <string name="library_filter_favorites">Sách yêu thích</string>
     <string name="library_sync_status_prefix">Đang nạp EPUB: %1$s...</string>

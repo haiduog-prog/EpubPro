@@ -125,3 +125,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - EPUB dài cũng nhanh hơn ở khâu đọc mục lục và lập chỉ mục, gồm cả truyện tải từ kho và lúc khôi phục sao lưu.
 - Chỉ dùng tối đa nửa số nhân CPU để không làm khựng giọng đọc khi đang nghe.
 - Kiểm tra: 3 unit test mới, trong đó 20.000 đoạn HTML ngẫu nhiên cho cùng kết quả giữa cách nhanh và cách cũ; trên máy, dữ liệu tìm kiếm của truyện 3.000 chương giống hệt bản lập bằng cách cũ. Số đo là của bản debug.
+
+### 17. Sắp xếp kệ sách, tìm sách gõ không dấu
+- Nút sắp xếp nằm cuối hàng bộ lọc: Đọc gần đây, Mới thêm, Tên sách A–Z, Tác giả A–Z. App nhớ lựa chọn cho lần sau.
+- Xếp theo tên bỏ qua nhãn đầu như "[Dịch]", "【Full】", theo bảng chữ cái tiếng Việt, "Tập 2" đứng trước "Tập 10". Sách chưa rõ tác giả nằm cuối.
+- Ô tìm trên kệ nhận chữ không dấu: gõ "ma thu lanh" ra "Ma Thú Lãnh Chúa". Trước đây phải gõ đúng dấu.
+- Sửa kèm: mục lọc không có sách từng báo "Không tìm thấy “”", nay báo "Chưa có sách nào ở mục này"; nhãn "Kho truyện" ở thanh dưới không còn xuống dòng khi để chữ lớn.
+- Kiểm tra: 5 unit test mới; thử trên máy bốn kiểu xếp, tìm không dấu, mục trống, chữ lớn, mở lại app vẫn giữ kiểu xếp.

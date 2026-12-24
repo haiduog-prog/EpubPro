@@ -21,6 +21,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,14 +41,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
@@ -99,6 +103,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +118,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.BookSourceFormat
+import com.epubpro.domain.model.LibrarySort
 import com.epubpro.feature.library.components.GeneratedBookCover
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanner
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
@@ -637,6 +643,15 @@ fun LibraryScreen(
             }
         }
     ) { paddingValues ->
+        val listState = rememberLazyListState()
+        var shownSort by rememberSaveable { mutableStateOf(uiState.sort) }
+        LaunchedEffect(uiState.sort) {
+            // Danh sách giữ chỗ theo sách đang thấy, nên xếp lại xong phải tự về đầu để thấy thứ tự mới.
+            if (shownSort != uiState.sort) {
+                shownSort = uiState.sort
+                listState.scrollToItem(0)
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -686,14 +701,18 @@ fun LibraryScreen(
             )
 
             // Thanh Filter Chips (Tất cả, Đang đọc, Chưa đọc, Đã đọc xong)
-            LibraryFilterChips(
-                selectedFilter = uiState.selectedFilter,
-                totalCount = uiState.totalBookCount,
-                readingCount = uiState.readingBookCount,
-                unreadCount = uiState.unreadBookCount,
-                completedCount = uiState.completedBookCount,
-                onFilterSelected = viewModel::onFilterSelected
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LibraryFilterChips(
+                    selectedFilter = uiState.selectedFilter,
+                    totalCount = uiState.totalBookCount,
+                    readingCount = uiState.readingBookCount,
+                    unreadCount = uiState.unreadBookCount,
+                    completedCount = uiState.completedBookCount,
+                    onFilterSelected = viewModel::onFilterSelected,
+                    modifier = Modifier.weight(1f)
+                )
+                LibrarySortButton(sort = uiState.sort, onSortSelected = viewModel::onSortSelected)
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -774,18 +793,23 @@ fun LibraryScreen(
                                 modifier = Modifier.size(64.dp),
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
                             )
+                            val isSearching = uiState.searchQuery.isNotBlank()
                             Text(
-                                text = stringResource(
-                                    R.string.library_search_empty_title,
-                                    uiState.searchQuery
-                                ),
+                                text = if (isSearching) {
+                                    stringResource(R.string.library_search_empty_title, uiState.searchQuery)
+                                } else {
+                                    stringResource(R.string.library_filter_empty_title)
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = stringResource(R.string.library_search_empty_subtitle),
+                                text = stringResource(
+                                    if (isSearching) R.string.library_search_empty_subtitle
+                                    else R.string.library_filter_empty_subtitle
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -794,6 +818,7 @@ fun LibraryScreen(
                 }
                 else -> {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)
@@ -847,6 +872,7 @@ fun LibraryScreen(
  * @param unreadCount Số lượng sách chưa đọc.
  * @param completedCount Số lượng sách đã đọc xong.
  * @param onFilterSelected Callback khi người dùng nhấn chọn bộ lọc mới.
+ * @param modifier Modifier của hàng chip.
  */
 @Composable
 private fun LibraryFilterChips(
@@ -855,12 +881,13 @@ private fun LibraryFilterChips(
     readingCount: Int,
     unreadCount: Int,
     completedCount: Int,
-    onFilterSelected: (LibraryFilter) -> Unit
+    onFilterSelected: (LibraryFilter) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -888,6 +915,58 @@ private fun LibraryFilterChips(
         )
     }
 }
+
+/**
+ * Nút mở bảng chọn thứ tự xếp sách.
+ *
+ * @param sort Thứ tự đang dùng, được đánh dấu trong bảng chọn.
+ * @param onSortSelected Callback khi người dùng chọn thứ tự khác.
+ */
+@Composable
+private fun LibrarySortButton(sort: LibrarySort, onSortSelected: (LibrarySort) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Sort,
+                contentDescription = stringResource(R.string.library_sort_button, stringResource(sort.labelRes)),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            Text(
+                text = stringResource(R.string.library_sort_title),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+            LibrarySort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.labelRes)) },
+                    onClick = {
+                        expanded = false
+                        onSortSelected(option)
+                    },
+                    trailingIcon = if (option == sort) {
+                        { Icon(imageVector = Icons.Default.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.semantics { selected = option == sort }
+                )
+            }
+        }
+    }
+}
+
+/** Tên hiển thị của từng thứ tự xếp sách. */
+private val LibrarySort.labelRes: Int
+    @StringRes get() = when (this) {
+        LibrarySort.RECENTLY_READ -> R.string.library_sort_recently_read
+        LibrarySort.RECENTLY_ADDED -> R.string.library_sort_recently_added
+        LibrarySort.TITLE -> R.string.library_sort_title_az
+        LibrarySort.AUTHOR -> R.string.library_sort_author_az
+    }
 
 /**
  * Một item chip lọc trạng thái đọc sách với bo góc tròn hoàn hảo.

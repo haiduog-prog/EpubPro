@@ -18,6 +18,7 @@ import com.epubpro.core.storage.ComicPreferencesStore
 import com.epubpro.core.storage.ComicTranslationStore
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EpubStorageManager
+import com.epubpro.core.storage.LibraryPreferencesStore
 import com.epubpro.core.storage.OfflineComicStore
 import com.epubpro.core.storage.OnlineComicProgressStore
 import com.epubpro.core.storage.WebNovelSourceStore
@@ -34,6 +35,7 @@ import com.epubpro.core.storage.worker.ScannedBookImportWorker
 import com.epubpro.core.storage.worker.ScannedBookTooManyPagesException
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.ImportJobStatus
+import com.epubpro.domain.model.LibrarySort
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookShortcutPublisher
@@ -95,6 +97,7 @@ internal val BookItemUiState.readingStatus: LibraryFilter
  * @property unreadBookCount Số lượng sách chưa bắt đầu đọc.
  * @property completedBookCount Số lượng sách đã hoàn thành.
  * @property selectedFilter Bộ lọc đang được kích hoạt.
+ * @property sort Thứ tự xếp sách.
  * @property isLoading Trạng thái tải dữ liệu ban đầu.
  * @property searchQuery Từ khóa tìm kiếm hiện tại.
  * @property uploadJobStatus Trạng thái tiến trình tải sách lên server chạy ngầm.
@@ -107,6 +110,7 @@ data class LibraryUiState(
     val unreadBookCount: Int = 0,
     val completedBookCount: Int = 0,
     val selectedFilter: LibraryFilter = LibraryFilter.ALL,
+    val sort: LibrarySort = LibrarySort.RECENTLY_READ,
     val isLoading: Boolean = false,
     val searchQuery: String = "",
     val uploadJobStatus: ImportJobStatus? = null,
@@ -173,7 +177,8 @@ class LibraryViewModel @Inject constructor(
     private val webNovelSourceStore: WebNovelSourceStore,
     private val onlineComicProgressStore: OnlineComicProgressStore,
     private val offlineComicStore: OfflineComicStore,
-    private val bookShortcutPublisher: BookShortcutPublisher
+    private val bookShortcutPublisher: BookShortcutPublisher,
+    private val libraryPreferences: LibraryPreferencesStore
 ) : ViewModel() {
 
     val pendingLocalImports = localBookImportScheduler.pendingImports
@@ -237,6 +242,13 @@ class LibraryViewModel @Inject constructor(
     }
 
     /**
+     * Đổi thứ tự xếp sách trên kệ và nhớ cho lần sau.
+     *
+     * @param sort Thứ tự mới.
+     */
+    fun onSortSelected(sort: LibrarySort) = libraryPreferences.setSort(sort)
+
+    /**
      * Tự động quét và trích xuất ảnh bìa chạy nền cho những cuốn sách cũ trong thư viện chưa có coverPath.
      */
     private fun ensureMissingCoversExtracted() {
@@ -266,12 +278,14 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    private val bookItems = combine(
+    /** Sách đã xếp, đi kèm đúng thứ tự đã dùng để màn hình biết khi nào danh sách vừa được xếp lại. */
+    private val sortedShelf = combine(
         bookRepository.getAllBooks(),
-        bookRepository.getAllReadingProgress()
-    ) { books, progressList ->
+        bookRepository.getAllReadingProgress(),
+        libraryPreferences.sort
+    ) { books, progressList, sort ->
         val progressMap = progressList.associateBy { it.bookId }
-        books.map { book ->
+        sort to books.map { book ->
             val progress = progressMap[book.id]
             val currentChapter = if (progress != null) progress.chapterIndex + 1 else 0
             val totalChapters = if (progress != null && progress.totalChapters > 0) {
@@ -285,23 +299,20 @@ class LibraryViewModel @Inject constructor(
                 totalChapters = totalChapters,
                 progressPercentage = progress?.progressPercentage ?: 0f
             )
-        }
+        }.sortedForShelf(sort)
     }
 
     val uiState: StateFlow<LibraryUiState> = combine(
-        bookItems,
+        sortedShelf,
         _searchQuery,
         _selectedFilter,
         _uploadJobState,
         _localImportJobState
-    ) { items, query, filter, uploadStatus, localImportStatus ->
+    ) { (sort, items), query, filter, uploadStatus, localImportStatus ->
         val totalCount = items.size
         val statusCounts = items.groupingBy { it.readingStatus }.eachCount()
 
-        val queryFiltered = if (query.isBlank()) items else items.filter {
-            it.book.title.contains(query, ignoreCase = true) ||
-                it.book.author.contains(query, ignoreCase = true)
-        }
+        val queryFiltered = items.matching(query)
 
         val finalFiltered = if (filter == LibraryFilter.ALL) queryFiltered else {
             queryFiltered.filter { it.readingStatus == filter }
@@ -314,12 +325,13 @@ class LibraryViewModel @Inject constructor(
             unreadBookCount = statusCounts[LibraryFilter.UNREAD] ?: 0,
             completedBookCount = statusCounts[LibraryFilter.COMPLETED] ?: 0,
             selectedFilter = filter,
+            sort = sort,
             isLoading = false,
             searchQuery = query,
             uploadJobStatus = uploadStatus,
             localImportJobStatus = localImportStatus
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryUiState(isLoading = true))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryUiState(isLoading = true, sort = libraryPreferences.sort.value))
 
     /**
      * Lắng nghe trạng thái và tiến độ từ [EpubImportWorker] để đồng bộ lên UI khi màn hình đang mở.
