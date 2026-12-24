@@ -186,6 +186,30 @@ class EpubStorageManager @Inject constructor(
     fun createComicFile(): File = File(booksDir, "${UUID.randomUUID()}.cbz")
 
     /**
+     * Tạo đường dẫn cho file sách lấy lại từ bản sao lưu. Dùng lại tên file cũ (cũng là ID sách) khi còn trống, vì
+     * truyện tải từ kho online nhận ra bản đã tải theo tên file.
+     *
+     * @param bookId ID sách trong bản sao lưu.
+     * @param isComic `true` nếu là truyện tranh CBZ.
+     * @return File đích chưa có dữ liệu.
+     */
+    fun createRestoredBookFile(bookId: String, isComic: Boolean): File {
+        val extension = if (isComic) "cbz" else "epub"
+        val original = bookId
+            .takeIf { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]*\\.$extension")) }
+            ?.let { File(booksDir, it) }
+            ?.takeUnless { it.exists() }
+        return original ?: if (isComic) createComicFile() else createConvertedEpubFile()
+    }
+
+    /**
+     * Dung lượng còn trống cho file sách.
+     *
+     * @return Số byte ứng dụng còn ghi được.
+     */
+    fun availableBytes(): Long = booksDir.usableSpace
+
+    /**
      * Lấy đường dẫn ảnh bìa nội bộ cho truyện tranh.
      *
      * @param bookFile File CBZ đã nằm trong thư viện.

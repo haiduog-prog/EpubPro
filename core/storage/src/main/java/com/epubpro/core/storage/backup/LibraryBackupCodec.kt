@@ -1,0 +1,387 @@
+package com.epubpro.core.storage.backup
+
+import com.epubpro.core.storage.WebNovelSource
+import com.epubpro.domain.model.AiRule
+import com.epubpro.domain.model.AiRuleAction
+import com.epubpro.domain.model.AiRuleScope
+import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.BookSourceFormat
+import com.epubpro.domain.model.Bookmark
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ContentFilterRule
+import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ReadingProgress
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * Nội dung một bản sao lưu thư viện.
+ *
+ * @property createdAt Thời điểm sao lưu (mili-giây).
+ * @property books Các sách kèm dữ liệu đọc.
+ * @property globalRules Quy tắc AI áp dụng cho mọi sách.
+ * @property readerSettings Cài đặt đọc; `null` khi người dùng chưa từng đổi cài đặt nào.
+ * @property contentFilter Quy tắc lọc nội dung.
+ */
+internal data class LibraryBackup(
+    val createdAt: Long,
+    val books: List<BackedUpBook>,
+    val globalRules: List<AiRule> = emptyList(),
+    val readerSettings: JSONObject? = null,
+    val contentFilter: ContentFilterPreferences = ContentFilterPreferences()
+)
+
+/**
+ * Một cuốn sách trong bản sao lưu.
+ *
+ * Không chứa đường dẫn trong máy, cookie hay thông tin đăng nhập, để file sao lưu dùng được trên máy khác.
+ *
+ * @property book Thông tin sách; `filePath` luôn rỗng, `coverPath` chỉ còn khi bìa là liên kết https.
+ * @property fileEntry Tên entry chứa file sách; `null` nếu bản sao lưu không kèm file.
+ * @property fileSize Dung lượng file sách (byte), để kiểm tra chỗ trống trước khi khôi phục.
+ * @property coverEntry Tên entry chứa ảnh bìa; `null` nếu sách không có bìa trong máy.
+ * @property progress Chỗ đang đọc.
+ * @property bookmarks Dấu trang.
+ * @property highlights Đoạn tô màu và ghi chú.
+ * @property rules Quy tắc AI riêng của sách.
+ * @property convertNames Bảng Name riêng của sách khi đọc Convert.
+ * @property isConvertEnabled Sách đang bật Convert.
+ * @property webSource Trang nguồn của truyện lưu từ web, để tải thêm chương.
+ */
+internal data class BackedUpBook(
+    val book: Book,
+    val fileEntry: String? = null,
+    val fileSize: Long = 0L,
+    val coverEntry: String? = null,
+    val progress: ReadingProgress? = null,
+    val bookmarks: List<Bookmark> = emptyList(),
+    val highlights: List<Highlight> = emptyList(),
+    val rules: List<AiRule> = emptyList(),
+    val convertNames: List<Pair<String, String>> = emptyList(),
+    val isConvertEnabled: Boolean = false,
+    val webSource: WebNovelSource? = null
+)
+
+/** File được chọn không phải bản sao lưu của ứng dụng, hoặc đã hỏng. */
+internal class NotALibraryBackupException(cause: Throwable? = null) :
+    Exception("Not a library backup", cause)
+
+/**
+ * Bản sao lưu do phiên bản ứng dụng mới hơn tạo ra nên chưa đọc được.
+ *
+ * @property version Số phiên bản định dạng ghi trong file.
+ */
+internal class NewerLibraryBackupException(val version: Int) :
+    Exception("Backup format $version is newer than supported")
+
+/** Chuyển [LibraryBackup] sang JSON và ngược lại. */
+internal object LibraryBackupCodec {
+    /** Tăng khi định dạng đổi tới mức bản ứng dụng cũ đọc sẽ sai; thêm trường mới thì không cần tăng. */
+    const val FORMAT_VERSION = 1
+    private const val APP_MARK = "epubpro-library"
+
+    /** Mã sách lấy từ file ngoài chỉ được chứa ký tự an toàn, vì vài nơi dùng nó làm tên file. */
+    private val SAFE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
+
+    /**
+     * Ghi bản sao lưu thành JSON.
+     *
+     * @param backup Nội dung cần ghi.
+     * @return Chuỗi JSON.
+     */
+    fun encode(backup: LibraryBackup): String = JSONObject()
+        .put("app", APP_MARK)
+        .put("version", FORMAT_VERSION)
+        .put("createdAt", backup.createdAt)
+        .put("books", backup.books.toJsonArray(::encodeBook))
+        .put("rules", backup.globalRules.toJsonArray(::encodeRule))
+        .putOpt("settings", backup.readerSettings)
+        .put("filter", encodeFilter(backup.contentFilter))
+        .toString()
+
+    /**
+     * Đọc bản sao lưu từ JSON. Mục nào hỏng thì bỏ riêng mục đó, để một dòng lỗi không làm mất cả bản sao lưu.
+     *
+     * @param json Chuỗi JSON trong file sao lưu.
+     * @return Nội dung bản sao lưu.
+     * @throws NotALibraryBackupException Khi không phải bản sao lưu của ứng dụng.
+     * @throws NewerLibraryBackupException Khi định dạng mới hơn phiên bản đang chạy.
+     */
+    fun decode(json: String): LibraryBackup {
+        val root = try {
+            JSONObject(json)
+        } catch (error: JSONException) {
+            throw NotALibraryBackupException(error)
+        }
+        if (root.optString("app") != APP_MARK) throw NotALibraryBackupException()
+        val version = root.optInt("version", 0)
+        if (version > FORMAT_VERSION) throw NewerLibraryBackupException(version)
+        return LibraryBackup(
+            createdAt = root.optLong("createdAt"),
+            books = root.optJSONArray("books").mapObjects(::decodeBook).distinctBy { it.book.id },
+            globalRules = root.optJSONArray("rules").mapObjects { decodeRule(it, bookId = null) },
+            readerSettings = root.optJSONObject("settings"),
+            contentFilter = root.optJSONObject("filter")?.let(::decodeFilter) ?: ContentFilterPreferences()
+        )
+    }
+
+    /**
+     * Ghi một cuốn sách kèm dữ liệu đọc.
+     *
+     * @param item Sách cần ghi.
+     * @return Object JSON.
+     */
+    private fun encodeBook(item: BackedUpBook): JSONObject {
+        val book = item.book
+        return JSONObject()
+            .put("id", book.id)
+            .put("title", book.title)
+            .put("author", book.author)
+            .put("format", book.sourceFormat.name)
+            .put("addedAt", book.addedAt)
+            .put("lastReadAt", book.lastReadAt)
+            .put("chapters", book.totalChapters)
+            .putOpt("onlineNovelId", book.onlineNovelId)
+            .putOpt("coverUrl", book.coverPath)
+            .putOpt("file", item.fileEntry)
+            .put("fileSize", item.fileSize)
+            .putOpt("cover", item.coverEntry)
+            .putOpt("progress", item.progress?.let(::encodeProgress))
+            .put("bookmarks", item.bookmarks.toJsonArray(::encodeBookmark))
+            .put("highlights", item.highlights.toJsonArray(::encodeHighlight))
+            .put("rules", item.rules.toJsonArray(::encodeRule))
+            .put("names", item.convertNames.toJsonArray { (source, target) ->
+                JSONObject().put("source", source).put("target", target)
+            })
+            .put("convert", item.isConvertEnabled)
+            .putOpt("web", item.webSource?.let {
+                JSONObject().put("start", it.startUrl).put("last", it.lastChapterUrl)
+            })
+    }
+
+    /**
+     * Đọc một cuốn sách kèm dữ liệu đọc.
+     *
+     * @param json Object JSON của sách.
+     * @return Sách, hoặc `null` nếu mã sách chứa ký tự không an toàn.
+     * @throws JSONException Khi thiếu mã hoặc tên sách.
+     */
+    private fun decodeBook(json: JSONObject): BackedUpBook? {
+        val id = json.getString("id").takeIf { SAFE_ID.matches(it) && ".." !in it } ?: return null
+        val format = json.enumOrNull<BookSourceFormat>("format") ?: BookSourceFormat.EPUB
+        return BackedUpBook(
+            book = Book(
+                id = id,
+                title = json.getString("title"),
+                author = json.optString("author"),
+                coverPath = json.stringOrNull("coverUrl")?.takeIf(::isWebCover),
+                filePath = "",
+                addedAt = json.optLong("addedAt"),
+                lastReadAt = json.optLong("lastReadAt"),
+                totalChapters = json.optInt("chapters").coerceAtLeast(0),
+                onlineNovelId = json.stringOrNull("onlineNovelId"),
+                sourceFormat = format
+            ),
+            fileEntry = json.stringOrNull("file"),
+            fileSize = json.optLong("fileSize").coerceAtLeast(0L),
+            coverEntry = json.stringOrNull("cover"),
+            progress = json.optJSONObject("progress")?.let { runCatching { decodeProgress(it, id) }.getOrNull() },
+            bookmarks = json.optJSONArray("bookmarks").mapObjects { decodeBookmark(it, id) },
+            highlights = json.optJSONArray("highlights").mapObjects { decodeHighlight(it, id) },
+            rules = json.optJSONArray("rules").mapObjects { decodeRule(it, id) },
+            convertNames = json.optJSONArray("names").mapObjects { it.getString("source") to it.getString("target") },
+            isConvertEnabled = json.optBoolean("convert"),
+            webSource = json.optJSONObject("web")?.let(::decodeWebSource)
+        )
+    }
+
+    /** Ghi chỗ đang đọc. */
+    private fun encodeProgress(progress: ReadingProgress) = JSONObject()
+        .put("place", progress.currentCfi)
+        .put("chapter", progress.chapterIndex)
+        .put("page", progress.pageIndex)
+        .put("percent", progress.progressPercentage.toDouble())
+        .put("chapters", progress.totalChapters)
+        .put("updatedAt", progress.updatedAt)
+
+    /**
+     * Đọc chỗ đang đọc.
+     *
+     * @param json Object JSON.
+     * @param bookId Mã sách chứa mục này.
+     * @return Chỗ đang đọc, hoặc `null` nếu số chương âm.
+     * @throws JSONException Khi thiếu vị trí hoặc số chương.
+     */
+    private fun decodeProgress(json: JSONObject, bookId: String) = ReadingProgress(
+        bookId = bookId,
+        currentCfi = json.getString("place"),
+        chapterIndex = json.getInt("chapter"),
+        pageIndex = json.optInt("page", 1),
+        progressPercentage = json.optDouble("percent", 0.0).toFloat().coerceIn(0f, 1f),
+        totalChapters = json.optInt("chapters"),
+        updatedAt = json.optLong("updatedAt")
+    ).takeIf { it.chapterIndex >= 0 }
+
+    /** Ghi một dấu trang. */
+    private fun encodeBookmark(bookmark: Bookmark) = JSONObject()
+        .put("id", bookmark.id)
+        .put("chapter", bookmark.chapterIndex)
+        .put("title", bookmark.chapterTitle)
+        .put("place", bookmark.cfi)
+        .put("createdAt", bookmark.createdAt)
+
+    /**
+     * Đọc một dấu trang.
+     *
+     * @param json Object JSON.
+     * @param bookId Mã sách chứa mục này.
+     * @return Dấu trang, hoặc `null` nếu số chương âm.
+     * @throws JSONException Khi thiếu trường bắt buộc.
+     */
+    private fun decodeBookmark(json: JSONObject, bookId: String) = Bookmark(
+        id = json.getString("id"),
+        bookId = bookId,
+        chapterIndex = json.getInt("chapter"),
+        chapterTitle = json.optString("title"),
+        cfi = json.getString("place"),
+        createdAt = json.optLong("createdAt")
+    ).takeIf { it.chapterIndex >= 0 }
+
+    /** Ghi một đoạn tô màu. */
+    private fun encodeHighlight(highlight: Highlight) = JSONObject()
+        .put("id", highlight.id)
+        .put("chapter", highlight.chapterIndex)
+        .put("start", highlight.startCfi)
+        .put("end", highlight.endCfi)
+        .put("text", highlight.selectedText)
+        .put("color", highlight.colorHex)
+        .putOpt("note", highlight.note)
+        .put("createdAt", highlight.createdAt)
+
+    /**
+     * Đọc một đoạn tô màu.
+     *
+     * @param json Object JSON.
+     * @param bookId Mã sách chứa mục này.
+     * @return Đoạn tô màu, hoặc `null` nếu số chương âm.
+     * @throws JSONException Khi thiếu trường bắt buộc.
+     */
+    private fun decodeHighlight(json: JSONObject, bookId: String) = Highlight(
+        id = json.getString("id"),
+        bookId = bookId,
+        chapterIndex = json.getInt("chapter"),
+        startCfi = json.getString("start"),
+        endCfi = json.getString("end"),
+        selectedText = json.getString("text"),
+        colorHex = json.getString("color"),
+        note = json.stringOrNull("note"),
+        createdAt = json.optLong("createdAt")
+    ).takeIf { it.chapterIndex >= 0 }
+
+    /** Ghi một quy tắc AI; phạm vi suy ra từ nơi đặt quy tắc trong file. */
+    private fun encodeRule(rule: AiRule) = JSONObject()
+        .put("id", rule.id)
+        .put("source", rule.source)
+        .put("action", rule.action.name)
+        .putOpt("replacement", rule.replacement)
+        .put("caseSensitive", rule.caseSensitive)
+        .put("updatedAt", rule.updatedAt)
+
+    /**
+     * Đọc một quy tắc AI.
+     *
+     * @param json Object JSON.
+     * @param bookId Mã sách chứa quy tắc, `null` nếu là quy tắc chung.
+     * @return Quy tắc, hoặc `null` nếu hành động không còn được hỗ trợ.
+     * @throws JSONException Khi thiếu trường bắt buộc.
+     */
+    private fun decodeRule(json: JSONObject, bookId: String?): AiRule? {
+        val action = json.enumOrNull<AiRuleAction>("action") ?: return null
+        return AiRule(
+            id = json.getString("id"),
+            scope = if (bookId == null) AiRuleScope.GLOBAL else AiRuleScope.BOOK,
+            bookId = bookId,
+            source = json.getString("source"),
+            action = action,
+            // Chuỗi rỗng khác với không có: quy tắc thay bằng chuỗi rỗng nghĩa là bỏ từ đó.
+            replacement = if (json.isNull("replacement")) null else json.optString("replacement"),
+            caseSensitive = json.optBoolean("caseSensitive"),
+            updatedAt = json.optLong("updatedAt")
+        )
+    }
+
+    /**
+     * Đọc trang nguồn của truyện web.
+     *
+     * @param json Object JSON.
+     * @return Trang nguồn, hoặc `null` nếu địa chỉ không phải trang web.
+     */
+    private fun decodeWebSource(json: JSONObject): WebNovelSource? {
+        val start = json.stringOrNull("start")?.takeIf(::isWebUrl) ?: return null
+        val last = json.stringOrNull("last")?.takeIf(::isWebUrl) ?: return null
+        // User-Agent đi cùng cookie của máy cũ nên không có giá trị ở máy mới.
+        return WebNovelSource(startUrl = start, lastChapterUrl = last, userAgent = null)
+    }
+
+    /** Ghi quy tắc lọc nội dung. */
+    private fun encodeFilter(filter: ContentFilterPreferences) = JSONObject()
+        .put("enabled", filter.isFilterEnabled)
+        .put("rules", filter.rules.toJsonArray {
+            JSONObject()
+                .put("pattern", it.pattern)
+                .put("replacement", it.replacement)
+                .put("regex", it.isRegex)
+                .put("enabled", it.isEnabled)
+        })
+
+    /** Đọc quy tắc lọc nội dung; mỗi quy tắc nhận mã mới. */
+    private fun decodeFilter(json: JSONObject) = ContentFilterPreferences(
+        isFilterEnabled = json.optBoolean("enabled"),
+        rules = json.optJSONArray("rules").mapObjects {
+            ContentFilterRule(
+                pattern = it.getString("pattern"),
+                replacement = it.optString("replacement"),
+                isRegex = it.optBoolean("regex"),
+                isEnabled = it.optBoolean("enabled", true)
+            )
+        }
+    )
+
+    /** Cho biết chuỗi có phải địa chỉ trang web hay không. */
+    private fun isWebUrl(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://")
+
+    /** Bìa trên mạng chỉ được giữ khi dùng https; đường dẫn trong máy cũ không có nghĩa ở máy khác. */
+    internal fun isWebCover(path: String): Boolean = path.startsWith("https://")
+
+    /** Ghi danh sách thành mảng JSON theo đúng thứ tự. */
+    private fun <T> List<T>.toJsonArray(encode: (T) -> JSONObject): JSONArray =
+        JSONArray().also { array -> forEach { array.put(encode(it)) } }
+
+    /**
+     * Đọc từng object trong mảng, bỏ qua phần tử thiếu trường bắt buộc.
+     *
+     * @param decode Hàm đọc một object; trả về `null` để bỏ phần tử.
+     * @return Các phần tử đọc được, theo thứ tự trong mảng.
+     */
+    private fun <T : Any> JSONArray?.mapObjects(decode: (JSONObject) -> T?): List<T> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { index ->
+            optJSONObject(index)?.let { item ->
+                try {
+                    decode(item)
+                } catch (_: JSONException) {
+                    null
+                }
+            }
+        }
+    }
+
+    /** Đọc chuỗi; trả về `null` khi không có, là null hoặc rỗng. */
+    private fun JSONObject.stringOrNull(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+    /** Đọc giá trị enum theo tên; trả về `null` khi không có hoặc tên lạ. */
+    private inline fun <reified T : Enum<T>> JSONObject.enumOrNull(key: String): T? =
+        stringOrNull(key)?.let { name -> enumValues<T>().firstOrNull { it.name == name } }
+}

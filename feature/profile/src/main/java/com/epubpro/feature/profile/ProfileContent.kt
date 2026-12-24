@@ -92,6 +92,7 @@ internal data class ProfileContentState(
  * @param onServerClick Mở cấu hình máy chủ.
  * @param onLogoutClick Mở xác nhận đăng xuất.
  * @param appLockSection Nhóm cài đặt bảo mật.
+ * @param libraryBackupSection Nhóm sao lưu và khôi phục thư viện.
  */
 @Composable
 internal fun ProfileContent(
@@ -107,7 +108,8 @@ internal fun ProfileContent(
     onConvertDictionariesClick: () -> Unit,
     onServerClick: () -> Unit,
     onLogoutClick: () -> Unit,
-    appLockSection: @Composable () -> Unit
+    appLockSection: @Composable () -> Unit,
+    libraryBackupSection: @Composable () -> Unit
 ) {
     val reader = state.readerSettings
     Column(
@@ -199,6 +201,7 @@ internal fun ProfileContent(
         }
 
         appLockSection()
+        libraryBackupSection()
 
         ProfileSection(title = stringResource(R.string.profile_section_advanced)) {
             ProfileNavRow(
@@ -415,7 +418,8 @@ private fun ProfilePreviewHost(authState: AuthState) {
                             onCheckedChange = {}
                         )
                     }
-                }
+                },
+                libraryBackupSection = {}
             )
         }
     }

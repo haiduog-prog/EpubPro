@@ -6,6 +6,7 @@ import com.epubpro.core.security.AppLockManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.core.storage.TtsPreferencesManager
+import com.epubpro.core.storage.backup.LibraryBackupManager
 import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.AuthState
@@ -28,6 +29,7 @@ import javax.inject.Inject
  * @param readerPreferencesManager Trình quản lý cài đặt đọc sách.
  * @param authRepository Repository quản lý trạng thái xác thực và phiên đăng nhập.
  * @param appLockManager Bộ điều phối khoá ứng dụng.
+ * @param libraryBackupManager Bộ sao lưu và khôi phục thư viện.
  * @param ttsPreferencesManager Trình quản lý cài đặt đọc thành tiếng.
  */
 @HiltViewModel
@@ -37,6 +39,7 @@ class ProfileViewModel @Inject constructor(
     val readerPreferencesManager: ReaderPreferencesManager,
     private val authRepository: AuthRepository,
     val appLockManager: AppLockManager,
+    val libraryBackupManager: LibraryBackupManager,
     ttsPreferencesManager: TtsPreferencesManager
 ) : ViewModel() {
 

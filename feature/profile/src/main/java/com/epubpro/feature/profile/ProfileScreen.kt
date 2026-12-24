@@ -93,7 +93,8 @@ fun ProfileScreen(
         onConvertDictionariesClick = onNavigateToConvertDictionaries,
         onServerClick = { showServerSettingsDialog = true },
         onLogoutClick = { showLogoutConfirmDialog = true },
-        appLockSection = { AppLockSettingsSection(manager = viewModel.appLockManager) }
+        appLockSection = { AppLockSettingsSection(manager = viewModel.appLockManager) },
+        libraryBackupSection = { LibraryBackupSection(manager = viewModel.libraryBackupManager) }
     )
 
     if (showServerSettingsDialog) {

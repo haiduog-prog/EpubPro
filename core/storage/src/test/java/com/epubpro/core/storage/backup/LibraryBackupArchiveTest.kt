@@ -1,0 +1,417 @@
+package com.epubpro.core.storage.backup
+
+import android.content.Context
+import android.net.Uri
+import com.epubpro.core.reader.engine.EpubEngine
+import com.epubpro.core.storage.ConvertDictionaryStore
+import com.epubpro.core.storage.EpubStorageManager
+import com.epubpro.core.storage.InMemoryPreferences
+import com.epubpro.core.storage.ReaderPreferencesManager
+import com.epubpro.core.storage.WebNovelSource
+import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.domain.model.AiRule
+import com.epubpro.domain.model.AiRuleAction
+import com.epubpro.domain.model.AiRuleScope
+import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.Bookmark
+import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ReaderThemeMode
+import com.epubpro.domain.model.ReadingProgress
+import com.epubpro.domain.repository.AiRuleRepository
+import com.epubpro.domain.repository.BookRepository
+import com.epubpro.domain.repository.BookmarkRepository
+import com.epubpro.domain.repository.SearchRepository
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+
+/** Kiểm tra ghi file sao lưu ở "máy cũ" rồi khôi phục vào "máy mới", và các trạng thái báo cho màn hình. */
+class LibraryBackupArchiveTest {
+    private val directory: File = Files.createTempDirectory("library-backup").toFile()
+
+    /** Dữ liệu của một máy, giữ trong bộ nhớ, đủ cho [LibraryBackupArchive] chạy thật. */
+    private inner class Device(private val name: String, private val freeBytes: Long = Long.MAX_VALUE) {
+        val home = File(directory, name).apply { mkdirs() }
+        val books = linkedMapOf<String, Book>()
+        val progress = mutableMapOf<String, ReadingProgress>()
+        val bookmarks = mutableMapOf<String, Bookmark>()
+        val highlights = mutableMapOf<String, Highlight>()
+        val rules = mutableMapOf<String, AiRule>()
+        val indexed = mutableSetOf<String>()
+        private val preferences = mutableMapOf<String, InMemoryPreferences>()
+        private val context = mock<Context>().also { context ->
+            whenever(context.filesDir).thenReturn(home)
+            whenever(context.getSharedPreferences(any(), any())).doAnswer {
+                preferences.getOrPut(it.getArgument(0)) { InMemoryPreferences() }
+            }
+        }
+        val settings = ReaderPreferencesManager(context)
+        val names = ConvertDictionaryStore(context)
+        val sources = WebNovelSourceStore(context)
+        val archive: LibraryBackupArchive
+
+        init {
+            val bookRepository = mock<BookRepository>()
+            val bookmarkRepository = mock<BookmarkRepository>()
+            val ruleRepository = mock<AiRuleRepository>()
+            val search = mock<SearchRepository>()
+            val engine = mock<EpubEngine>()
+            val storage = mock<EpubStorageManager>()
+            runBlocking {
+                whenever(bookRepository.getAllBooks()).doAnswer { flowOf(books.values.toList()) }
+                whenever(bookRepository.getBookById(any())).doAnswer { books[it.getArgument(0)] }
+                whenever(bookRepository.insertBook(any())).doAnswer { call ->
+                    call.getArgument<Book>(0).let { books[it.id] = it }
+                }
+                whenever(bookRepository.getAllReadingProgress()).doAnswer { flowOf(progress.values.toList()) }
+                whenever(bookRepository.getReadingProgressDirect(any())).doAnswer { progress[it.getArgument(0)] }
+                whenever(bookRepository.saveReadingProgress(any())).doAnswer { call ->
+                    call.getArgument<ReadingProgress>(0).let { progress[it.bookId] = it }
+                }
+                whenever(bookmarkRepository.getAllBookmarks()).doAnswer { flowOf(bookmarks.values.toList()) }
+                whenever(bookmarkRepository.getAllHighlights()).doAnswer { flowOf(highlights.values.toList()) }
+                whenever(bookmarkRepository.getBookmarksForBook(any())).doAnswer { call ->
+                    flowOf(bookmarks.values.filter { it.bookId == call.getArgument(0) })
+                }
+                whenever(bookmarkRepository.getHighlightsForBook(any())).doAnswer { call ->
+                    flowOf(highlights.values.filter { it.bookId == call.getArgument(0) })
+                }
+                whenever(bookmarkRepository.addBookmark(any())).doAnswer { call ->
+                    call.getArgument<Bookmark>(0).let { bookmarks[it.id] = it }
+                }
+                whenever(bookmarkRepository.addHighlight(any())).doAnswer { call ->
+                    call.getArgument<Highlight>(0).let { highlights[it.id] = it }
+                }
+                whenever(ruleRepository.getRulesForBook(any())).doAnswer { call ->
+                    rules.values.filter { it.scope == AiRuleScope.GLOBAL || it.bookId == call.getArgument(0) }
+                }
+                whenever(ruleRepository.upsertRule(any())).doAnswer { call ->
+                    call.getArgument<AiRule>(0).let { rules[it.id] = it }
+                }
+                whenever(engine.parseEpubMetadataStrict(any())).doAnswer { call ->
+                    val file = call.getArgument<File>(0)
+                    check(!file.readText().startsWith("HONG")) { "EPUB hỏng" }
+                    book(file.name, chapters = 50).copy(filePath = file.absolutePath)
+                }
+                whenever(engine.indexBookContent(any(), any(), any())).doAnswer { indexed += it.getArgument<String>(1); Unit }
+                whenever(storage.availableBytes()).thenReturn(freeBytes)
+                whenever(storage.createRestoredBookFile(any(), any())).doAnswer { File(home, it.getArgument<String>(0)) }
+                whenever(storage.saveCoverImage(any(), any())).doAnswer { call ->
+                    File(home, "bia-${call.getArgument<String>(0)}.jpg")
+                        .also { it.writeBytes(call.getArgument<InputStream>(1).readBytes()) }.absolutePath
+                }
+            }
+            archive = LibraryBackupArchive(
+                bookRepository, bookmarkRepository, ruleRepository, search, settings, names, sources, mock(), storage, engine
+            )
+        }
+
+        /** Đặt một cuốn sách có file thật lên kệ. */
+        fun addBook(id: String, content: String, title: String = "Sách $id"): Book {
+            val file = File(home, id).apply { writeText(content) }
+            return book(id, title = title).copy(filePath = file.absolutePath).also { books[id] = it }
+        }
+
+        /** Sao lưu máy này thành mảng byte. */
+        fun backUp(includeFiles: Boolean = true): ByteArray = runBlocking {
+            ByteArrayOutputStream().also { archive.write(it, includeFiles, 1_000L) { _, _ -> } }.toByteArray()
+        }
+
+        /** Khôi phục mảng byte vào máy này. */
+        fun restore(bytes: ByteArray, includeSettings: Boolean = true): LibraryRestoreResult = runBlocking {
+            val backup = archive.readManifest(ByteArrayInputStream(bytes))
+            archive.restore({ ByteArrayInputStream(bytes) }, backup, includeSettings) { _, _ -> }
+        }
+    }
+
+    @After
+    fun tearDown() {
+        directory.deleteRecursively()
+    }
+
+    /** Đổi máy: sách, bìa, chỗ đọc, dấu trang, đoạn tô, quy tắc, bảng tên, nguồn web và cài đặt đều sang đủ. */
+    @Test
+    fun newDeviceGetsEverythingBack() = runBlocking {
+        val old = Device("cu")
+        val cover = File(old.home, "bia.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val story = old.addBook("a.epub", "nội dung sách A")
+        old.books["a.epub"] = story.copy(coverPath = cover.absolutePath)
+        old.addBook("b.epub", "nội dung sách B")
+        old.progress["a.epub"] = progress("a.epub", chapter = 4, updatedAt = 500L)
+        old.bookmarks["m1"] = bookmark("m1", "a.epub", 2)
+        old.highlights["h1"] = highlight("h1", "b.epub", 3, note = "nhớ đoạn này")
+        old.rules["g"] = AiRule("g", AiRuleScope.GLOBAL, null, "ta", AiRuleAction.entries.first(), "tôi", false, 1L)
+        old.rules["r"] = AiRule("r", AiRuleScope.BOOK, "b.epub", "hắn", AiRuleAction.entries.first(), "anh", false, 1L)
+        old.names.saveBookName("a.epub", "张三", "Trương Tam")
+        old.names.setConvertEnabled("a.epub", true)
+        old.sources.save("a.epub", WebNovelSource("https://x.vn/1", "https://x.vn/9", "agent"))
+        old.settings.updateSettings { it.copy(fontSizeSp = 23f, themeMode = ReaderThemeMode.DARK) }
+        old.settings.addOrUpdateFilterRule("quảng cáo")
+        val fresh = Device("moi")
+
+        val result = fresh.restore(old.backUp())
+
+        assertEquals(LibraryRestoreResult(2, 0, 2, emptyList()), result)
+        val restored = fresh.books.getValue("a.epub")
+        assertEquals("nội dung sách A", File(restored.filePath).readText())
+        assertTrue(restored.filePath.startsWith(fresh.home.absolutePath))
+        assertArrayEquals(byteArrayOf(1, 2, 3), File(restored.coverPath!!).readBytes())
+        assertEquals(20L, restored.lastReadAt)
+        assertEquals(setOf("a.epub", "b.epub"), fresh.indexed)
+        assertEquals(old.progress, fresh.progress)
+        assertEquals(old.bookmarks, fresh.bookmarks)
+        assertEquals(old.highlights, fresh.highlights)
+        assertEquals(old.rules, fresh.rules)
+        assertEquals(listOf("张三" to "Trương Tam"), fresh.names.bookNames("a.epub"))
+        assertTrue(fresh.names.isConvertEnabled("a.epub"))
+        assertEquals(WebNovelSource("https://x.vn/1", "https://x.vn/9", null), fresh.sources.get("a.epub"))
+        assertEquals(old.settings.getSettings(), fresh.settings.getSettings())
+        assertEquals(listOf("quảng cáo"), fresh.settings.getFilterPreferences().rules.map { it.pattern })
+    }
+
+    /** Khôi phục lại lần nữa không tạo sách hay dấu trang trùng, không kéo lùi chỗ đọc và không đè cài đặt khi không chọn. */
+    @Test
+    fun restoringAgainChangesNothing() {
+        val device = Device("may")
+        device.addBook("a.epub", "A")
+        device.progress["a.epub"] = progress("a.epub", chapter = 4, updatedAt = 500L)
+        device.bookmarks["m1"] = bookmark("m1", "a.epub", 2)
+        val bytes = device.backUp()
+        device.progress["a.epub"] = progress("a.epub", chapter = 8, updatedAt = 900L)
+        device.settings.updateSettings { it.copy(fontSizeSp = 30f) }
+
+        val result = device.restore(bytes, includeSettings = false)
+
+        assertEquals(LibraryRestoreResult(0, 1, 0, emptyList()), result)
+        assertEquals(8, device.progress.getValue("a.epub").chapterIndex)
+        assertEquals(1, device.bookmarks.size)
+        assertEquals(30f, device.settings.getSettings().fontSizeSp)
+    }
+
+    /** Bản sao lưu không kèm file: gộp vào sách nhập lại trùng tên, báo tên sách chưa có trên kệ. */
+    @Test
+    fun backupWithoutFilesMergesIntoReimportedBook() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A", title = "Tiên Nghịch")
+        old.addBook("b.epub", "B", title = "Cầu Ma")
+        old.bookmarks["m1"] = bookmark("m1", "a.epub", 2)
+        val fresh = Device("moi")
+        fresh.addBook("nhap-lai.epub", "A", title = "tiên nghịch")
+
+        val result = fresh.restore(old.backUp(includeFiles = false))
+
+        assertEquals(LibraryRestoreResult(0, 1, 1, listOf("Cầu Ma")), result)
+        assertEquals("nhap-lai.epub", fresh.bookmarks.values.single().bookId)
+    }
+
+    /** Một file sách hỏng không chặn sách sau và không để lại file rác. */
+    @Test
+    fun brokenBookIsSkipped() {
+        val old = Device("cu")
+        old.addBook("a.epub", "HONG rồi", title = "Sách hỏng")
+        old.addBook("b.epub", "B")
+        val fresh = Device("moi")
+
+        val result = fresh.restore(old.backUp())
+
+        assertEquals(1, result.addedBooks)
+        assertEquals(listOf("Sách hỏng"), result.skippedTitles)
+        assertFalse(File(fresh.home, "a.epub").exists())
+        assertEquals(setOf("b.epub"), fresh.books.keys)
+    }
+
+    /** File sao lưu bị cắt cụt: báo lỗi, giữ sách đã lấy xong, không để lại sách dở. */
+    @Test
+    fun truncatedBackupKeepsFinishedBooks() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A".repeat(1_000))
+        old.addBook("b.epub", (1..200_000).joinToString("") { (it % 10).toString() })
+        val bytes = old.backUp()
+        val fresh = Device("moi")
+
+        assertThrows(IOException::class.java) { fresh.restore(bytes.copyOf(bytes.size / 2)) }
+
+        assertEquals(setOf("a.epub"), fresh.books.keys)
+        assertFalse(File(fresh.home, "b.epub").exists())
+    }
+
+    /** Thiếu chỗ trống thì dừng trước khi đụng tới thư viện. */
+    @Test
+    fun notEnoughSpaceChangesNothing() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A")
+        old.addBook("b.epub", "B")
+        old.bookmarks["m1"] = bookmark("m1", "a.epub", 2)
+        val small = Device("nho", freeBytes = 1_000L)
+        small.addBook("a.epub", "A")
+
+        assertThrows(NotEnoughSpaceException::class.java) { small.restore(old.backUp()) }
+
+        assertEquals(setOf("a.epub"), small.books.keys)
+        assertTrue(small.bookmarks.isEmpty())
+    }
+
+    /** File không phải bản sao lưu bị từ chối. */
+    @Test
+    fun foreignFilesAreRejected() {
+        val device = Device("may")
+        assertThrows(NotALibraryBackupException::class.java) {
+            device.archive.readManifest(ByteArrayInputStream("chữ thường".toByteArray()))
+        }
+        assertThrows(NotALibraryBackupException::class.java) {
+            device.archive.readManifest(ByteArrayInputStream(ByteArray(0)))
+        }
+    }
+
+    /** Cài đặt sai kiểu hoặc quá lớn trong file sao lưu không làm hỏng cài đặt trong máy. */
+    @Test
+    fun importedSettingsAreChecked() {
+        val settings = Device("may").settings
+        settings.updateSettings { it.copy(fontSizeSp = 20f) }
+
+        settings.importSettings(
+            JSONObject().put("font_size_sp", 9000).put("margin_left_dp", "chữ").put("theme_mode", "KHONG_CO").put("la", 1)
+        )
+
+        assertEquals(72f, settings.getSettings().fontSizeSp)
+        assertEquals(16, settings.getSettings().marginLeftDp)
+        assertEquals(ReaderThemeMode.LIGHT, settings.getSettings().themeMode)
+        assertFalse(settings.exportSettings()!!.has("la"))
+    }
+
+    /** Màn hình thấy đúng trạng thái: sao lưu xong, xem trước, khôi phục xong. */
+    @Test
+    fun managerReportsEachStep() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A")
+        old.bookmarks["m1"] = bookmark("m1", "a.epub", 2)
+        val documents = MemoryDocuments()
+        val uri = mock<Uri>()
+        val saving = manager(old, documents)
+
+        saving.save(uri, includeFiles = true)
+
+        assertEquals(LibraryBackupState.Saved(1, 1), saving.finished())
+        assertEquals(1_234L, saving.lastBackupAt.value)
+
+        val restoring = manager(Device("moi"), documents)
+        restoring.open(uri)
+        assertEquals(
+            LibraryBackupSummary(1_234L, 1, 1, 0, 0, 1, 0, hasSettings = false),
+            (restoring.finished() as LibraryBackupState.ReadyToRestore).summary
+        )
+        restoring.restore(includeSettings = false)
+        assertEquals(LibraryBackupState.Restored(LibraryRestoreResult(1, 0, 1, emptyList())), restoring.finished())
+        restoring.dismiss()
+        assertEquals(LibraryBackupState.Idle, restoring.state.value)
+    }
+
+    /** Nơi lưu nhận thiếu hoặc sai dữ liệu: báo lỗi thay vì báo đã sao lưu. */
+    @Test
+    fun damagedDocumentIsNotReportedAsSaved() {
+        val device = Device("may")
+        device.addBook("a.epub", "A".repeat(100_000))
+        val failed = LibraryBackupState.Failed(LibraryBackupTask.SAVE, LibraryBackupError.CANNOT_WRITE)
+
+        listOf<(ByteArray) -> ByteArray>(
+            { it.copyOf(it.size / 2) },
+            { bytes -> bytes.copyOf().also { it[bytes.size / 2] = 0 } }
+        ).forEach { damage ->
+            val documents = MemoryDocuments(damage = damage)
+            val manager = manager(device, documents)
+            manager.save(mock(), includeFiles = true)
+            assertEquals(failed, manager.finished())
+            assertNull(documents.content)
+        }
+    }
+
+    /** Ghi lỗi giữa chừng: tài liệu dở bị xóa và không ghi nhận là đã sao lưu. */
+    @Test
+    fun failedSaveRemovesPartialDocument() {
+        val device = Device("may")
+        device.addBook("a.epub", "A".repeat(100_000))
+        val documents = MemoryDocuments(maxBytes = 5_000)
+        val manager = manager(device, documents)
+
+        manager.save(mock(), includeFiles = true)
+
+        assertEquals(
+            LibraryBackupState.Failed(LibraryBackupTask.SAVE, LibraryBackupError.CANNOT_WRITE),
+            manager.finished()
+        )
+        assertNull(documents.content)
+        assertEquals(0L, manager.lastBackupAt.value)
+    }
+
+    /** Mở nhầm file: báo đúng lý do. */
+    @Test
+    fun openingForeignFileExplainsWhy() {
+        val documents = MemoryDocuments().apply { content = "không phải".toByteArray() }
+        val manager = manager(Device("may"), documents)
+
+        manager.open(mock())
+
+        assertEquals(
+            LibraryBackupState.Failed(LibraryBackupTask.READ, LibraryBackupError.NOT_A_BACKUP),
+            manager.finished()
+        )
+    }
+
+    /** Chờ việc chạy nền xong rồi trả về trạng thái cuối. */
+    private fun LibraryBackupManager.finished(): LibraryBackupState = runBlocking {
+        withTimeout(10_000L) { state.first { it !is LibraryBackupState.Working } }
+    }
+
+    private fun manager(device: Device, documents: BackupDocuments) = LibraryBackupManager(
+        archive = device.archive,
+        preferences = InMemoryPreferences(),
+        documents = documents,
+        scope = CoroutineScope(Dispatchers.Unconfined),
+        clockMs = { 1_234L }
+    )
+
+    /** Một tài liệu trong bộ nhớ thay cho nơi lưu người dùng chọn. */
+    private class MemoryDocuments(
+        private val maxBytes: Int = Int.MAX_VALUE,
+        private val damage: (ByteArray) -> ByteArray = { it }
+    ) : BackupDocuments {
+        var content: ByteArray? = null
+
+        override fun openOutput(uri: Uri): OutputStream = object : ByteArrayOutputStream() {
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                if (size() + length > maxBytes) throw IOException("Hết chỗ")
+                super.write(bytes, offset, length)
+                content = toByteArray()
+            }
+        }
+
+        override fun openInput(uri: Uri): InputStream = ByteArrayInputStream(damage(content ?: throw IOException()))
+
+        override fun delete(uri: Uri) {
+            content = null
+        }
+    }
+}

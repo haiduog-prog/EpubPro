@@ -92,3 +92,12 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Nút dấu trang giờ là bật/tắt: trang đã đánh dấu thì biểu tượng tô đặc, bấm lần nữa là bỏ. Trước đây bấm hai lần tạo hai dấu giống nhau. Đổi cỡ chữ hay cuộn dọc vẫn nhận đúng trang.
 - Các màn dùng chung chữ "dấu trang" và "đoạn tô màu" thay cho "bookmark" và "highlight".
 - Kiểm tra: 4 unit test mới; thử trên máy đánh dấu, bỏ dấu, mở từng dấu, quay về, chữ 18 và 24, lật ngang, cuộn dọc, nền sáng và tối.
+
+### 13. Sao lưu và khôi phục cả thư viện
+- Tab Cá nhân có nhóm "Dữ liệu thư viện": sao lưu ra một file, hoặc khôi phục từ file đó. Trước đây mất máy hay gỡ app là mất hết sách, chỗ đọc và dấu trang.
+- File sao lưu gồm chỗ đang đọc, dấu trang, đoạn tô màu, quy tắc AI, tên riêng Convert, nguồn truyện web, cài đặt đọc và quy tắc lọc. Kèm file sách hay không là do bạn chọn, có ghi trước dung lượng.
+- Khôi phục là gộp, không xóa hay ghi đè: chỗ đọc nào mới hơn thì giữ, chạy lại nhiều lần không nhân đôi. Có màn xem trước để biết sẽ thêm mấy sách trước khi đồng ý.
+- Lưu xong app đọc lại cả file rồi mới báo xong. Dừng giữa chừng không để lại sách dở trên kệ.
+- Không có trong file: phiên đăng nhập, khóa AI, cookie, cài đặt giọng đọc, từ điển Convert chung, bản dịch AI đã lưu tạm. File không có mật khẩu.
+- Tham khảo cách kiểm tra file sao lưu của Mihon (Apache-2.0), không chép code.
+- Kiểm tra: 21 unit test mới; thử trên máy sao lưu đủ 4 sách, xóa rồi lấy lại 2 sách thử (chỗ đọc, dấu trang, tìm trong sách đều về đúng), khôi phục lần hai, dừng giữa chừng, file sai, bản không kèm file, nền tối và chữ lớn. Sách 800 chương mất khoảng 15 giây để lấy lại vì phải lập lại chỉ mục tìm kiếm. Chưa thử chuyển sang máy khác.

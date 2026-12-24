@@ -189,6 +189,25 @@ class ConvertDictionaryStore @Inject constructor(
     }
 
     /**
+     * Thêm nhiều Name cho truyện, giữ nguyên các Name đã có.
+     *
+     * @param bookId ID sách.
+     * @param names Danh sách (chữ Hán, tên tiếng Việt) cần thêm.
+     */
+    suspend fun addMissingBookNames(bookId: String, names: List<Pair<String, String>>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = readBookNames(bookId)
+            val known = current.mapTo(mutableSetOf()) { it.first }
+            val added = names
+                .mapNotNull { (source, target) -> DictionaryBuilder.parseQuickTranslatorLine("$source=$target") }
+                .filter { (source, target) -> '\n' !in source && '\n' !in target && known.add(source) }
+            if (added.isEmpty()) return@withLock
+            writeBookNames(bookId, current + added)
+            _revision.update { it + 1 }
+        }
+    }
+
+    /**
      * Thêm hoặc sửa một Name cho truyện.
      *
      * @param bookId ID sách.

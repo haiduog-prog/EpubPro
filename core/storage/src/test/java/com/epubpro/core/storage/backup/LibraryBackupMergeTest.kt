@@ -1,0 +1,198 @@
+package com.epubpro.core.storage.backup
+
+import com.epubpro.core.storage.WebNovelSource
+import com.epubpro.domain.model.AiRule
+import com.epubpro.domain.model.AiRuleAction
+import com.epubpro.domain.model.AiRuleScope
+import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.BookSourceFormat
+import com.epubpro.domain.model.Bookmark
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ContentFilterRule
+import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ReadingProgress
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+/** Kiểm tra định dạng file sao lưu và cách gộp dữ liệu đọc vào kệ sách. */
+class LibraryBackupMergeTest {
+
+    /** Ghi rồi đọc lại phải ra đúng dữ liệu, kể cả ghi chú trống và quy tắc bỏ từ. */
+    @Test
+    fun codecKeepsEveryField() {
+        val item = BackedUpBook(
+            book = book("a.epub").copy(filePath = "", coverPath = "https://x.vn/bia.jpg", onlineNovelId = "n1"),
+            fileEntry = "books/0.epub",
+            fileSize = 12L,
+            coverEntry = "covers/0.jpg",
+            progress = progress("a.epub", chapter = 3, updatedAt = 50L),
+            bookmarks = listOf(bookmark("b1", "a.epub", 1)),
+            highlights = listOf(highlight("h1", "a.epub", 2, note = null), highlight("h2", "a.epub", 4, note = "Ghi chú \"hay\"")),
+            rules = listOf(AiRule("r1", AiRuleScope.BOOK, "a.epub", "x", AiRuleAction.entries.first(), "", true, 9L)),
+            convertNames = listOf("张三" to "Trương Tam"),
+            isConvertEnabled = true,
+            webSource = WebNovelSource("https://x.vn/1", "https://x.vn/9", null)
+        )
+        val backup = LibraryBackup(
+            createdAt = 77L,
+            books = listOf(item),
+            globalRules = listOf(AiRule("g1", AiRuleScope.GLOBAL, null, "y", AiRuleAction.entries.last(), null, false, 1L)),
+            readerSettings = JSONObject().put("font_size_sp", 21.5)
+        )
+
+        val decoded = LibraryBackupCodec.decode(LibraryBackupCodec.encode(backup))
+
+        assertEquals(backup.books, decoded.books)
+        assertEquals(backup.globalRules, decoded.globalRules)
+        assertEquals(77L, decoded.createdAt)
+        assertEquals(21.5, decoded.readerSettings!!.getDouble("font_size_sp"), 0.0)
+    }
+
+    /** Đường dẫn trong máy và User-Agent không được lọt vào file sao lưu. */
+    @Test
+    fun codecDropsUserAgent() {
+        val item = BackedUpBook(
+            book = book("a.epub").copy(filePath = ""),
+            webSource = WebNovelSource("https://x.vn/1", "https://x.vn/9", "Mozilla SecretAgent")
+        )
+
+        assertEquals(false, LibraryBackupCodec.encode(LibraryBackup(1L, listOf(item))).contains("SecretAgent"))
+    }
+
+    /** File lạ, file của phiên bản mới hơn phải bị từ chối bằng lỗi riêng. */
+    @Test
+    fun codecRejectsForeignFiles() {
+        assertThrows(NotALibraryBackupException::class.java) { LibraryBackupCodec.decode("khong phai json") }
+        assertThrows(NotALibraryBackupException::class.java) { LibraryBackupCodec.decode("{\"app\":\"khac\"}") }
+        assertThrows(NewerLibraryBackupException::class.java) {
+            LibraryBackupCodec.decode("{\"app\":\"epubpro-library\",\"version\":99}")
+        }
+    }
+
+    /** Mã sách có đường dẫn bị bỏ; một dấu trang hỏng không làm mất các dấu trang còn lại. */
+    @Test
+    fun codecSkipsBrokenItems() {
+        val good = JSONObject(LibraryBackupCodec.encode(LibraryBackup(1L, listOf(
+            BackedUpBook(book("a.epub").copy(filePath = ""), bookmarks = listOf(bookmark("b1", "a.epub", 1)))
+        ))))
+        val books = good.getJSONArray("books")
+        books.getJSONObject(0).getJSONArray("bookmarks").put(JSONObject().put("id", "thieu")).put(3)
+        books.put(JSONObject().put("id", "../../databases/x").put("title", "Xấu"))
+        books.put(JSONObject().put("title", "Thiếu mã"))
+        books.put(JSONArray())
+
+        val decoded = LibraryBackupCodec.decode(good.toString())
+
+        assertEquals(listOf("a.epub"), decoded.books.map { it.book.id })
+        assertEquals(listOf("b1"), decoded.books.single().bookmarks.map { it.id })
+    }
+
+    /** Trùng mã thắng trùng tên; tên so không kể hoa thường, khoảng trắng, cách tổ hợp dấu; khác loại thì không ghép. */
+    @Test
+    fun booksMatchByIdThenByName() {
+        val shelf = listOf(
+            book("moi.epub", title = "Đấu Phá  thương khung", author = "TÀM ĐẬU"),
+            book("a.epub", title = "Tên đã đổi")
+        )
+        val decomposed = java.text.Normalizer.normalize("đấu phá Thương Khung", java.text.Normalizer.Form.NFD)
+
+        val matches = matchBackupToShelf(
+            listOf(
+                book("cu.epub", title = decomposed, author = "Tàm Đậu"),
+                book("a.epub", title = "Tên cũ"),
+                book("tranh.cbz", title = "Đấu phá thương khung", author = "Tàm Đậu").copy(sourceFormat = BookSourceFormat.CBZ),
+                book("la.epub", title = "Sách lạ")
+            ),
+            shelf
+        )
+
+        assertEquals(mapOf("cu.epub" to "moi.epub", "a.epub" to "a.epub"), matches.mapValues { it.value.id })
+    }
+
+    /** Chỗ đọc trong máy mới hơn thì giữ; cũ hơn thì lấy chỗ trong bản sao lưu. */
+    @Test
+    fun newerProgressWins() {
+        val item = BackedUpBook(book("a.epub"), progress = progress("a.epub", chapter = 5, updatedAt = 100L))
+
+        fun merged(current: ReadingProgress?) =
+            planPlaceMerge(item, book("b.epub"), current, emptyList(), emptyList()).progress
+
+        assertNull(merged(progress("b.epub", chapter = 1, updatedAt = 101L)))
+        assertEquals(5, merged(progress("b.epub", chapter = 9, updatedAt = 99L))?.chapterIndex)
+        assertEquals("b.epub", merged(null)?.bookId)
+    }
+
+    /** Khôi phục lần hai không nhân đôi; chỗ nằm ngoài sách bị bỏ; gắn sang bản khác thì đổi mã. */
+    @Test
+    fun placesAreAddedOnce() {
+        val item = BackedUpBook(
+            book("a.epub"),
+            progress = progress("a.epub", chapter = 40, updatedAt = 1L),
+            bookmarks = listOf(bookmark("b1", "a.epub", 1), bookmark("b2", "a.epub", 2), bookmark("b3", "a.epub", 40)),
+            highlights = listOf(highlight("h1", "a.epub", 3, note = "cũ"))
+        )
+        val target = book("b.epub", chapters = 10)
+
+        val first = planPlaceMerge(item, target, null, listOf(bookmark("khac", "b.epub", 1)), emptyList())
+        val second = planPlaceMerge(item, target, null, first.bookmarks + bookmark("khac", "b.epub", 1), first.highlights)
+
+        assertNull(first.progress)
+        assertEquals(listOf(2), first.bookmarks.map { it.chapterIndex })
+        assertEquals("b.epub", first.bookmarks.single().bookId)
+        assertNotEquals("b2", first.bookmarks.single().id)
+        assertEquals("cũ", first.highlights.single().note)
+        assertEquals(PlaceMerge(null, emptyList(), emptyList()), second)
+    }
+
+    /** Vẫn là cuốn sách đó thì dấu trang giữ mã cũ. */
+    @Test
+    fun sameBookKeepsPlaceIds() {
+        val item = BackedUpBook(book("a.epub"), bookmarks = listOf(bookmark("b1", "a.epub", 1)))
+
+        assertEquals("b1", planPlaceMerge(item, book("a.epub"), null, emptyList(), emptyList()).bookmarks.single().id)
+    }
+
+    /** Quy tắc lọc được thêm chứ không ghi đè; mẫu Regex không chạy được bị bỏ. */
+    @Test
+    fun filtersAreMerged() {
+        val current = ContentFilterPreferences(true, listOf(ContentFilterRule(pattern = "Quảng cáo", replacement = "giữ")))
+        val backedUp = ContentFilterPreferences(
+            false,
+            listOf(
+                ContentFilterRule(pattern = "quảng cáo", replacement = "mới"),
+                ContentFilterRule(pattern = "abc"),
+                ContentFilterRule(pattern = "(hỏng", isRegex = true),
+                ContentFilterRule(pattern = " ")
+            )
+        )
+
+        val merged = mergeFilters(current, backedUp)
+
+        assertEquals(listOf("Quảng cáo" to "giữ", "abc" to ""), merged.rules.map { it.pattern to it.replacement })
+        assertEquals(true, merged.isFilterEnabled)
+        assertEquals(false, mergeFilters(ContentFilterPreferences(), backedUp).isFilterEnabled)
+        assertEquals(current, mergeFilters(current, ContentFilterPreferences(true)))
+    }
+}
+
+internal fun book(id: String, title: String = "Sách $id", author: String = "Tác giả", chapters: Int = 50) = Book(
+    id = id, title = title, author = author, coverPath = null, filePath = "/may-cu/$id",
+    addedAt = 10L, lastReadAt = 20L, totalChapters = chapters
+)
+
+internal fun progress(bookId: String, chapter: Int, updatedAt: Long) = ReadingProgress(
+    bookId = bookId, currentCfi = "epubpro:paragraph:7@0.5", chapterIndex = chapter, pageIndex = 2,
+    progressPercentage = 0.25f, totalChapters = 50, updatedAt = updatedAt
+)
+
+internal fun bookmark(id: String, bookId: String, chapter: Int) =
+    Bookmark(id, bookId, chapter, "Chương $chapter", "epubpro:paragraph:$chapter", 30L)
+
+internal fun highlight(id: String, bookId: String, chapter: Int, note: String?) = Highlight(
+    id, bookId, chapter, "epubpro:paragraph:1", "epubpro:paragraph:1", "đoạn tô", "#FFE082", note, 40L
+)

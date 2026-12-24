@@ -148,6 +148,60 @@ class ReaderPreferencesManager @Inject constructor(
         updateSettings { it.copy(appThemeMode = themeMode) }
     }
 
+    /**
+     * Lấy cài đặt đọc và giao diện để ghi vào bản sao lưu.
+     *
+     * @return Các cài đặt đã lưu, hoặc `null` nếu người dùng chưa đổi cài đặt nào.
+     */
+    fun exportSettings(): JSONObject? {
+        val stored = prefs.all.filterKeys { it !in FILTER_KEYS }
+        if (stored.isEmpty()) return null
+        return JSONObject().also { json ->
+            stored.forEach { (key, value) ->
+                when (value) {
+                    is Float -> json.put(key, value.toDouble())
+                    is Boolean, is Int, is String -> json.put(key, value)
+                }
+            }
+        }
+    }
+
+    /**
+     * Áp dụng cài đặt đọc và giao diện từ bản sao lưu. Chỉ nhận khóa mà phiên bản này đang dùng và đúng kiểu dữ liệu,
+     * nên file lạ hoặc của phiên bản khác không làm hỏng cài đặt.
+     *
+     * @param json Cài đặt lấy từ [exportSettings].
+     */
+    @Synchronized
+    fun importSettings(json: JSONObject) {
+        // Ghi đủ mọi khóa trước để biết kiểu dữ liệu của từng khóa.
+        saveSettings(_settings.value)
+        val editor = prefs.edit()
+        prefs.all.filterKeys { it !in FILTER_KEYS }.forEach { (key, current) ->
+            val value = json.opt(key)
+            when {
+                current is Boolean && value is Boolean -> editor.putBoolean(key, value)
+                current is Int && value is Number -> editor.putInt(key, value.toInt())
+                current is Float && value is Number -> editor.putFloat(key, value.toFloat())
+                current is String && value is String -> editor.putString(key, value)
+            }
+        }
+        editor.commit()
+        val restored = readSettings()
+        saveSettings(
+            restored.copy(
+                fontSizeSp = restored.fontSizeSp.coerceIn(RESTORED_FONT_SIZE_RANGE),
+                lineHeightRatio = restored.lineHeightRatio.coerceIn(RESTORED_LINE_HEIGHT_RANGE),
+                marginTopDp = restored.marginTopDp.coerceIn(RESTORED_SPACING_RANGE),
+                marginBottomDp = restored.marginBottomDp.coerceIn(RESTORED_SPACING_RANGE),
+                marginLeftDp = restored.marginLeftDp.coerceIn(RESTORED_SPACING_RANGE),
+                marginRightDp = restored.marginRightDp.coerceIn(RESTORED_SPACING_RANGE),
+                paragraphSpacingDp = restored.paragraphSpacingDp.coerceIn(RESTORED_SPACING_RANGE),
+                firstLineIndentDp = restored.firstLineIndentDp.coerceIn(RESTORED_SPACING_RANGE)
+            )
+        )
+    }
+
     private fun readSettings(): ReaderSettings {
         val engineType = enumPreference(KEY_ENGINE_TYPE, ReaderEngineType.WEBVIEW)
         val themeMode = enumPreference(KEY_THEME_MODE, ReaderThemeMode.LIGHT)
@@ -348,5 +402,13 @@ class ReaderPreferencesManager @Inject constructor(
         private const val KEY_APP_CUSTOM_ACCENT_ARGB = "app_custom_accent_argb"
         private const val KEY_FILTER_ENABLED = "content_filter_enabled"
         private const val KEY_FILTER_RULES = "content_filter_rules"
+
+        /** Quy tắc lọc nằm chung file nhưng được sao lưu riêng để có thể gộp thay vì ghi đè. */
+        private val FILTER_KEYS = setOf(KEY_FILTER_ENABLED, KEY_FILTER_RULES)
+
+        // Giới hạn rộng hơn màn cài đặt, chỉ để chặn giá trị hỏng làm trang đọc không dùng được.
+        private val RESTORED_FONT_SIZE_RANGE = 8f..72f
+        private val RESTORED_LINE_HEIGHT_RANGE = 1f..4f
+        private val RESTORED_SPACING_RANGE = 0..120
     }
 }

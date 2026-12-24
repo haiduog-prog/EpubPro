@@ -1,0 +1,124 @@
+package com.epubpro.core.storage.backup
+
+import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.Bookmark
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ReadingProgress
+import com.epubpro.domain.model.isJavaScriptCompatibleRegex
+import java.text.Normalizer
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Dữ liệu đọc cần thêm vào một cuốn sách trên kệ.
+ *
+ * @property progress Chỗ đọc mới hơn chỗ đang có; `null` nếu giữ nguyên chỗ trong máy.
+ * @property bookmarks Dấu trang chưa có trong máy.
+ * @property highlights Đoạn tô màu chưa có trong máy.
+ */
+internal data class PlaceMerge(
+    val progress: ReadingProgress?,
+    val bookmarks: List<Bookmark>,
+    val highlights: List<Highlight>
+)
+
+/**
+ * Ghép sách trong bản sao lưu với sách đang có trên kệ: ưu tiên trùng mã, sau đó trùng tên, tác giả và loại sách (người
+ * dùng đã nhập lại cùng cuốn sách ở máy mới).
+ *
+ * @param backedUp Sách trong bản sao lưu.
+ * @param shelf Sách trên kệ trước khi khôi phục; nhiều bản trùng tên thì lấy bản đứng trước.
+ * @return Sách trên kệ theo mã sách trong bản sao lưu; sách không có trên kệ thì không xuất hiện.
+ */
+internal fun matchBackupToShelf(backedUp: List<Book>, shelf: List<Book>): Map<String, Book> {
+    val byId = shelf.associateBy { it.id }
+    val byName = shelf.groupBy(::nameKey)
+    return backedUp.mapNotNull { book ->
+        val match = byId[book.id] ?: byName[nameKey(book)]?.firstOrNull()
+        match?.let { book.id to it }
+    }.toMap()
+}
+
+/**
+ * Khóa so tên sách, bỏ qua khác biệt chữ hoa, khoảng trắng và cách tổ hợp dấu tiếng Việt.
+ *
+ * @param book Sách cần so.
+ * @return Khóa gồm loại sách, tên và tác giả.
+ */
+private fun nameKey(book: Book): Triple<Boolean, String, String> =
+    Triple(book.sourceFormat.isComic, foldName(book.title), foldName(book.author))
+
+/** Chuẩn hóa tên để so: gộp dấu, chữ thường, một khoảng trắng giữa các từ. */
+private fun foldName(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
+    .lowercase(Locale.ROOT)
+    .split(Regex("\\s+"))
+    .filter { it.isNotEmpty() }
+    .joinToString(" ")
+
+/**
+ * Tính phần dữ liệu đọc cần thêm. Không bao giờ thay dữ liệu đang có trong máy, trừ chỗ đọc cũ hơn.
+ *
+ * Bản trên kệ có thể ít chương hơn bản đã sao lưu; chỗ nằm ngoài sách bị bỏ để không mở nhầm chương.
+ *
+ * @param item Sách trong bản sao lưu.
+ * @param target Sách trên kệ.
+ * @param currentProgress Chỗ đang đọc trong máy.
+ * @param currentBookmarks Dấu trang đang có của [target].
+ * @param currentHighlights Đoạn tô màu đang có của [target].
+ * @return Dữ liệu cần thêm, đã gắn với mã của [target].
+ */
+internal fun planPlaceMerge(
+    item: BackedUpBook,
+    target: Book,
+    currentProgress: ReadingProgress?,
+    currentBookmarks: List<Bookmark>,
+    currentHighlights: List<Highlight>
+): PlaceMerge {
+    val chapterCount = target.totalChapters.takeIf { it > 0 } ?: Int.MAX_VALUE
+    val isSameBook = target.id == item.book.id
+    val knownBookmarks = currentBookmarks.mapTo(mutableSetOf()) { it.chapterIndex to it.cfi }
+    val knownHighlights = currentHighlights.mapTo(mutableSetOf(), ::highlightKey)
+    return PlaceMerge(
+        progress = item.progress
+            ?.takeIf { it.chapterIndex < chapterCount }
+            ?.takeIf { currentProgress == null || it.updatedAt > currentProgress.updatedAt }
+            ?.copy(bookId = target.id),
+        bookmarks = item.bookmarks
+            .filter { it.chapterIndex < chapterCount && knownBookmarks.add(it.chapterIndex to it.cfi) }
+            .map { it.copy(id = restoredId(it.id, isSameBook), bookId = target.id) },
+        highlights = item.highlights
+            .filter { it.chapterIndex < chapterCount && knownHighlights.add(highlightKey(it)) }
+            .map { it.copy(id = restoredId(it.id, isSameBook), bookId = target.id) }
+    )
+}
+
+/** Hai đoạn tô màu là một khi cùng nằm một chỗ trong chương. */
+private fun highlightKey(highlight: Highlight): Triple<Int, String, String> =
+    Triple(highlight.chapterIndex, highlight.startCfi, highlight.endCfi)
+
+/** Giữ mã cũ khi vẫn là cuốn sách đó; đổi mã khi gắn sang bản sách khác để không đè dữ liệu của bản kia. */
+private fun restoredId(id: String, isSameBook: Boolean): String = if (isSameBook) id else UUID.randomUUID().toString()
+
+/**
+ * Thêm các quy tắc lọc chưa có, giữ nguyên quy tắc đang dùng.
+ *
+ * @param current Quy tắc trong máy.
+ * @param backedUp Quy tắc trong bản sao lưu.
+ * @return Quy tắc sau khi gộp.
+ */
+internal fun mergeFilters(current: ContentFilterPreferences, backedUp: ContentFilterPreferences): ContentFilterPreferences {
+    val known = current.rules.mapTo(mutableSetOf()) { it.isRegex to it.pattern.lowercase(Locale.ROOT) }
+    val added = backedUp.rules.filter { rule ->
+        rule.pattern.isNotBlank() &&
+            (!rule.isRegex || isJavaScriptCompatibleRegex(rule.pattern)) &&
+            known.add(rule.isRegex to rule.pattern.lowercase(Locale.ROOT))
+    }
+    return if (added.isEmpty()) {
+        current
+    } else if (current.rules.isEmpty()) {
+        ContentFilterPreferences(isFilterEnabled = backedUp.isFilterEnabled, rules = added)
+    } else {
+        current.copy(rules = current.rules + added)
+    }
+}
