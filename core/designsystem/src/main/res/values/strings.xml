@@ -57,6 +57,8 @@
     <string name="library_import_book_failed">Không thể chuyển đổi file sách. Vui lòng kiểm tra định dạng và thử lại.</string>
     <string name="library_progress_format">%1$d/%2$d chương (%3$d%%)</string>
     <string name="library_not_started">Chưa đọc</string>
+    <string name="library_listen">Nghe</string>
+    <string name="library_listen_format">Nghe %1$s</string>
     <string name="library_book_menu_format">Tùy chọn cho %1$s</string>
     <string name="library_filter_all">Tất cả sách (%1$d)</string>
     <string name="library_filter_reading">Đang đọc (%1$d)</string>

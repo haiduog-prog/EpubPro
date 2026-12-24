@@ -1,5 +1,7 @@
 package com.epubpro.app.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -24,6 +26,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -55,6 +58,7 @@ import com.epubpro.feature.profile.auth.LoginScreen
 import com.epubpro.feature.reader.ReaderScreen
 import com.epubpro.feature.reader.ReaderTextJump
 import com.epubpro.feature.reader.ReaderViewModel
+import com.epubpro.feature.reader.tts.TtsMiniPlayerBar
 import com.epubpro.feature.search.SearchScreen
 import com.epubpro.feature.search.SearchViewModel
 import kotlinx.coroutines.flow.Flow
@@ -146,9 +150,32 @@ fun AppNavHost(
     val topLevelDestinations = TopLevelDestination.values().toList()
     val isTopLevelDestination = topLevelDestinations.any { it.route == currentDestination?.route }
 
+    val nowListeningViewModel: NowListeningViewModel = hiltViewModel()
+    val nowListening by nowListeningViewModel.nowListening.collectAsState()
+
     Scaffold(
         bottomBar = {
-            if (isTopLevelDestination) {
+            if (isTopLevelDestination) Column(
+                modifier = Modifier.background(MaterialTheme.colorScheme.background)
+            ) {
+                nowListening?.let { listening ->
+                    val bookTitle by nowListeningViewModel.bookTitle.collectAsState()
+                    TtsMiniPlayerBar(
+                        playerState = listening.playerState,
+                        title = bookTitle,
+                        onExpand = {
+                            navController.navigate(
+                                Screen.Reader.createRoute(
+                                    bookId = listening.bookId,
+                                    chapterIndex = listening.chapterIndex,
+                                    openTtsPlayer = true
+                                )
+                            ) { launchSingleTop = true }
+                        },
+                        onPlayPause = nowListeningViewModel::togglePlayback,
+                        onClose = nowListeningViewModel::stop
+                    )
+                }
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 4.dp
@@ -268,6 +295,16 @@ fun AppNavHost(
                             navController.navigate(route)
                         }
                     },
+                    onListenClick = { bookId ->
+                        navController.navigate(
+                            Screen.Reader.createRoute(
+                                bookId = bookId,
+                                // Đang nghe dở chính sách này thì mở đúng chương đang nghe.
+                                chapterIndex = nowListening?.takeIf { it.bookId == bookId }?.chapterIndex,
+                                startListening = true
+                            )
+                        )
+                    },
                     onNavigateToBookmarks = {
                         navController.navigate(Screen.Bookmark.createRoute(BookmarkViewModel.ALL_BOOKS_ID))
                     },
@@ -364,6 +401,10 @@ fun AppNavHost(
                         defaultValue = TtsOpenBookContract.NO_CHAPTER_OVERRIDE
                     },
                     navArgument(TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER) {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                    navArgument(ReaderViewModel.ARG_START_LISTENING) {
                         type = NavType.BoolType
                         defaultValue = false
                     },
@@ -550,6 +591,7 @@ sealed class Screen(val route: String) {
             "{${TtsOpenBookContract.NAV_ARGUMENT_CHAPTER_INDEX}}&" +
             "${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}=" +
             "{${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}}&" +
+            "${ReaderViewModel.ARG_START_LISTENING}={${ReaderViewModel.ARG_START_LISTENING}}&" +
             "${ReaderViewModel.ARG_LOCATOR}={${ReaderViewModel.ARG_LOCATOR}}"
     ) {
         /**
@@ -560,23 +602,26 @@ sealed class Screen(val route: String) {
          * @param openTtsPlayer `true` để mở luôn màn hình nghe.
          * @param locator Vị trí trong [chapterIndex] (`epubpro:paragraph:N@F`), ví dụ từ dấu trang;
          *        bỏ qua khi không có [chapterIndex].
+         * @param startListening `true` để mở màn hình nghe và phát ngay.
          * @return Route điều hướng đã mã hóa tham số.
          */
         fun createRoute(
             bookId: String,
             chapterIndex: Int? = null,
             openTtsPlayer: Boolean = false,
-            locator: String? = null
+            locator: String? = null,
+            startListening: Boolean = false
         ): String {
             val baseRoute = "reader/${Uri.encode(bookId)}"
-            if (chapterIndex == null && !openTtsPlayer) return baseRoute
+            if (chapterIndex == null && !openTtsPlayer && !startListening) return baseRoute
 
             val safeChapterIndex = chapterIndex
                 ?.takeIf { it >= 0 }
                 ?: TtsOpenBookContract.NO_CHAPTER_OVERRIDE
             return "$baseRoute?" +
                 "${TtsOpenBookContract.NAV_ARGUMENT_CHAPTER_INDEX}=$safeChapterIndex&" +
-                "${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}=$openTtsPlayer" +
+                "${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}=$openTtsPlayer&" +
+                "${ReaderViewModel.ARG_START_LISTENING}=$startListening" +
                 locator?.takeIf { it.isNotBlank() }
                     ?.let { "&${ReaderViewModel.ARG_LOCATOR}=${Uri.encode(it)}" }
                     .orEmpty()

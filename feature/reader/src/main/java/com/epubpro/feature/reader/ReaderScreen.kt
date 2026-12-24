@@ -249,6 +249,12 @@ fun ReaderScreen(
         }
     }
 
+    val isChapterShown = !uiState.isLoading && uiState.displayedChapterHtml.isNotEmpty()
+    LaunchedEffect(ttsService, isChapterShown) {
+        val service = ttsService ?: return@LaunchedEffect
+        if (isChapterShown) viewModel.startListeningIfRequested(service)
+    }
+
     val readerBgColor = Color(uiState.settings.themeMode.pageColors().backgroundArgb)
     val (readerBarBgColor, readerContentColor) = when (uiState.settings.themeMode) {
         ReaderThemeMode.LIGHT -> Color(0xFFF1F5F9) to Color(0xFF0F172A)

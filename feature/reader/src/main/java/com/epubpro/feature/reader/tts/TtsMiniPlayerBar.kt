@@ -25,12 +25,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epubpro.domain.model.TtsPlayerState
 
+/**
+ * Thanh nghe thu nhỏ: trạng thái, câu đang đọc, nút phát/tạm dừng và nút tắt.
+ *
+ * @param playerState Trạng thái phát; không hiện gì khi [TtsPlayerState.Idle].
+ * @param onExpand Mở màn nghe đầy đủ.
+ * @param onPlayPause Phát hoặc tạm dừng.
+ * @param onClose Kết thúc phiên nghe.
+ * @param title Tên sách, hiện thay dòng trạng thái khi đang phát ở ngoài Reader; `null` khi đang ở trong sách.
+ */
 @Composable
 fun TtsMiniPlayerBar(
     playerState: TtsPlayerState,
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    title: String? = null
 ) {
     if (playerState is TtsPlayerState.Idle) return
 
@@ -76,7 +86,9 @@ fun TtsMiniPlayerBar(
                 IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = null,
+                        contentDescription = stringResource(
+                            if (isPlaying) R.string.tts_action_pause else R.string.tts_action_play
+                        ),
                         tint = onPrimaryColor,
                         modifier = Modifier.size(22.dp)
                     )
@@ -91,7 +103,7 @@ fun TtsMiniPlayerBar(
                     .clickable { onExpand() }
             ) {
                 Text(
-                    text = stringResource(
+                    text = title?.takeIf { it.isNotBlank() && playerState !is TtsPlayerState.Error } ?: stringResource(
                         when {
                             isPlaying -> R.string.tts_playing_status
                             playerState is TtsPlayerState.Loading -> R.string.tts_loading_status
@@ -99,6 +111,8 @@ fun TtsMiniPlayerBar(
                             else -> R.string.tts_paused_status
                         }
                     ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (playerState is TtsPlayerState.Error) MaterialTheme.colorScheme.error else primaryColor

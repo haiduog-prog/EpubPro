@@ -2734,6 +2734,36 @@ class ReaderViewModel @Inject constructor(
         return true
     }
 
+    /**
+     * Phát ngay nếu Reader được mở bằng nút Nghe ngoài kệ sách. Chỉ làm một lần cho mỗi lần mở, để việc xoay màn
+     * hình hay tiến trình bị tạo lại không tự phát tiếng.
+     *
+     * @param ttsService Service TTS đã kết nối.
+     */
+    fun startListeningIfRequested(ttsService: TtsService) {
+        if (savedStateHandle.get<Boolean>(ARG_START_LISTENING) != true) return
+        if (savedStateHandle.get<Boolean>(STATE_START_LISTENING_CONSUMED) == true) return
+        savedStateHandle[STATE_START_LISTENING_CONSUMED] = true
+
+        val state = _uiState.value
+        // Trang chưa kịp báo vị trí nên lấy thẳng từ tiến độ đã lưu, đúng cả khi tiến độ vừa đổi từ nơi khác.
+        val savedPosition = ReaderTextPosition(
+            paragraphIndex = state.firstVisibleParagraphIndex,
+            fraction = state.firstVisibleParagraphFraction
+        )
+        if (!ttsPreferencesManager.getSettings().isConfigured) {
+            pendingListenPosition = savedPosition
+            openTtsSetupBottomSheet()
+            return
+        }
+        setTtsPlayerVisible(true)
+        when (state.ttsPlayerState) {
+            is TtsPlayerState.Preparing, is TtsPlayerState.Playing -> Unit
+            is TtsPlayerState.Paused -> ttsService.resume()
+            else -> startTtsServicePlayback(ttsService, savedPosition)
+        }
+    }
+
     fun onTtsIconButtonClicked() {
         val ttsSettings = ttsPreferencesManager.getSettings()
         if (!ttsSettings.isConfigured) {
@@ -2890,6 +2920,10 @@ class ReaderViewModel @Inject constructor(
     companion object {
         /** Tham số điều hướng: vị trí cần mở trong chương yêu cầu (`epubpro:paragraph:N@F`). */
         const val ARG_LOCATOR = "locator"
+
+        /** Tham số điều hướng: mở sách rồi phát ngay, dùng cho nút Nghe ngoài kệ sách. */
+        const val ARG_START_LISTENING = "startListening"
+        private const val STATE_START_LISTENING_CONSUMED = "start_listening_consumed"
         private const val STATE_LOCATOR_CONSUMED = "locator_request_consumed"
         private const val STATE_TTS_PLAYER_REQUEST_CONSUMED = "tts_player_request_consumed"
         private const val STATE_SHOW_TTS_PLAYER = "show_tts_player_screen"

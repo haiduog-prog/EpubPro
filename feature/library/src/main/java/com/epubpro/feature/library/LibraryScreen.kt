@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -95,6 +97,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -173,6 +176,7 @@ private fun createDocumentScanner(): GmsDocumentScanner = GmsDocumentScanning.ge
  *
  * @param onBookClick Callback điều hướng khi người dùng nhấn chọn một cuốn sách; kèm định dạng nguồn
  * để caller chọn đúng Reader (EPUB hoặc truyện tranh).
+ * @param onListenClick Callback mở sách và phát ngay từ chỗ đang nghe/đọc dở.
  * @param onNavigateToBookmarks Callback điều hướng sang màn hình Dấu trang & Ghi chú.
  * @param onNavigateToOnlineLibrary Callback điều hướng sang Kho truyện Online.
  * @param onNavigateToBrowser Callback mở trình duyệt tích hợp để đọc/lưu truyện từ trang web.
@@ -182,6 +186,7 @@ private fun createDocumentScanner(): GmsDocumentScanner = GmsDocumentScanning.ge
 @Composable
 fun LibraryScreen(
     onBookClick: (bookId: String, sourceFormat: BookSourceFormat) -> Unit,
+    onListenClick: (bookId: String) -> Unit,
     onNavigateToBookmarks: () -> Unit,
     onNavigateToOnlineLibrary: () -> Unit,
     onNavigateToBrowser: () -> Unit = {},
@@ -800,6 +805,7 @@ fun LibraryScreen(
                             BookCard(
                                 item = item,
                                 onClick = { onBookClick(item.book.id, item.book.sourceFormat) },
+                                onListen = if (item.book.sourceFormat.isComic) null else ({ onListenClick(item.book.id) }),
                                 onDelete = { pendingDeleteBookId = item.book.id },
                                 onAddShortcut = { viewModel.addHomeScreenShortcut(item.book) },
                                 onUploadToServer = if (!item.book.sourceFormat.isComic) {
@@ -998,6 +1004,7 @@ private fun SyncProgressWidget(
  * @param onExport Callback khi người dùng chọn xuất file sách ra ngoài, nhận định dạng xuất.
  * @param onAddShortcut Callback khi người dùng chọn ghim lối tắt sách ra màn hình chính.
  * @param onUploadToServer Callback khi người dùng chọn tải sách EPUB lên VPS (null nếu không hỗ trợ).
+ * @param onListen Callback nghe sách ngay (null nếu sách không nghe được, như truyện tranh).
  */
 @Composable
 fun BookCard(
@@ -1006,7 +1013,8 @@ fun BookCard(
     onDelete: () -> Unit,
     onExport: (BookExportFormat) -> Unit = {},
     onAddShortcut: () -> Unit = {},
-    onUploadToServer: (() -> Unit)? = null
+    onUploadToServer: (() -> Unit)? = null,
+    onListen: (() -> Unit)? = null
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val exportFormat = remember(item.book.filePath) { bookExportFormat(item.book.filePath) }
@@ -1059,7 +1067,7 @@ fun BookCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(124.dp),
+                    .heightIn(min = 124.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // Phần trên: Tiêu đề, tác giả, tag & menu
@@ -1246,38 +1254,72 @@ fun BookCard(
                     }
                 }
 
-                // Phần dưới: Thanh tiến trình + Phần trăm hoàn thành
-                Column {
-                    val progress = item.progressPercentage.coerceIn(0f, 1f)
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    val progressLabel = when (item.readingStatus) {
-                        LibraryFilter.COMPLETED -> stringResource(R.string.library_status_completed)
-                        LibraryFilter.READING -> stringResource(
-                            R.string.library_read_percentage_format,
-                            (item.progressPercentage * 100).toInt()
+                // Phần dưới: Thanh tiến trình + Phần trăm hoàn thành, cạnh nút nghe
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        val progress = item.progressPercentage.coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
-                        else -> stringResource(R.string.library_not_started)
-                    }
 
-                    Text(
-                        text = progressLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = if (item.progressPercentage > 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        val progressLabel = when (item.readingStatus) {
+                            LibraryFilter.COMPLETED -> stringResource(R.string.library_status_completed)
+                            LibraryFilter.READING -> stringResource(
+                                R.string.library_read_percentage_format,
+                                (item.progressPercentage * 100).toInt()
+                            )
+                            else -> stringResource(R.string.library_not_started)
+                        }
+
+                        Text(
+                            text = progressLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (item.progressPercentage > 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (onListen != null) ListenButton(bookTitle = item.book.title, onClick = onListen)
                 }
             }
         }
+    }
+}
+
+/**
+ * Nút nghe sách ngay từ kệ.
+ *
+ * @param bookTitle Tên sách, để trình đọc màn hình phân biệt nút của từng sách.
+ * @param onClick Callback khi bấm.
+ */
+@Composable
+private fun ListenButton(bookTitle: String, onClick: () -> Unit) {
+    val description = stringResource(R.string.library_listen_format, bookTitle)
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.semantics { contentDescription = description }
+    ) {
+        Icon(
+            imageVector = Icons.Default.Headphones,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.library_listen),
+            style = MaterialTheme.typography.labelLarge
+        )
     }
 }

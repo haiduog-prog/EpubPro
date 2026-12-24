@@ -2746,6 +2746,30 @@ class TtsService : Service() {
         fun isPlaybackProjectionOwned(): Boolean =
             projectionRestoreInProgress || _playerState.value !is TtsPlayerState.Idle
 
+        /**
+         * Phát hoặc tạm dừng phiên nghe từ màn hình không nối trực tiếp với service.
+         *
+         * @param context Context bất kỳ; app phải đang hiện trên màn hình.
+         */
+        fun requestPlayPause(context: Context) = sendCommand(context, ACTION_WIDGET_PLAY_PAUSE)
+
+        /**
+         * Kết thúc phiên nghe và lưu chỗ đang nghe, từ màn hình không nối trực tiếp với service.
+         *
+         * @param context Context bất kỳ; app phải đang hiện trên màn hình.
+         */
+        fun requestStop(context: Context) = sendCommand(context, TtsPlaybackNotificationManager.ACTION_STOP)
+
+        /**
+         * Gửi lệnh tới service. App đang hiện nên không cần khởi động service ở chế độ foreground.
+         *
+         * @param context Context bất kỳ.
+         * @param action Lệnh mà [onStartCommand] hiểu.
+         */
+        private fun sendCommand(context: Context, action: String) {
+            context.startService(Intent(context, TtsService::class.java).setAction(action))
+        }
+
         fun syncBubbleState(context: Context, enabled: Boolean) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, TtsService::class.java).apply {

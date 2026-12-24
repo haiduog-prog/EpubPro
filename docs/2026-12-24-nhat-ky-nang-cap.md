@@ -72,3 +72,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - "Nghe từ đây" đọc từ đúng câu đang chọn. Chưa thiết lập giọng thì mở phần thiết lập trước, xong vẫn bắt đầu từ câu đó.
 - Bản AI hoặc bản Convert có chữ khác bản gốc thì đoạn tô không hiện ở bản đó, tránh tô nhầm chỗ.
 - Kiểm tra: 6 unit test mới; thử trên máy việc chọn qua hai đoạn, lật chương hai chiều, nền tối, mở từ tab Highlights, ghi chú và bỏ tô. "Nghe từ đây" mới kiểm được chỗ bắt đầu, chưa nghe được tiếng (lý do như mục 8).
+
+### 10. Nghe thẳng từ kệ sách
+- Mỗi sách trên kệ có nút "Nghe": bấm là mở sách và phát ngay từ chỗ đang đọc dở. Trước đây phải mở sách, bấm tai nghe rồi bấm phát. Truyện tranh không có nút này.
+- Đang nghe mà ra khỏi sách thì cả bốn tab chính đều có thanh nghe ở đáy: tên sách, câu đang đọc, phát/tạm dừng, tắt. Chạm vào thanh để mở lại màn nghe.
+- Chưa thiết lập giọng thì nút "Nghe" mở phần thiết lập trước, xong vẫn đọc từ đúng chỗ.
+- Kiểm tra: 4 unit test mới; thử trên máy nút Nghe, vị trí bắt đầu, thanh nghe ở bốn tab, mở lại, tắt, nền sáng và tối. Máy thử không có giọng dùng được nên chỉ thấy thanh nghe ở trạng thái báo lỗi, chưa thấy lúc đang phát.
