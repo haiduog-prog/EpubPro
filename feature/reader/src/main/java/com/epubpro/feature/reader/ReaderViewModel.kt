@@ -2861,7 +2861,7 @@ class ReaderViewModel @Inject constructor(
         when (state.ttsPlayerState) {
             is TtsPlayerState.Preparing, is TtsPlayerState.Playing -> Unit
             is TtsPlayerState.Paused -> ttsService.resume()
-            else -> startTtsServicePlayback(ttsService, savedPosition)
+            else -> startTtsServicePlayback(ttsService, savedPosition, isResuming = true)
         }
     }
 
@@ -2972,13 +2972,18 @@ class ReaderViewModel @Inject constructor(
      *
      * @param ttsService Service TTS đích.
      * @param startPosition Điểm bắt đầu nghe; `null` thì nghe tiếp từ chỗ đã lưu của chương.
+     * @param isResuming `true` khi nghe tiếp chỗ dở, `false` khi người đọc chọn đích danh một câu.
      */
-    fun startTtsServicePlayback(ttsService: TtsService?, startPosition: ReaderTextPosition? = null) {
+    fun startTtsServicePlayback(
+        ttsService: TtsService?,
+        startPosition: ReaderTextPosition? = null,
+        isResuming: Boolean = false
+    ) {
         val state = _uiState.value
         val html = state.displayedChapterHtml
         val cachedChunks = cachedTtsChunks?.takeIf { it.first == html }?.second
         if (cachedChunks != null) {
-            loadTtsContent(state, cachedChunks, ttsService, startPosition)
+            loadTtsContent(state, cachedChunks, ttsService, startPosition, isResuming)
             return
         }
 
@@ -2989,7 +2994,7 @@ class ReaderViewModel @Inject constructor(
                 if (_uiState.value.currentChapterIndex == state.currentChapterIndex &&
                     _uiState.value.displayedChapterHtml == html
                 ) {
-                    loadTtsContent(state, chunks, ttsService, startPosition)
+                    loadTtsContent(state, chunks, ttsService, startPosition, isResuming)
                 }
             }
         }
@@ -3002,12 +3007,14 @@ class ReaderViewModel @Inject constructor(
      * @param chunks Danh sách chunk đã parse.
      * @param ttsService Service TTS đích.
      * @param startPosition Điểm bắt đầu nghe do người đọc chọn; `null` thì dùng chỗ đã lưu.
+     * @param isResuming `true` khi nghe tiếp chỗ dở.
      */
     private fun loadTtsContent(
         state: ReaderUiState,
         chunks: List<TtsChunk>,
         ttsService: TtsService?,
-        startPosition: ReaderTextPosition?
+        startPosition: ReaderTextPosition?,
+        isResuming: Boolean
     ) {
         val savedChunkIndex = startPosition?.paragraphIndex
             ?: ttsPreferencesManager.getLastTtsChunkIndex(bookId, state.currentChapterIndex)
@@ -3025,7 +3032,8 @@ class ReaderViewModel @Inject constructor(
                 ?: 0f,
             chapterIndex = state.currentChapterIndex,
             chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
-            preferAiContent = state.contentVersion == ReaderContentVersion.AI
+            preferAiContent = state.contentVersion == ReaderContentVersion.AI,
+            isResuming = isResuming
         )
     }
 
@@ -3036,7 +3044,7 @@ class ReaderViewModel @Inject constructor(
             is TtsPlayerState.Playing -> ttsService?.pause()
 
             is TtsPlayerState.Paused -> ttsService?.resume()
-            else -> startTtsServicePlayback(ttsService)
+            else -> startTtsServicePlayback(ttsService, isResuming = true)
         }
     }
 

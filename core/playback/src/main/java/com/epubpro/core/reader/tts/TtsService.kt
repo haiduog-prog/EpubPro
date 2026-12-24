@@ -416,6 +416,8 @@ class TtsService : Service() {
      * @param chapterIndex Chỉ số chương.
      * @param chapterTitle Tiêu đề chương.
      * @param preferAiContent `true` nếu đang đọc bản AI thuần Việt.
+     * @param isResuming `true` khi người nghe muốn nghe tiếp chứ không chọn đích danh một câu. Lúc đó, nếu chỗ bắt đầu
+     *        đúng là câu nghe dở lần trước và đã nghỉ lâu thì lùi vài câu.
      */
     fun loadContent(
         id: String,
@@ -426,7 +428,8 @@ class TtsService : Service() {
         startFraction: Float = 0f,
         chapterIndex: Int = 0,
         chapterTitle: String = "",
-        preferAiContent: Boolean = false
+        preferAiContent: Boolean = false,
+        isResuming: Boolean = false
     ) {
         // Chuyển sang nghe sách khác: giữ lại chỗ đang nghe của sách cũ trước khi thay nội dung.
         if (bookId != id) saveListeningPosition()
@@ -456,6 +459,8 @@ class TtsService : Service() {
             }
         }
 
+        val lastHeard = playbackSnapshotStore.getSnapshot()
+            ?.takeIf { isResuming && it.bookId == id && it.chapterIndex == chapterIndex }
         val loadGeneration = playbackGeneration
         val languageSnapshot = activeSettings.language
         updateActiveChunks(emptyList())
@@ -468,7 +473,12 @@ class TtsService : Service() {
             if (loadGeneration != playbackGeneration) return@launch
 
             updateActiveChunks(segmentedChunks)
-            currentIndex = TtsPlaybackCursorResolver.startIndexAt(chunks, startIndex, startFraction)
+            val requestedIndex = TtsPlaybackCursorResolver.startIndexAt(chunks, startIndex, startFraction)
+            val lastHeardIndex = lastHeard?.let {
+                TtsPlaybackCursorResolver.resolveChunkIndex(chunks, it.paragraphIndex, it.sentenceIndex)
+            }
+            currentIndex =
+                if (requestedIndex == lastHeardIndex) startIndexAfterBreak(chunks, requestedIndex) else requestedIndex
             markListeningPositionSaved()
             rebuildEstimatedTimeline(activeSettings.speed)
             saveCurrentSnapshot(currentChunkStartPositionMs)
@@ -499,6 +509,7 @@ class TtsService : Service() {
         val chunkToSpeak = speech.shown
 
         val originalChunk = chunks[currentIndex]
+        preferencesManager.lastHeardAt = System.currentTimeMillis()
         preferencesManager.saveLastTtsChunkIndex(
             bookId,
             currentChapterIndex,
@@ -889,12 +900,30 @@ class TtsService : Service() {
             TtsPlayerState.Loading -> resumeChapterTransition()
             is TtsPlayerState.Paused,
             is TtsPlayerState.Error -> {
-                if (chunks.isNotEmpty()) playCurrentChunk() else restoreSnapshotAndPlay(0)
+                if (chunks.isNotEmpty()) {
+                    currentIndex = startIndexAfterBreak(chunks, currentIndex)
+                    playCurrentChunk()
+                } else {
+                    restoreSnapshotAndPlay(0)
+                }
             }
             TtsPlayerState.Idle,
             is TtsPlayerState.Completed -> restoreSnapshotAndPlay(0)
             else -> Unit
         }
+    }
+
+    /**
+     * Chọn câu để nghe tiếp: lùi vài câu nếu đã nghỉ lâu và người nghe không tắt lựa chọn này.
+     *
+     * @param chunks Các câu của chương sắp nghe.
+     * @param index Câu đang nghe dở.
+     * @return Vị trí câu bắt đầu.
+     */
+    private fun startIndexAfterBreak(chunks: List<TtsChunk>, index: Int): Int {
+        val lastHeardAt = preferencesManager.lastHeardAt
+        if (lastHeardAt == 0L || !preferencesManager.rewindsAfterBreak) return index
+        return TtsResumeRewind.startIndex(chunks, index, System.currentTimeMillis() - lastHeardAt)
     }
 
     /**
@@ -1141,6 +1170,7 @@ class TtsService : Service() {
                 val restored = loadRestoredPlayback(
                     snapshot = snapshot,
                     relativeMove = relativeMove,
+                    isResuming = playWhenReady && relativeMove == 0,
                     expectedGeneration = expectedGeneration
                 )
                 if (expectedGeneration != playbackGeneration) return@launch
@@ -1197,6 +1227,7 @@ class TtsService : Service() {
     private suspend fun loadRestoredPlayback(
         snapshot: TtsPlaybackSnapshot,
         relativeMove: Int,
+        isResuming: Boolean,
         expectedGeneration: Long
     ): RestoredPlayback {
         val book = bookRepository.getBookById(snapshot.bookId)
@@ -1222,7 +1253,7 @@ class TtsService : Service() {
                 chunks = chapter.chunks,
                 paragraphIndex = snapshot.paragraphIndex,
                 sentenceIndex = snapshot.sentenceIndex
-            ) ?: 0
+            )?.let { if (isResuming) startIndexAfterBreak(chapter.chunks, it) else it } ?: 0
         } else {
             0
         }

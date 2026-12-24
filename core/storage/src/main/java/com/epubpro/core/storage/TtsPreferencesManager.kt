@@ -72,6 +72,16 @@ open class TtsPreferencesManager @Inject constructor(
         get() = prefs.getBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, false)
         set(value) = prefs.edit { putBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, value) }
 
+    /** Nghe tiếp sau một lúc nghỉ thì đọc lại vài câu trước đó. */
+    open var rewindsAfterBreak: Boolean
+        get() = prefs.getBoolean(KEY_REWINDS_AFTER_BREAK, true)
+        set(value) = prefs.edit { putBoolean(KEY_REWINDS_AFTER_BREAK, value) }
+
+    /** Lúc bắt đầu đọc câu gần nhất (epoch ms), `0` khi chưa ghi lần nào. */
+    open var lastHeardAt: Long
+        get() = prefs.getLong(KEY_LAST_HEARD_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_LAST_HEARD_AT, value) }
+
     /** Lần nghe bị máy tắt giữa chừng gần nhất đã báo cho người dùng (epoch ms). */
     open var acknowledgedInterruptionAt: Long
         get() = prefs.getLong(KEY_ACKNOWLEDGED_INTERRUPTION_AT, 0L)
@@ -108,6 +118,8 @@ open class TtsPreferencesManager @Inject constructor(
         private const val KEY_VIENEU_SWAY = "vieneu_sway"
         private const val KEY_VIENEU_THREADS = "vieneu_threads"
         private const val KEY_MEDIA_BUTTONS_SKIP_CHAPTER = "media_buttons_skip_chapter"
+        private const val KEY_REWINDS_AFTER_BREAK = "rewinds_after_break"
+        private const val KEY_LAST_HEARD_AT = "last_heard_at"
         private const val KEY_ACKNOWLEDGED_INTERRUPTION_AT = "acknowledged_interruption_at"
     }
 }

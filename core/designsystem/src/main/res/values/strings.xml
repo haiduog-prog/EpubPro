@@ -262,6 +262,8 @@
     <string name="audio_save_settings">Lưu cài đặt</string>
     <string name="audio_bubble_settings_title">4. Bong bóng điều khiển audio</string>
     <string name="audio_bubble_settings_description">Hiển thị điều khiển TTS nổi trên các ứng dụng khác, kể cả khi audio đã dừng.</string>
+    <string name="audio_rewind_title">Đọc lại vài câu sau khi nghỉ</string>
+    <string name="audio_rewind_desc">Nghe tiếp sau hơn 5 phút thì lùi lại một chút để nhớ mạch truyện. Nghỉ càng lâu lùi càng xa, tối đa chừng nửa phút.</string>
     <string name="audio_media_buttons_title">Nút trước/sau chuyển cả chương</string>
     <string name="audio_media_buttons_desc">Dùng cho nút trên tai nghe, màn hình khóa và thông báo. Khi tắt, các nút này chuyển từng câu.</string>
     <string name="audio_notification_blocked">Thông báo của EpubPro đang bị tắt, nên màn hình khóa và khay thông báo không có nút điều khiển khi nghe.</string>

@@ -581,6 +581,19 @@ fun AudioSettingsScreen(
                 onModeSelected = viewModel::setBubblePowerMode
             )
 
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                AudioSwitchRow(
+                    title = stringResource(R.string.audio_rewind_title),
+                    description = stringResource(R.string.audio_rewind_desc),
+                    checked = uiState.rewindsAfterBreak,
+                    onCheckedChange = viewModel::setRewindsAfterBreak
+                )
+            }
+
             MediaButtonsCard(
                 skipsChapter = uiState.mediaButtonsSkipChapter,
                 onSkipsChapterChange = viewModel::setMediaButtonsSkipChapter,
@@ -605,6 +618,43 @@ fun AudioSettingsScreen(
 }
 
 /**
+ * Dòng bật/tắt có tên và mô tả; chạm chỗ nào trên dòng cũng đổi.
+ *
+ * @param title Tên lựa chọn.
+ * @param description Mô tả ngắn.
+ * @param checked Trạng thái hiện tại.
+ * @param onCheckedChange Gọi khi người dùng đổi.
+ */
+@Composable
+private fun AudioSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/**
  * Thẻ chọn việc của nút trước/sau trên tai nghe, màn hình khóa và thông báo.
  *
  * @param skipsChapter `true` khi nút chuyển cả chương, `false` khi chuyển từng câu.
@@ -624,26 +674,12 @@ private fun MediaButtonsCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Row(
-            modifier = Modifier
-                .toggleable(value = skipsChapter, role = Role.Switch, onValueChange = onSkipsChapterChange)
-                .padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(stringResource(R.string.audio_media_buttons_title), fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = stringResource(R.string.audio_media_buttons_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(checked = skipsChapter, onCheckedChange = null)
-        }
+        AudioSwitchRow(
+            title = stringResource(R.string.audio_media_buttons_title),
+            description = stringResource(R.string.audio_media_buttons_desc),
+            checked = skipsChapter,
+            onCheckedChange = onSkipsChapterChange
+        )
         if (isNotificationBlocked) {
             HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
             Text(

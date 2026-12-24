@@ -213,3 +213,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Chỉ nút phát (và nút giữa của tai nghe dây) mới bắt đầu nghe; nút tạm dừng, dừng, tới, lùi thì không. Nếu app khác vừa phát nhạc sau EpubPro thì nút vẫn thuộc về app đó, do Android quyết định.
 - Không chạy được sau khi "Buộc dừng" trong cài đặt máy.
 - Kiểm tra: 1 unit test mới; trên máy (giọng câm) gửi phím phát khi dịch vụ nghe đã đóng và khi tiến trình app đã chết hẳn: cả hai lần đều đọc tiếp đúng câu. Chưa thử với tai nghe Bluetooth thật và máy Android 12 trở lên.
+
+### 31. Nghe tiếp sau khi nghỉ thì tự đọc lại vài câu
+- Nghỉ hơn 5 phút rồi nghe tiếp, app lùi lại khoảng 7 giây; hơn 1 giờ thì khoảng 15 giây; hơn 1 ngày thì khoảng nửa phút. Luôn lùi trọn câu và không lùi sang chương trước.
+- Có tác dụng với mọi cách nghe tiếp: nút Nghe trên kệ, nút phát trong Reader, thông báo, widget, tai nghe. Khi bạn tự chọn một câu để nghe hoặc nghe lại từ lịch sử thì đọc đúng câu đó, không lùi.
+- Tắt được ở Cá nhân → Giọng đọc và âm thanh → "Đọc lại vài câu sau khi nghỉ". Mặc định bật.
+- Kiểm tra: 2 unit test mới; trên máy (giọng câm) nghỉ 2 phút không lùi, 10 phút lùi 2 câu, 90 phút lùi 7 câu (các lần này chỉnh mốc giờ trong dữ liệu app), và một lần nghỉ thật hơn 5 phút rồi bấm phím phát thì lùi 1 câu.
