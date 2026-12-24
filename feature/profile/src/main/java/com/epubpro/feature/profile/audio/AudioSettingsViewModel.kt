@@ -109,6 +109,7 @@ data class AudioSettingsUiState(
     val isBubbleEnabled: Boolean = false,
     val isBubbleEnablePending: Boolean = false,
     val bubblePowerMode: TtsBubblePowerMode = TtsBubblePowerMode.ALWAYS_ON,
+    val mediaButtonsSkipChapter: Boolean = false,
 ) {
     /**
      * Danh sách giọng AI thuộc riêng backend đang chọn ([selectedAiBackend]).
@@ -209,6 +210,7 @@ class AudioSettingsViewModel internal constructor(
             isBubbleEnabled = initialBubblePreferences.enabled,
             isBubbleEnablePending = initialBubblePreferences.pendingEnable,
             bubblePowerMode = initialBubblePreferences.powerMode,
+            mediaButtonsSkipChapter = preferencesManager.mediaButtonsSkipChapter,
         ),
     )
     val uiState: StateFlow<AudioSettingsUiState> = _uiState.asStateFlow()
@@ -841,6 +843,16 @@ class AudioSettingsViewModel internal constructor(
 
     fun setBubblePowerMode(mode: TtsBubblePowerMode) {
         bubblePreferencesManager.setPowerMode(mode)
+    }
+
+    /**
+     * Chọn nút trước/sau ngoài app chuyển theo chương hay theo câu; có hiệu lực ngay cả khi đang nghe.
+     *
+     * @param skipsChapter `true` để chuyển cả chương.
+     */
+    fun setMediaButtonsSkipChapter(skipsChapter: Boolean) {
+        preferencesManager.mediaButtonsSkipChapter = skipsChapter
+        _uiState.value = _uiState.value.copy(mediaButtonsSkipChapter = skipsChapter)
     }
 
     fun disableBubble() {

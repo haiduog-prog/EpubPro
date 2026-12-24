@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -70,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +115,9 @@ fun AudioSettingsScreen(
     var showPowerModeMenu by remember { mutableStateOf(false) }
     var hasNotificationPermission by remember {
         mutableStateOf(context.hasTtsBubbleNotificationPermission())
+    }
+    var isPlaybackNotificationBlocked by remember {
+        mutableStateOf(TtsService.isPlaybackNotificationBlocked(context))
     }
 
     fun completePendingBubbleEnable() {
@@ -180,12 +185,14 @@ fun AudioSettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasNotificationPermission = context.hasTtsBubbleNotificationPermission()
+                isPlaybackNotificationBlocked = TtsService.isPlaybackNotificationBlocked(context)
                 syncOverlayPermissionOnResume()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             hasNotificationPermission = context.hasTtsBubbleNotificationPermission()
+            isPlaybackNotificationBlocked = TtsService.isPlaybackNotificationBlocked(context)
             syncOverlayPermissionOnResume()
         }
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -574,12 +581,84 @@ fun AudioSettingsScreen(
                 onModeSelected = viewModel::setBubblePowerMode
             )
 
+            MediaButtonsCard(
+                skipsChapter = uiState.mediaButtonsSkipChapter,
+                onSkipsChapterChange = viewModel::setMediaButtonsSkipChapter,
+                isNotificationBlocked = isPlaybackNotificationBlocked,
+                onOpenNotificationSettings = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    )
+                }
+            )
+
             Button(
                 onClick = onNavigateBack,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(stringResource(R.string.audio_save_settings), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/**
+ * Thẻ chọn việc của nút trước/sau trên tai nghe, màn hình khóa và thông báo.
+ *
+ * @param skipsChapter `true` khi nút chuyển cả chương, `false` khi chuyển từng câu.
+ * @param onSkipsChapterChange Gọi khi người dùng đổi lựa chọn.
+ * @param isNotificationBlocked `true` khi máy đang chặn thông báo phát nên không có nút trên màn hình khóa.
+ * @param onOpenNotificationSettings Mở cài đặt thông báo của app trong hệ thống.
+ */
+@Composable
+private fun MediaButtonsCard(
+    skipsChapter: Boolean,
+    onSkipsChapterChange: (Boolean) -> Unit,
+    isNotificationBlocked: Boolean,
+    onOpenNotificationSettings: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .toggleable(value = skipsChapter, role = Role.Switch, onValueChange = onSkipsChapterChange)
+                .padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(stringResource(R.string.audio_media_buttons_title), fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = stringResource(R.string.audio_media_buttons_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = skipsChapter, onCheckedChange = null)
+        }
+        if (isNotificationBlocked) {
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+            Text(
+                text = stringResource(R.string.audio_notification_blocked),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 12.dp)
+            )
+            TextButton(
+                onClick = onOpenNotificationSettings,
+                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+            ) {
+                Text(stringResource(R.string.audio_notification_open_settings))
             }
         }
     }

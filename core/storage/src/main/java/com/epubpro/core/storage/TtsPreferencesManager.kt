@@ -67,6 +67,11 @@ open class TtsPreferencesManager @Inject constructor(
         _settingsFlow.value = normalizedSettings
     }
 
+    /** Nút trước/sau trên tai nghe, màn hình khóa và thông báo chuyển cả chương thay vì từng câu. */
+    open var mediaButtonsSkipChapter: Boolean
+        get() = prefs.getBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, false)
+        set(value) = prefs.edit { putBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, value) }
+
     fun saveLastTtsChunkIndex(bookId: String, chapterIndex: Int, chunkIndex: Int) {
         prefs.edit { putInt("tts_chunk_${bookId}_$chapterIndex", chunkIndex) }
     }
@@ -97,5 +102,6 @@ open class TtsPreferencesManager @Inject constructor(
         private const val KEY_VIENEU_CFG = "vieneu_cfg"
         private const val KEY_VIENEU_SWAY = "vieneu_sway"
         private const val KEY_VIENEU_THREADS = "vieneu_threads"
+        private const val KEY_MEDIA_BUTTONS_SKIP_CHAPTER = "media_buttons_skip_chapter"
     }
 }

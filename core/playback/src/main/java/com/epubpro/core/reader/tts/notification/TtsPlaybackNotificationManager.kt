@@ -20,7 +20,9 @@ internal data class TtsPlaybackNotificationModel(
     val bookTitle: String,
     val currentSnippet: String,
     val isPlaying: Boolean,
-    val openIntent: PendingIntent?
+    val openIntent: PendingIntent?,
+    /** Nút trước/sau chuyển cả chương thay vì từng câu; chỉ đổi nhãn của nút. */
+    val skipsChapter: Boolean = false
 )
 
 /**
@@ -181,7 +183,7 @@ internal class TtsPlaybackNotificationManager(
             .addAction(
                 NotificationCompat.Action(
                     android.R.drawable.ic_media_previous,
-                    service.getString(R.string.tts_action_prev),
+                    service.getString(if (model.skipsChapter) R.string.reader_prev_chapter else R.string.tts_action_prev),
                     createServicePendingIntent(ACTION_PREV)
                 )
             )
@@ -195,7 +197,7 @@ internal class TtsPlaybackNotificationManager(
             .addAction(
                 NotificationCompat.Action(
                     android.R.drawable.ic_media_next,
-                    service.getString(R.string.tts_action_next),
+                    service.getString(if (model.skipsChapter) R.string.reader_next_chapter else R.string.tts_action_next),
                     createServicePendingIntent(ACTION_NEXT)
                 )
             )

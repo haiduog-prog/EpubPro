@@ -246,6 +246,10 @@
     <string name="audio_save_settings">Lưu cài đặt</string>
     <string name="audio_bubble_settings_title">4. Bong bóng điều khiển audio</string>
     <string name="audio_bubble_settings_description">Hiển thị điều khiển TTS nổi trên các ứng dụng khác, kể cả khi audio đã dừng.</string>
+    <string name="audio_media_buttons_title">Nút trước/sau chuyển cả chương</string>
+    <string name="audio_media_buttons_desc">Dùng cho nút trên tai nghe, màn hình khóa và thông báo. Khi tắt, các nút này chuyển từng câu.</string>
+    <string name="audio_notification_blocked">Thông báo của EpubPro đang bị tắt, nên màn hình khóa và khay thông báo không có nút điều khiển khi nghe.</string>
+    <string name="audio_notification_open_settings">Mở cài đặt thông báo</string>
     <string name="audio_bubble_power_mode_title">Chế độ hoạt động nền</string>
     <string name="audio_bubble_power_mode_always_on_desc">Giữ bubble và dịch vụ nền sẵn sàng.</string>
     <string name="audio_bubble_power_mode_saver_desc">Tự dừng runtime sau 5 phút khi app ở nền và đang Idle.</string>

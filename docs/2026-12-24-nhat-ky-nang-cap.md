@@ -156,3 +156,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Trước khi nhảy, chỗ đang nghe cũng được ghi lại, nên bấm nhầm vẫn quay về được.
 - Giữ khoảng 10 giờ nghe gần nhất cho từng sách, chỉ nằm trên máy, xóa sách là xóa theo. Chưa đưa vào bản sao lưu.
 - Kiểm tra: 7 unit test mới; thử trên máy bằng giọng giả với mốc rút xuống 12 giây (đã gỡ): nhảy giữa hai chương khi đang nghe, nhảy khi đã dừng, chữ lớn.
+
+### 21. Nút tai nghe chuyển được cả chương
+- Cài đặt âm thanh có thêm công tắc "Nút trước/sau chuyển cả chương", dùng cho nút trên tai nghe, màn hình khóa và thông báo. Mặc định tắt, giữ cách cũ là chuyển từng câu.
+- Mọi lần chuyển chương bằng nút (cả trong màn nghe) đều ghi lại chỗ đang nghe vào Lịch sử nghe, nên lỡ bấm vẫn quay về được. Bấm lướt nhiều chương liền thì không ghi mốc thừa.
+- Khi thông báo của app bị tắt trong máy, thẻ này nói rõ vì sao màn hình khóa không có nút điều khiển, kèm nút mở thẳng trang cài đặt thông báo.
+- Kiểm tra: phím trước/sau giả lập tai nghe chạy đúng ở cả hai chế độ trên máy. **Chưa xem được nhãn nút trên thông báo**, vì máy thử đang tắt thông báo của EpubPro và tôi không tự bật; phần này dùng chung một hàm với nút tai nghe.

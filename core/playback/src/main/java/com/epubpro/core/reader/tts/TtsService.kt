@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.R as ReaderR
@@ -184,8 +185,8 @@ class TtsService : Service() {
             context = applicationContext,
             onPlay = { resume() },
             onPause = { pause() },
-            onSkipNext = { nextChunk() },
-            onSkipPrevious = { previousChunk() },
+            onSkipNext = { skipByMediaButton(isForward = true) },
+            onSkipPrevious = { skipByMediaButton(isForward = false) },
             onStop = { stopSession() }
         )
         playbackNotificationManager = TtsPlaybackNotificationManager(
@@ -263,8 +264,8 @@ class TtsService : Service() {
             ACTION_START_SESSION -> Unit
             TtsPlaybackNotificationManager.ACTION_PLAY -> resume()
             TtsPlaybackNotificationManager.ACTION_PAUSE -> pause()
-            TtsPlaybackNotificationManager.ACTION_NEXT -> nextChunk()
-            TtsPlaybackNotificationManager.ACTION_PREV -> previousChunk()
+            TtsPlaybackNotificationManager.ACTION_NEXT -> skipByMediaButton(isForward = true)
+            TtsPlaybackNotificationManager.ACTION_PREV -> skipByMediaButton(isForward = false)
             TtsPlaybackNotificationManager.ACTION_STOP -> stopSession()
             ACTION_WIDGET_PLAY_PAUSE -> handleWidgetPlayPause(startId)
             ACTION_WIDGET_PREVIOUS -> handleWidgetPrevious(startId)
@@ -996,6 +997,21 @@ class TtsService : Service() {
         playCurrentChunk()
     }
 
+    /**
+     * Xử lý nút trước/sau bấm từ tai nghe, màn hình khóa hoặc thông báo, theo lựa chọn chuyển câu hay chuyển
+     * chương của người dùng. Khi không còn phiên nghe thì mọi lựa chọn đều nghe tiếp từ chỗ đã lưu.
+     *
+     * @param isForward `true` cho nút sau, `false` cho nút trước.
+     */
+    private fun skipByMediaButton(isForward: Boolean) {
+        when {
+            !preferencesManager.mediaButtonsSkipChapter || !canSkipChapter() ->
+                if (isForward) nextChunk() else previousChunk()
+            isForward -> nextChapter()
+            else -> previousChapter()
+        }
+    }
+
     fun nextChunk() {
         if (_playerState.value == TtsPlayerState.Loading) return
         if (_playerState.value is TtsPlayerState.Idle ||
@@ -1037,8 +1053,12 @@ class TtsService : Service() {
         if (index >= 0) moveToChunk(index)
     }
 
-    /** Ghi chỗ đang nghe vào lịch sử nghe, gọi trước khi người nghe nhảy đi chỗ khác. */
+    /**
+     * Ghi chỗ đang nghe vào lịch sử nghe, gọi trước khi người nghe nhảy đi chỗ khác. Bỏ qua khi mới nghe vài
+     * giây đầu chương, để bấm lướt qua nhiều chương không lấp đầy lịch sử.
+     */
     fun rememberListeningPlace() {
+        if (currentPlaybackPositionMs() <= RESTART_CHAPTER_AFTER_MS) return
         val sentence = chunks.getOrNull(currentIndex) ?: return
         historyRecorder.recordNow(bookId, currentChapterIndex, sentence)
     }
@@ -1046,6 +1066,7 @@ class TtsService : Service() {
     /** Sang đầu chương kế, bỏ phần còn lại của chương đang nghe. Chỉ có tác dụng khi phiên nghe đang mở. */
     fun nextChapter() {
         if (!canSkipChapter()) return
+        rememberListeningPlace()
         val expectedGeneration = playbackGeneration
         serviceScope.launch { advanceToNextChapter(expectedGeneration) }
     }
@@ -1056,6 +1077,7 @@ class TtsService : Service() {
      */
     fun previousChapter() {
         if (!canSkipChapter()) return
+        rememberListeningPlace()
         if (currentChapterIndex == 0 || currentPlaybackPositionMs() > RESTART_CHAPTER_AFTER_MS) {
             moveToChunk(0)
             return
@@ -2133,7 +2155,8 @@ class TtsService : Service() {
                     bookTitle = bookTitle,
                     currentSnippet = currentNotificationText(),
                     isPlaying = false,
-                    openIntent = createOpenBookPendingIntent()
+                    openIntent = createOpenBookPendingIntent(),
+                    skipsChapter = preferencesManager.mediaButtonsSkipChapter
                 ),
                 serviceTypes = requiredForegroundServiceTypes(requireFallbackServiceType = true),
                 forceRestart = false
@@ -2177,7 +2200,8 @@ class TtsService : Service() {
             bookTitle = bookTitle,
             currentSnippet = text,
             isPlaying = isPlaying,
-            openIntent = createOpenBookPendingIntent()
+            openIntent = createOpenBookPendingIntent(),
+            skipsChapter = preferencesManager.mediaButtonsSkipChapter
         )
         if (!isPlaying && !requireFallbackServiceType && !forceForegroundEpisodeRestart &&
             shouldDetachPausedNotification()
@@ -2225,7 +2249,8 @@ class TtsService : Service() {
                 bookTitle = bookTitle,
                 currentSnippet = state.currentChunk.text,
                 isPlaying = false,
-                openIntent = createOpenBookPendingIntent()
+                openIntent = createOpenBookPendingIntent(),
+                skipsChapter = preferencesManager.mediaButtonsSkipChapter
             )
         )
     }
@@ -2844,6 +2869,21 @@ class TtsService : Service() {
          */
         private fun sendCommand(context: Context, action: String) {
             context.startService(Intent(context, TtsService::class.java).setAction(action))
+        }
+
+        /**
+         * Kiểm tra máy có đang chặn thông báo phát hay không. Khi bị chặn thì màn hình khóa và khay thông báo
+         * không có nút điều khiển nghe.
+         *
+         * @param context Context bất kỳ.
+         * @return `true` khi thông báo phát không hiện được.
+         */
+        fun isPlaybackNotificationBlocked(context: Context): Boolean {
+            val manager = NotificationManagerCompat.from(context)
+            val channel = manager.getNotificationChannel(TtsPlaybackNotificationManager.CHANNEL_ID)
+            if (channel?.importance == NotificationManagerCompat.IMPORTANCE_NONE) return true
+            // Từ Android 13, thông báo của trình phát vẫn hiện dù app chưa được phép gửi thông báo.
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !manager.areNotificationsEnabled()
         }
 
         fun syncBubbleState(context: Context, enabled: Boolean) {
