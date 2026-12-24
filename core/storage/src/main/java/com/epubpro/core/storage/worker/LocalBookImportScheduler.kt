@@ -101,11 +101,16 @@ class LocalBookImportScheduler @Inject constructor(
      *
      * @param uri URI file người dùng chọn.
      * @param originalName Tên hiển thị gốc của file.
+     * @param isReportedByCaller `true` nếu nơi gọi tự báo kết quả cho người dùng.
      * @return ID WorkManager, hoặc null khi đang chờ lựa chọn cho EPUB trùng ID.
      * @throws BookConversionException Nếu phần mở rộng không được hỗ trợ.
      * @throws BookFileTooLargeException Nếu file vượt giới hạn dung lượng của định dạng thực tế.
      */
-    suspend fun enqueue(uri: Uri, originalName: String?): UUID? = withContext(Dispatchers.IO) {
+    suspend fun enqueue(
+        uri: Uri,
+        originalName: String?,
+        isReportedByCaller: Boolean = false
+    ): UUID? = withContext(Dispatchers.IO) {
         val sourceFile = storageManager.importLocalBookSource(uri, originalName)
         val sourceFormat = formatSniffer.sniff(sourceFile)
         if (sourceFormat == null) {
@@ -144,7 +149,7 @@ class LocalBookImportScheduler @Inject constructor(
                 }
                 return@withContext null
             }
-            schedule(sourceFile, originalName, sourceFormat)
+            schedule(sourceFile, originalName, sourceFormat, isReportedByCaller = isReportedByCaller)
         } catch (error: Throwable) {
             sourceFile.delete()
             throw error
@@ -159,6 +164,7 @@ class LocalBookImportScheduler @Inject constructor(
      * @param sourceFormat Định dạng đã nhận diện.
      * @param replacementBookId ID nội bộ cần cập nhật, null nếu thêm mới.
      * @param identifier ID xuất bản cần kiểm tra lại khi cập nhật.
+     * @param isReportedByCaller `true` nếu nơi gọi tự báo kết quả cho người dùng.
      * @return ID tác vụ WorkManager.
      */
     private fun schedule(
@@ -166,7 +172,8 @@ class LocalBookImportScheduler @Inject constructor(
         originalName: String?,
         sourceFormat: BookSourceFormat,
         replacementBookId: String? = null,
-        identifier: String? = null
+        identifier: String? = null,
+        isReportedByCaller: Boolean = false
     ): UUID {
         val outputFile = if (sourceFormat == BookSourceFormat.CBZ) {
             storageManager.createComicFile()
@@ -185,6 +192,7 @@ class LocalBookImportScheduler @Inject constructor(
                 )
             )
             .addTag(LocalBookImportWorker.TAG)
+            .apply { if (isReportedByCaller) addTag(LocalBookImportWorker.TAG_REPORTED_BY_CALLER) }
             .build()
         return try {
             WorkManager.getInstance(context).enqueueUniqueWork(

@@ -55,6 +55,7 @@
     <string name="library_delete_failed">Không thể xóa “%1$s”. Vui lòng thử lại.</string>
     <string name="library_import_success">Đã nạp sách “%1$s” thành công!</string>
     <string name="library_import_failed">Không thể nạp file sách. Vui lòng thử lại.</string>
+    <string name="library_import_book_failed_reason">Chưa thêm được “%1$s”. %2$s.</string>
     <string name="library_import_book_failed">Không thể chuyển đổi file sách. Vui lòng kiểm tra định dạng và thử lại.</string>
     <string name="library_progress_format">%1$d/%2$d chương (%3$d%%)</string>
     <string name="library_not_started">Chưa đọc</string>

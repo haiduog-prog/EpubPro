@@ -48,6 +48,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 
 /**
  * Quyết định có dọn file nguồn và output dở khi worker bị dừng giữa chừng hay không.
@@ -365,6 +366,7 @@ class LocalBookImportWorker @AssistedInject constructor(
      */
     private fun failure(code: BookConversionErrorCode): Result = Result.failure(
         workDataOf(
+            KEY_ORIGINAL_NAME to inputData.getString(KEY_ORIGINAL_NAME),
             KEY_ERROR_CODE to code.name,
             KEY_ERROR_MESSAGE to errorMessage(code)
         )
@@ -483,6 +485,12 @@ class LocalBookImportWorker @AssistedInject constructor(
     companion object {
         const val UNIQUE_WORK_NAME = "local_book_import_work"
         const val TAG = "local_book_import"
+
+        /**
+         * Gắn cho lượt nhập mà nơi gọi tự báo kết quả, để kệ sách không báo thêm lần nữa.
+         * Đổi theo mỗi lần chạy app: app bị đóng giữa chừng thì nơi gọi không còn, kệ sách phải báo thay.
+         */
+        val TAG_REPORTED_BY_CALLER = "local_book_import_reported_by_caller_${UUID.randomUUID()}"
         const val KEY_REPLACEMENT_BOOK_ID = "replacement_book_id"
         const val KEY_PUBLICATION_IDENTIFIER = "publication_identifier"
         const val KEY_SOURCE_PATH = "source_path"

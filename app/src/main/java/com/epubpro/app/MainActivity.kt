@@ -246,12 +246,8 @@ class MainActivity : FragmentActivity() {
      * @param notice Thông báo cần hiển thị.
      */
     private fun showNotice(notice: MainIntentNotice) {
-        val (message, duration) = when (notice) {
-            is MainIntentNotice.Res -> getString(notice.resId, *notice.args.toTypedArray()) to
-                if (notice.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
-            is MainIntentNotice.Text -> notice.message to Toast.LENGTH_LONG
-        }
-        Toast.makeText(this, message, duration).show()
+        val message = getString(notice.resId, *notice.args.toTypedArray())
+        Toast.makeText(this, message, if (notice.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
     }
 
     /**

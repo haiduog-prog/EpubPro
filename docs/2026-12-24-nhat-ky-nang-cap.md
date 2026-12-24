@@ -180,3 +180,8 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Vì sao cần: Android có tự sao lưu dữ liệu app lên Google nhưng chỉ nhận tối đa 25 MB. App gửi cả sách, chỉ mục và gói giọng đọc nên thường vượt mức đó và cả gói bị bỏ.
 - Tham khảo cách giữ vài bản gần nhất của Mihon (Apache-2.0), không chép code.
 - Kiểm tra: 5 unit test mới; trên máy đã chọn thư mục thật, lưu bản đầu (18 sách, 36 MB), chạy lượt nền, tắt. Lượt nền được ép chạy ngay để thử (đã gỡ), **chưa chờ đủ một tuần thật** và chưa thử trường hợp mất thư mục trên máy.
+
+### 25. Nhập sách lỗi thì báo một lần và nói rõ lý do
+- Mở file từ app khác mà lỗi, trước đây hiện hai thông báo khác nhau cùng lúc; giờ chỉ còn một.
+- Nhập bằng nút "+" mà lỗi, trước đây chỉ có câu chung "Không thể chuyển đổi file sách". Giờ nêu tên file và lý do: file hỏng, có DRM, quá lớn, bố cục cố định hoặc máy hết chỗ.
+- Kiểm tra: test kho lưu, kệ sách, app đạt; trên máy thử file hỏng theo cả hai đường.

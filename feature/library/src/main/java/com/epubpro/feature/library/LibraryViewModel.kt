@@ -454,19 +454,24 @@ class LibraryViewModel @Inject constructor(
             isLocalDialogDismissedByUser = false
             _localImportJobState.value = null
         }
-        update.finished.forEach { work ->
+        update.finished.filterNot { LocalBookImportWorker.TAG_REPORTED_BY_CALLER in it.tags }.forEach { work ->
             when (work.state) {
                 WorkInfo.State.SUCCEEDED -> {
                     val title = work.outputData.getString(LocalBookImportWorker.KEY_TITLE).orEmpty()
                     if (title.isNotBlank()) _events.send(UserMessage(R.string.library_import_success, listOf(title)))
                 }
                 WorkInfo.State.FAILED -> {
-                    // Sách quét báo lý do cụ thể (không có chữ, model OCR chưa sẵn sàng...).
-                    val scanError = work.outputData.getString(LocalBookImportWorker.KEY_ERROR_MESSAGE)
-                        ?.takeIf { ScannedBookImportWorker::class.java.name in work.tags }
+                    val reason = work.outputData.getString(LocalBookImportWorker.KEY_ERROR_MESSAGE)
+                    val name = work.outputData.getString(LocalBookImportWorker.KEY_ORIGINAL_NAME)
                     _events.send(
-                        if (scanError != null) UserMessage(R.string.scan_book_failed, listOf(scanError))
-                        else UserMessage(R.string.library_import_book_failed)
+                        when {
+                            // Sách quét báo lý do cụ thể (không có chữ, model OCR chưa sẵn sàng...).
+                            reason != null && ScannedBookImportWorker::class.java.name in work.tags ->
+                                UserMessage(R.string.scan_book_failed, listOf(reason))
+                            reason != null && name != null ->
+                                UserMessage(R.string.library_import_book_failed_reason, listOf(name, reason))
+                            else -> UserMessage(R.string.library_import_book_failed)
+                        }
                     )
                 }
                 else -> Unit

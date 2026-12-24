@@ -30,28 +30,16 @@ import javax.inject.Inject
 
 /**
  * Thông báo ngắn (Toast) mà [MainActivity] cần hiển thị cho người dùng.
+ *
+ * @property resId ID chuỗi trong `strings.xml`.
+ * @property args Tham số định dạng cho chuỗi.
+ * @property isLong `true` để hiển thị lâu hơn (dùng cho lỗi).
  */
-sealed interface MainIntentNotice {
-    /**
-     * Thông báo lấy từ string resource.
-     *
-     * @property resId ID chuỗi trong `strings.xml`.
-     * @property args Tham số định dạng cho chuỗi.
-     * @property isLong `true` để hiển thị lâu hơn (dùng cho lỗi).
-     */
-    data class Res(
-        @StringRes val resId: Int,
-        val args: List<Any> = emptyList(),
-        val isLong: Boolean = false
-    ) : MainIntentNotice
-
-    /**
-     * Thông báo đã được Worker bản địa hóa sẵn (ví dụ lý do nhập sách thất bại).
-     *
-     * @property message Nội dung đã sẵn sàng hiển thị.
-     */
-    data class Text(val message: String) : MainIntentNotice
-}
+data class MainIntentNotice(
+    @StringRes val resId: Int,
+    val args: List<Any> = emptyList(),
+    val isLong: Boolean = false
+)
 
 /**
  * ViewModel nhận yêu cầu điều hướng từ Intent (widget, notification, app khác) và chuyển cho Compose.
@@ -121,7 +109,7 @@ class MainIntentViewModel @Inject constructor(
             }
             when {
                 book == null ->
-                    noticeChannel.trySend(MainIntentNotice.Res(R.string.book_entry_missing, isLong = true))
+                    noticeChannel.trySend(MainIntentNotice(R.string.book_entry_missing, isLong = true))
                 book.sourceFormat == BookSourceFormat.CBZ ||
                     book.id.startsWith(OnlineComicProgressStore.COMIC_BOOK_ID_PREFIX) ->
                     dispatchOpenComic(book.id)
@@ -157,11 +145,12 @@ class MainIntentViewModel @Inject constructor(
     fun importExternalBook(uri: Uri, displayName: String?) {
         dispatchOpenLibrary()
         val bookTitle = displayName ?: appContext.getString(R.string.nav_library)
-        noticeChannel.trySend(MainIntentNotice.Res(R.string.import_external_started, listOf(bookTitle)))
+        noticeChannel.trySend(MainIntentNotice(R.string.import_external_started, listOf(bookTitle)))
 
         viewModelScope.launch {
             try {
-                val workId = localBookImportScheduler.enqueue(uri, displayName) ?: return@launch
+                val workId = localBookImportScheduler.enqueue(uri, displayName, isReportedByCaller = true)
+                    ?: return@launch
                 val workInfo = WorkManager.getInstance(appContext)
                     .getWorkInfoByIdFlow(workId)
                     .first { info ->
@@ -176,8 +165,13 @@ class MainIntentViewModel @Inject constructor(
                             .getString(LocalBookImportWorker.KEY_ERROR_MESSAGE)
                             ?.takeIf { it.isNotBlank() }
                         noticeChannel.trySend(
-                            failure?.let(MainIntentNotice::Text)
-                                ?: MainIntentNotice.Res(R.string.library_import_failed, isLong = true)
+                            if (failure != null) {
+                                MainIntentNotice(
+                                    R.string.library_import_book_failed_reason, listOf(bookTitle, failure), isLong = true
+                                )
+                            } else {
+                                MainIntentNotice(R.string.library_import_failed, isLong = true)
+                            }
                         )
                     }
                     else -> Unit
@@ -216,9 +210,9 @@ class MainIntentViewModel @Inject constructor(
      */
     private fun importErrorNotice(error: Exception): MainIntentNotice = when (error) {
         is BookFileTooLargeException ->
-            MainIntentNotice.Res(R.string.book_import_error_too_large, listOf(error.limitMiB), isLong = true)
+            MainIntentNotice(R.string.book_import_error_too_large, listOf(error.limitMiB), isLong = true)
         is BookConversionException ->
-            MainIntentNotice.Res(R.string.library_import_book_failed, isLong = true)
-        else -> MainIntentNotice.Res(R.string.library_import_failed, isLong = true)
+            MainIntentNotice(R.string.library_import_book_failed, isLong = true)
+        else -> MainIntentNotice(R.string.library_import_failed, isLong = true)
     }
 }
