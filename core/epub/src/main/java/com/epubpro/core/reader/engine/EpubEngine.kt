@@ -11,6 +11,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
@@ -385,8 +389,45 @@ class EpubEngine @Inject constructor(
         }
     }
 
+    private val _indexingProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** Các sách đang được đánh chỉ mục, kèm số chương đã xong. */
+    val indexingProgress: StateFlow<Map<String, Int>> = _indexingProgress.asStateFlow()
+
     /**
-     * Đánh chỉ mục từ một chương cụ thể để tiếp tục sau khi Worker bị gián đoạn.
+     * Đánh chỉ mục nốt cho sách bị ngắt giữa chừng; sách đã đủ thì không làm gì.
+     *
+     * @param file Tệp EPUB của sách.
+     * @param bookId Mã định danh của cuốn sách.
+     * @param totalChapters Tổng số chương của sách.
+     * @param searchRepository Repository tìm kiếm dữ liệu.
+     * @return `true` nếu sách có đủ dữ liệu, `false` nếu không đọc được tệp.
+     */
+    suspend fun completeIndex(
+        file: File,
+        bookId: String,
+        totalChapters: Int,
+        searchRepository: SearchRepository
+    ): Boolean {
+        val indexed = searchRepository.getIndexedChapterIndices(bookId)
+        if (indexed.size >= totalChapters) return true
+        // Có đủ một đoạn liền từ chương đầu thì làm tiếp; thiếu lỗ chỗ thì làm lại để không ghi trùng chương.
+        val resumeAt = indexed.size.takeIf { size -> indexed.all { it < size } } ?: 0
+        if (resumeAt == 0) searchRepository.clearIndexForBook(bookId)
+        return try {
+            indexBookContentResumable(file, bookId, searchRepository, startChapterIndex = resumeAt)
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            error.printStackTrace()
+            false
+        }
+    }
+
+    /**
+     * Đánh chỉ mục từ một chương cụ thể để tiếp tục sau khi Worker bị gián đoạn. Chương hỏng vẫn được ghi với nội
+     * dung rỗng, để số chương trong chỉ mục bằng số chương của sách khi đã xong.
      *
      * @param file Tệp EPUB cần đánh chỉ mục.
      * @param bookId Mã định danh của cuốn sách.
@@ -404,6 +445,33 @@ class EpubEngine @Inject constructor(
         if (file.length() > EpubReadLimits.MAX_EPUB_FILE_SIZE) {
             throw IllegalArgumentException("File EPUB vượt quá kích thước tối đa cho phép (${EpubReadLimits.MAX_EPUB_FILE_SIZE / (1024 * 1024)}MB)")
         }
+        _indexingProgress.update { it + (bookId to startChapterIndex) }
+        try {
+            writeIndex(file, bookId, searchRepository, startChapterIndex) { lastChapterIndex ->
+                _indexingProgress.update { it + (bookId to lastChapterIndex + 1) }
+                onChapterIndexed(lastChapterIndex)
+            }
+        } finally {
+            _indexingProgress.update { it - bookId }
+        }
+    }
+
+    /**
+     * Phần thân của [indexBookContentResumable]: đọc từng chương và ghi theo đợt.
+     *
+     * @param file Tệp EPUB cần đánh chỉ mục.
+     * @param bookId Mã định danh của cuốn sách.
+     * @param searchRepository Repository tìm kiếm dữ liệu.
+     * @param startChapterIndex Chỉ số chương bắt đầu.
+     * @param onChapterIndexed Callback sau mỗi batch, nhận chỉ số chương cuối đã xử lý.
+     */
+    private suspend fun writeIndex(
+        file: File,
+        bookId: String,
+        searchRepository: SearchRepository,
+        startChapterIndex: Int,
+        onChapterIndexed: suspend (lastChapterIndex: Int) -> Unit
+    ) {
         ZipFile(file).use { zip ->
             val parsed = EpubPackageStructureParser.parseStructure(zip)
             val pending = mutableListOf<Pair<Int, String>>()
@@ -446,6 +514,7 @@ class EpubEngine @Inject constructor(
                     throw error
                 } catch (_: Exception) {
                     // Chương hỏng không làm mất chỉ mục của các chương khác.
+                    pending += index to ""
                 }
                 if (pending.size >= INDEX_BATCH_CHAPTERS || pendingChars >= INDEX_BATCH_CHARS) flush()
             }
@@ -458,7 +527,7 @@ class EpubEngine @Inject constructor(
      *
      * @param chapters Chỉ số và HTML của từng chương.
      * @param titleOf Lấy tiêu đề từ chỉ số và HTML.
-     * @return Chỉ số, tiêu đề và chữ của từng chương theo thứ tự; chương không bóc được thì bỏ qua.
+     * @return Chỉ số, tiêu đề và chữ của từng chương theo thứ tự; chương không bóc được thì để trống.
      */
     private suspend fun extractPlainTexts(
         chapters: List<Pair<Int, String>>,
@@ -466,9 +535,9 @@ class EpubEngine @Inject constructor(
     ): List<Pair<Int, Pair<String, String>>> = coroutineScope {
         chapters.map { (index, html) ->
             async(textExtraction) {
-                runCatching { index to (titleOf(index, html) to stripHtmlTags(html)) }.getOrNull()
+                runCatching { index to (titleOf(index, html) to stripHtmlTags(html)) }.getOrDefault(index to ("" to ""))
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll()
     }
 
     /**

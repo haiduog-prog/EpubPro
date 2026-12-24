@@ -8,6 +8,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -136,10 +137,14 @@ fun SearchScreen(
                 .padding(paddingValues)
                 .imePadding()
         ) {
-            if (uiState.isSearching) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            } else {
-                HorizontalDivider()
+            val indexing = uiState.indexing
+            when {
+                indexing != null && indexing.totalChapters > 0 -> LinearProgressIndicator(
+                    progress = { indexing.indexedChapters.toFloat() / indexing.totalChapters },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                uiState.isSearching -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                else -> HorizontalDivider()
             }
             SearchStatus(uiState)
             SearchResults(
@@ -185,8 +190,11 @@ private fun ResizeWindowForKeyboard(window: Window?) {
  */
 @Composable
 private fun SearchStatus(uiState: SearchUiState) {
+    val indexing = uiState.indexing
     val message = when {
         !uiState.canSearch -> stringResource(R.string.search_idle_hint)
+        // Chưa quét hết sách thì chưa được nói là không có kết quả.
+        indexing != null && uiState.matchCount == 0 -> stringResource(R.string.search_running)
         !uiState.isIndexed -> stringResource(R.string.search_not_indexed)
         uiState.reachedLimit -> stringResource(R.string.search_limit_reached, uiState.matchCount)
         uiState.matchCount > 0 ->
@@ -194,12 +202,23 @@ private fun SearchStatus(uiState: SearchUiState) {
         uiState.isSearching -> stringResource(R.string.search_running)
         else -> stringResource(R.string.search_no_results, uiState.query.trim())
     }
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-    )
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (indexing != null) {
+            Text(
+                text = stringResource(R.string.search_indexing, indexing.indexedChapters, indexing.totalChapters),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 /**

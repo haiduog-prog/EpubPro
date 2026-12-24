@@ -100,6 +100,14 @@ data class BookSearchProgress(
     val reachedLimit: Boolean = false
 )
 
+/**
+ * Tiến độ chuẩn bị dữ liệu tìm kiếm của một cuốn sách.
+ *
+ * @property indexedChapters Số chương đã xong.
+ * @property totalChapters Tổng số chương của sách.
+ */
+data class SearchIndexProgress(val indexedChapters: Int, val totalChapters: Int)
+
 enum class ReaderEngineType {
     WEBVIEW,
     READIUM

@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.domain.model.BookSearchProgress
 import com.epubpro.domain.model.BookTextQuery
+import com.epubpro.domain.model.SearchIndexProgress
 import com.epubpro.domain.model.SearchResultItem
+import com.epubpro.domain.repository.BookSearchIndexer
 import com.epubpro.domain.repository.SearchRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,14 +16,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Các chỗ khớp trong cùng một chương. */
@@ -40,6 +45,8 @@ data class ChapterMatches(
  * @property isSearching `true` khi còn đang quét sách.
  * @property isIndexed `false` nếu sách chưa có dữ liệu tìm kiếm.
  * @property reachedLimit `true` nếu chỉ hiện một phần kết quả.
+ * @property indexing Tiến độ chuẩn bị dữ liệu tìm kiếm, `null` khi không có gì phải chuẩn bị. Trong lúc này kết quả có
+ *   thể chưa đủ.
  */
 data class SearchUiState(
     val query: String = "",
@@ -47,7 +54,8 @@ data class SearchUiState(
     val matchCount: Int = 0,
     val isSearching: Boolean = false,
     val isIndexed: Boolean = true,
-    val reachedLimit: Boolean = false
+    val reachedLimit: Boolean = false,
+    val indexing: SearchIndexProgress? = null
 ) {
     /** `true` khi từ khóa đủ dài để tìm. */
     val canSearch: Boolean get() = query.trim().length >= BookTextQuery.MIN_LENGTH
@@ -57,6 +65,7 @@ data class SearchUiState(
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
+    private val searchIndexer: BookSearchIndexer,
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -66,13 +75,35 @@ class SearchViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(SearchUiState(query = initialQuery))
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
+    /** Tăng lên khi sách có thêm dữ liệu, để tìm lại từ khóa đang hiện. */
+    private val indexVersion = MutableStateFlow(0)
+    private var searchedVersion = 0
+
     init {
-        _uiState
-            .map { it.query.trim() }
-            .distinctUntilChanged()
-            .flatMapLatest(::searchWhenSettled)
+        combine(_uiState.map { it.query.trim() }.distinctUntilChanged(), indexVersion, ::Pair)
+            .flatMapLatest { (query, version) ->
+                val isRefresh = version != searchedVersion
+                searchedVersion = version
+                // Tìm lại thì giữ kết quả đang hiện tới khi có đủ kết quả mới, để danh sách không chớp dưới tay người đọc.
+                if (isRefresh) searchRepository.searchInBook(bookId, query).filter { it.isFinished }
+                else searchWhenSettled(query)
+            }
             .onEach(::showProgress)
             .launchIn(viewModelScope)
+        viewModelScope.launch { fillIndexGaps() }
+    }
+
+    /** Lập nốt dữ liệu tìm kiếm nếu sách còn thiếu, xong thì tìm lại. */
+    private suspend fun fillIndexGaps() {
+        var hadGaps = false
+        searchIndexer.fillGaps(bookId).collect { progress ->
+            hadGaps = true
+            _uiState.update { it.copy(indexing = progress) }
+        }
+        if (!hadGaps) return
+        _uiState.update { it.copy(indexing = null) }
+        // Đã đủ số kết quả tối đa thì các chương sau không thêm được gì.
+        if (!_uiState.value.reachedLimit) indexVersion.update { it + 1 }
     }
 
     /**
@@ -84,7 +115,7 @@ class SearchViewModel @Inject constructor(
         savedStateHandle[ARG_QUERY] = query
         _uiState.update {
             if (query.trim() == it.query.trim()) it.copy(query = query)
-            else SearchUiState(query = query).let { next -> next.copy(isSearching = next.canSearch) }
+            else SearchUiState(query = query, indexing = it.indexing).let { next -> next.copy(isSearching = next.canSearch) }
         }
     }
 

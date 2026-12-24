@@ -1,12 +1,14 @@
 package com.epubpro.core.storage.network
 
 import com.epubpro.core.storage.AuthPreferencesManager
+import com.epubpro.core.storage.BookSearchIndexerImpl
 import com.epubpro.core.storage.BuildConfig
 import com.epubpro.core.storage.OnlineReadingProgressStore
 import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.core.storage.bookbible.BookBibleRepositoryImpl
 import com.epubpro.domain.repository.AuthRepository
 import com.epubpro.domain.repository.BookBibleRepository
+import com.epubpro.domain.repository.BookSearchIndexer
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressRemoteDataSource
@@ -76,6 +78,12 @@ abstract class NetworkBindModule {
     abstract fun bindReadingProgressSyncCoordinator(
         impl: ReadingProgressSyncManager
     ): ReadingProgressSyncCoordinator
+
+    @Binds
+    @Singleton
+    abstract fun bindBookSearchIndexer(
+        impl: BookSearchIndexerImpl
+    ): BookSearchIndexer
 }
 
 @Module

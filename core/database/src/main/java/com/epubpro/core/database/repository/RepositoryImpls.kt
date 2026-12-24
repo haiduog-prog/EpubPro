@@ -168,6 +168,9 @@ class SearchRepositoryImpl @Inject constructor(
         const val TEXT_PART_LENGTH = 300_000
     }
 
+    override suspend fun getIndexedChapterIndices(bookId: String): Set<Int> =
+        searchDao.getIndexedChapters(bookId).mapNotNullTo(HashSet()) { it.chapterIndex.toIntOrNull() }
+
     override suspend fun clearIndexForBook(bookId: String) =
         searchDao.clearIndexForBook(bookId)
 

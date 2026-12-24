@@ -104,6 +104,10 @@ class LocalBookImportWorker @AssistedInject constructor(
             val targetBookId = inputData.getString(KEY_REPLACEMENT_BOOK_ID) ?: outputFile.name
             val committed = bookRepository.getBookById(targetBookId)
             if (committed != null && committed.filePath == outputFile.absolutePath) {
+                // Lần chạy trước bị ngắt sau khi sách đã vào kệ: lập nốt dữ liệu tìm kiếm.
+                if (!committed.sourceFormat.isComic) {
+                    epubEngine.completeIndex(outputFile, committed.id, committed.totalChapters, searchRepository)
+                }
                 sourceFile.delete()
                 return Result.success(workDataOf(KEY_TITLE to committed.title, KEY_BOOK_ID to committed.id, KEY_PROGRESS to 100))
             }

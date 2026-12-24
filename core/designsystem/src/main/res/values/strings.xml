@@ -258,7 +258,8 @@
     <string name="search_placeholder">Tìm trong sách</string>
     <string name="search_no_results">Không có đoạn nào chứa “%1$s”</string>
     <string name="search_idle_hint">Gõ từ hoặc cụm từ cần tìm, không cần gõ dấu.</string>
-    <string name="search_not_indexed">Sách này chưa có dữ liệu để tìm. Hãy xóa rồi thêm lại sách.</string>
+    <string name="search_not_indexed">Chưa chuẩn bị được dữ liệu tìm kiếm cho sách này. Hãy quay lại rồi mở lại màn này để thử lần nữa.</string>
+    <string name="search_indexing">Đang chuẩn bị dữ liệu tìm kiếm: %1$d/%2$d chương</string>
     <string name="search_running">Đang tìm…</string>
     <string name="search_summary">%1$d kết quả trong %2$d chương</string>
     <string name="search_limit_reached">Chỉ hiện %1$d kết quả đầu. Gõ thêm từ để tìm sát hơn.</string>

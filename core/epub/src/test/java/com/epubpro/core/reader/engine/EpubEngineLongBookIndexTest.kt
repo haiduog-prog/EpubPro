@@ -13,6 +13,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -54,6 +56,27 @@ class EpubEngineLongBookIndexTest {
         assertEquals(checkpoints.sorted().distinct(), checkpoints)
         assertEquals(104, checkpoints.last())
         assertEquals("Chương 8", search.titles.first())
+    }
+
+    /** Sách bị ngắt giữa chừng được làm nốt từ chỗ dở; thiếu lỗ chỗ thì làm lại; đã đủ thì không ghi gì. */
+    @Test
+    fun completesInterruptedIndexWithoutDuplicates() = runBlocking {
+        val file = writeLongEpub(tempFolder.newFile("gaps.epub"), chapterCount = 60, charsPerChapter = 50)
+        val context = mock(Context::class.java)
+        `when`(context.filesDir).thenReturn(Files.createTempDirectory("epub_gaps").toFile())
+        val engine = EpubEngine(context)
+        val all = (0 until 60).toList()
+
+        for (existing in listOf(emptyList(), (0 until 40).toList(), listOf(0, 1, 5))) {
+            val search = CountingSearchRepository().apply { indexed += existing }
+            assertTrue(engine.completeIndex(file, "book", 60, search))
+            assertEquals(all, search.indexed)
+            search.titles.clear()
+            assertTrue(engine.completeIndex(file, "book", 60, search))
+            assertEquals(emptyList<String>(), search.titles)
+        }
+        assertEquals(emptyMap<String, Int>(), engine.indexingProgress.value)
+        assertFalse(engine.completeIndex(File(tempFolder.root, "mat.epub"), "book", 60, CountingSearchRepository()))
     }
 
     /** Mục lục ghi đường dẫn khác chữ hoa hoặc thiếu thư mục cha vẫn lấy đúng tên chương. */
@@ -121,6 +144,8 @@ class EpubEngineLongBookIndexTest {
         val titles = mutableListOf<String>()
 
         override fun searchInBook(bookId: String, query: String): Flow<BookSearchProgress> = emptyFlow()
+
+        override suspend fun getIndexedChapterIndices(bookId: String): Set<Int> = indexed.toSet()
 
         override suspend fun clearIndexForBook(bookId: String) = indexed.clear()
 

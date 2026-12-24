@@ -141,3 +141,11 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Thời gian đã nghe và còn lại khớp với thông báo và màn hình khóa. Trước đây ước thô 5 giây mỗi câu.
 - Hiện bìa thật của sách. Câu dài hoặc chữ lớn thì cuộn được, không bị cắt.
 - Kiểm tra: 5 unit test mới; thử trên máy bằng một giọng giả không phát tiếng (chỉ dùng lúc thử, đã gỡ): hết giờ khi đã rời sách, hết chương, đổi chương lúc đang nghe và lúc đã dừng, kéo thanh, mở lại sách, sách tên dài có bìa, chữ lớn, nền tối. Chưa thử bằng giọng thật vì máy chưa có giọng dùng được.
+
+### 19. Tìm trong sách tự lập nốt phần còn thiếu
+- App bị tắt giữa lúc nhập truyện dài thì trước đây sách đó chỉ tìm được một phần mãi mãi, không báo gì. Nay lần mở app sau tự làm nốt từ chỗ dở; mở "Tìm trong sách" cũng tự bổ sung nếu còn thiếu.
+- Truyện rất dài nhập từ trước mà bị sót chương cuối cũng được bổ sung khi mở màn tìm, không cần nhập lại.
+- Màn tìm báo "Đang chuẩn bị dữ liệu tìm kiếm: 1480/3000 chương" và hiện ngay kết quả của phần đã có; xong thì tự tìm lại từ khóa đang gõ.
+- Bỏ câu khuyên "Hãy xóa rồi thêm lại sách", vì làm theo là mất chỗ đọc và dấu trang.
+- Sửa kèm: đọc xong một cuốn rồi quay ra kệ, cuốn đó lên đầu nhưng bị khuất phía trên; nay kệ tự về đầu nếu trước đó đang ở đầu.
+- Kiểm tra: 4 unit test mới; trên máy tắt app khi mới lập 800/3.000 chương, mở lại đủ 3.000 chương không trùng, tìm được chữ ở chương 2990.
