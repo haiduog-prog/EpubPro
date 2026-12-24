@@ -38,8 +38,11 @@ object ExternalBookImportHandler {
         "prc",
         "mobi",
         "azw3",
-        "cbz"
+        "cbz",
+        "txt"
     )
+
+    private const val PLAIN_TEXT_MIME_TYPE = "text/plain"
 
     /** Các thư mục hệ thống ảo không bao giờ chứa file sách hợp lệ. */
     private val SYSTEM_PSEUDO_DIRS = listOf(File("/proc"), File("/sys"), File("/dev"))
@@ -78,7 +81,10 @@ object ExternalBookImportHandler {
         val displayName = resolveDisplayName(contentResolver, uri)
         val mimeType = normalizeMimeType(intent.type ?: resolveContentMimeType(contentResolver, uri))
 
-        if (!isSupportedEbook(displayName, uri, mimeType)) {
+        // Mở file text/plain không có đuôi .txt vẫn được nhận. Chia sẻ thì không: trình duyệt cũng gửi liên kết dưới
+        // dạng text/plain kèm ảnh xem trước.
+        val isOpenedText = action == Intent.ACTION_VIEW && mimeType == PLAIN_TEXT_MIME_TYPE
+        if (!isOpenedText && !isSupportedEbook(displayName, uri, mimeType)) {
             return null
         }
 

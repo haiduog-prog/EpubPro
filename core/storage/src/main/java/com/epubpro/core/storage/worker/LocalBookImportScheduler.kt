@@ -10,6 +10,7 @@ import com.epubpro.core.bookconverter.BookConversionErrorCode
 import com.epubpro.core.bookconverter.BookConversionException
 import com.epubpro.core.bookconverter.BookFormatSniffer
 import com.epubpro.core.bookconverter.MobiEpubConverter
+import com.epubpro.core.bookconverter.PlainTextBookParser
 import com.epubpro.core.storage.BookFileTooLargeException
 import com.epubpro.core.storage.EpubStorageManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -112,9 +113,14 @@ class LocalBookImportScheduler @Inject constructor(
             throw BookConversionException(BookConversionErrorCode.UNSUPPORTED_EXTENSION)
         }
         // File `.zip` được sao lưu với giới hạn truyện tranh (1 GiB); nếu thực tế là ebook chữ thì áp lại giới hạn 100 MiB.
-        if (sourceFormat != BookSourceFormat.CBZ && sourceFile.length() > MobiEpubConverter.MAX_INPUT_BYTES) {
+        val maxBytes = when (sourceFormat) {
+            BookSourceFormat.CBZ -> Long.MAX_VALUE
+            BookSourceFormat.TXT -> PlainTextBookParser.MAX_INPUT_BYTES
+            else -> MobiEpubConverter.MAX_INPUT_BYTES
+        }
+        if (sourceFile.length() > maxBytes) {
             sourceFile.delete()
-            throw BookFileTooLargeException(MobiEpubConverter.MAX_INPUT_BYTES)
+            throw BookFileTooLargeException(maxBytes)
         }
 
         try {

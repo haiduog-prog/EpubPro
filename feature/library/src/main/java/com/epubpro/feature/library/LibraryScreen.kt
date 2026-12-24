@@ -1189,7 +1189,7 @@ fun BookCard(
                     Spacer(modifier = Modifier.height(2.dp))
 
                     Text(
-                        text = item.book.author,
+                        text = item.book.displayAuthor.ifBlank { stringResource(R.string.online_shelf_unknown_author) },
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1221,6 +1221,7 @@ fun BookCard(
                         com.epubpro.domain.model.BookSourceFormat.MOBI -> R.string.book_source_format_mobi
                         com.epubpro.domain.model.BookSourceFormat.AZW3 -> R.string.book_source_format_azw3
                         com.epubpro.domain.model.BookSourceFormat.CBZ -> R.string.book_source_format_cbz
+                        com.epubpro.domain.model.BookSourceFormat.TXT -> R.string.book_source_format_txt
                     }
 
                     Row(

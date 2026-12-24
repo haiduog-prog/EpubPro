@@ -494,9 +494,9 @@
     <string name="add_book_local">Chọn file sách từ thiết bị</string>
     <string name="add_book_drive">Nhập từ Google Drive</string>
     <string name="add_book_drive_desc">Chọn truyện trên Drive và tải về để đọc offline</string>
-    <string name="library_drive_import_help">Trong trình chọn tệp, mở menu bên trái và chọn Google Drive cùng tài khoản chứa truyện. Chọn file EPUB, PRC, MOBI hoặc AZW3 (tối đa 100 MiB) để nhập vào thư viện.\n\nNếu không thấy Drive, hãy cài ứng dụng Google Drive và đăng nhập trên điện thoại. Cần kết nối mạng để tải file chưa có trên thiết bị.</string>
+    <string name="library_drive_import_help">Trong trình chọn tệp, mở menu bên trái và chọn Google Drive cùng tài khoản chứa truyện. Chọn file EPUB, PRC, MOBI, AZW3 (tối đa 100 MiB) hoặc TXT (tối đa 50 MiB) để nhập vào thư viện.\n\nNếu không thấy Drive, hãy cài ứng dụng Google Drive và đăng nhập trên điện thoại. Cần kết nối mạng để tải file chưa có trên thiết bị.</string>
     <string name="library_drive_open_picker">Chọn truyện</string>
-    <string name="add_book_local_desc">EPUB, PRC, MOBI hoặc AZW3 (tối đa 100 MiB)</string>
+    <string name="add_book_local_desc">EPUB, PRC, MOBI, AZW3, CBZ hoặc TXT</string>
     <string name="add_book_upload">Tải sách lên Server</string>
     <string name="add_book_upload_desc">Gửi file bất kỳ lên backend để xử lý</string>
     <string name="epub_import_channel_name">Tiến trình nạp truyện</string>
@@ -515,7 +515,7 @@
     <string name="epub_import_error_unknown">Lỗi không xác định</string>
     <string name="epub_import_dialog_title">Tiến trình nạp truyện lên server</string>
     <string name="book_conversion_channel_name">Chuyển đổi sách</string>
-    <string name="book_conversion_channel_desc">Tiến trình chuyển PRC, MOBI và AZW3 sang EPUB</string>
+    <string name="book_conversion_channel_desc">Tiến trình chuyển PRC, MOBI, AZW3 và TXT sang EPUB</string>
     <string name="book_conversion_notification_title">Đang chuyển đổi: %1$s</string>
     <string name="book_conversion_notification_starting">Đang chuẩn bị file sách...</string>
     <string name="book_conversion_notification_decoding">Đang đọc định dạng ebook (%1$d%%)</string>
@@ -524,7 +524,7 @@
     <string name="book_conversion_notification_success">Đã thêm “%1$s” vào thư viện</string>
     <string name="book_conversion_notification_failed">Không thể thêm “%1$s”: %2$s</string>
     <string name="book_conversion_dialog_title">Đang thêm sách vào thư viện</string>
-    <string name="book_conversion_error_too_large">File vượt quá giới hạn 100 MiB</string>
+    <string name="book_conversion_error_too_large">File vượt quá giới hạn dung lượng</string>
     <string name="book_conversion_error_drm">File có DRM hoặc mã hóa, không thể chuyển đổi</string>
     <string name="book_conversion_error_fixed_layout">Định dạng fixed-layout/Print Replica chưa được hỗ trợ</string>
     <string name="book_conversion_error_invalid">File hỏng hoặc không đúng định dạng</string>
@@ -534,6 +534,9 @@
     <string name="book_source_format_mobi">MOBI</string>
     <string name="book_source_format_azw3">AZW3</string>
     <string name="book_source_format_cbz">CBZ</string>
+    <string name="book_source_format_txt">TXT</string>
+    <string name="plain_text_part_title">Phần %1$d</string>
+    <string name="plain_text_chapter_part_title">%1$s (%2$d/%3$d)</string>
     <string name="online_library_title">Khám phá</string>
     <string name="online_library_search_hint">Tìm truyện hoặc tác giả</string>
     <string name="online_shelf_login">Đăng nhập để xem Kho truyện</string>

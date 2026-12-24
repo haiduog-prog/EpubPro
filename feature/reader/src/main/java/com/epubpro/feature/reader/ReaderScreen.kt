@@ -1041,7 +1041,7 @@ fun ReaderScreen(
             ) {
                 TtsAudioPlayerScreen(
                     bookTitle = uiState.book?.title ?: "EpubPro Book",
-                    author = uiState.book?.author ?: "Tác giả",
+                    author = uiState.book?.displayAuthor.orEmpty(),
                     playerState = uiState.ttsPlayerState,
                     settings = uiState.ttsSettings,
                     selectedSleepTimer = uiState.selectedSleepTimer,

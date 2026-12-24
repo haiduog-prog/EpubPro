@@ -218,6 +218,37 @@ class ExternalBookImportHandlerTest {
     }
 
     /**
+     * Kiểm tra file văn bản được nhận khi mở trực tiếp hoặc chia sẻ kèm đuôi .txt, còn liên kết chia sẻ kèm ảnh xem trước
+     * thì không bị coi là sách.
+     */
+    @Test
+    fun parseAcceptsTextFilesButNotSharedLinksWithPreviewImage() {
+        assertNotNull(ExternalBookImportHandler.parse(textIntent(Intent.ACTION_VIEW, "12345"), contentResolver))
+        assertNotNull(ExternalBookImportHandler.parse(textIntent(Intent.ACTION_SEND, "truyen.txt"), contentResolver))
+        assertNull(ExternalBookImportHandler.parse(textIntent(Intent.ACTION_SEND, "preview.png"), contentResolver))
+    }
+
+    /**
+     * Tạo Intent text/plain trỏ tới một content URI.
+     *
+     * @param action Action của Intent.
+     * @param name Đoạn cuối của URI.
+     * @return Intent giả lập.
+     */
+    private fun textIntent(action: String, name: String): Intent {
+        val intent = mock(Intent::class.java)
+        val uri = mock(Uri::class.java)
+        `when`(uri.scheme).thenReturn("content")
+        `when`(uri.lastPathSegment).thenReturn(name)
+        `when`(intent.action).thenReturn(action)
+        `when`(intent.type).thenReturn("text/plain")
+        `when`(intent.data).thenReturn(uri.takeIf { action == Intent.ACTION_VIEW })
+        @Suppress("DEPRECATION")
+        `when`(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)).thenReturn(uri)
+        return intent
+    }
+
+    /**
      * Kiểm tra từ chối file có định dạng không được hỗ trợ như PDF hoặc APK.
      */
     @Test

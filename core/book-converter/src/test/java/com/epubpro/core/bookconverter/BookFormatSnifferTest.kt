@@ -18,6 +18,7 @@ class BookFormatSnifferTest {
         assertEquals(BookSourceFormat.PRC, sniffer.sniff(File("book.PRC")))
         assertEquals(BookSourceFormat.MOBI, sniffer.sniff(File("book.mobi")))
         assertEquals(BookSourceFormat.AZW3, sniffer.sniff(File("book.AzW3")))
+        assertEquals(BookSourceFormat.TXT, sniffer.sniff(File("truyen.TXT")))
     }
 
     /** Kiểm tra EPUB được giữ trong pipeline, còn file không có phần mở rộng bị chặn. */

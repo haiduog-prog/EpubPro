@@ -2977,7 +2977,7 @@ class ReaderViewModel @Inject constructor(
         ttsService?.loadContent(
             id = bookId,
             title = state.book?.title ?: "EpubPro",
-            bookAuthor = state.book?.author ?: "Unknown",
+            bookAuthor = state.book?.displayAuthor.orEmpty(),
             parsedChunks = chunks,
             startIndex = validIndex,
             // Chỗ nghe đã lưu có thể nằm giữa trang; chỉ dùng phần đoạn khi đó đúng là đoạn đầu trang.

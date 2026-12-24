@@ -108,3 +108,13 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Chưa có gì thì màn hướng dẫn cách đánh dấu và tô màu.
 - Sửa kèm: nút trên mọi thanh thông báo của app đang có màu tím mặc định của Material, nay theo đúng bộ màu đang chọn ở cả nền sáng và tối.
 - Kiểm tra: 8 unit test mới; thử trên máy mở đúng trang từ dấu trang, xóa liên tiếp hai dấu rồi hoàn tác, nền sáng, nền tối, chữ lớn. Hoàn tác đoạn tô màu mới kiểm bằng unit test.
+
+### 15. Nhập truyện dạng .txt
+- Chọn file `.txt` từ máy, từ Google Drive, hoặc bấm "Mở bằng EpubPro" / chia sẻ file `.txt` từ app khác là thành sách có mục lục, đọc và nghe như EPUB. Trước đây app không nhận định dạng này.
+- Tự tách chương: "Chương 12: …", "Hồi thứ nhất", "Quyển 1 - Chương 3", "Đệ thập nhị chương", "第十二章", "Ngoại truyện", hoặc chỉ đánh số "1.", "2.". Câu văn tình cờ có chữ "Chương 5" không bị tách nhầm. File không có tiêu đề nào thì chia thành từng phần dài vừa phải.
+- Tự nhận bảng mã: UTF-8, UTF-16, Windows-1258 (file Việt cũ), GBK (bản gốc tiếng Trung). Chưa hỗ trợ file gõ bằng font cũ kiểu TCVN3 (.VnTime) và VNI.
+- Bỏ phần làm giọng đọc đọc thừa: mục lục ở đầu file, tiêu đề lặp, dòng kẻ. Tên sách và tác giả ghi trong file được lấy làm thông tin sách. File bị ngắt dòng cứng giữa câu được ghép lại thành đoạn.
+- Giới hạn 50 MiB (truyện 5.000 chương khoảng 40 MB).
+- Sửa kèm: sách không ghi tác giả hiện "Chưa rõ tác giả" thay cho "Unknown Author".
+- Tham khảo cách tách quyển và chương của kaf-cli, không chép code.
+- Kiểm tra: 18 unit test mới; thử trên máy file có mục lục và hai quyển, file Windows-1258, file 3.000 chương (14 MB) và file hỏng. Chọn file qua bộ chọn của hệ thống chưa thử tới bước cuối, mới thử đường "Mở bằng".

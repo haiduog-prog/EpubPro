@@ -13,6 +13,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.epubpro.core.bookconverter.BookTextLanguage
 import com.epubpro.core.comic.ComicPageDecoder
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.ocr.BookPageTextRecognizer
@@ -113,10 +114,10 @@ class ScannedBookImportWorker @AssistedInject constructor(
                 return failure(title, appContext.getString(R.string.scan_book_error_no_text), pagesDir, outputFile)
             }
             updateProgress(title, appContext.getString(R.string.book_conversion_notification_packaging, OCR_PROGRESS_SHARE), OCR_PROGRESS_SHARE)
-            val sample = chapters.first().paragraphs.joinToString(" ").take(LANGUAGE_SAMPLE_CHARS)
+            val sample = chapters.first().paragraphs.joinToString(" ").take(BookTextLanguage.SAMPLE_CHARS)
             EpubWriter.write(
                 outputFile,
-                EpubMetadata(title = title, author = author, language = guessLanguage(sample)),
+                EpubMetadata(title = title, author = author, language = BookTextLanguage.guess(sample)),
                 chapters.map { WebNovelChapter(title = it.title ?: title, paragraphs = it.paragraphs) }
             )
             // Trang đầu thường là ảnh bìa sách; lỗi tạo bìa không làm hỏng tác vụ.
@@ -160,19 +161,6 @@ class ScannedBookImportWorker @AssistedInject constructor(
         recognizer.recognize(page, vietOcr)
     } catch (_: IOException) {
         emptyList()
-    }
-
-    /**
-     * Đoán ngôn ngữ để ghi `dc:language`, giúp TTS chọn giọng phù hợp.
-     *
-     * @param sample Mẫu văn bản đầu sách.
-     * @return `vi` khi có chữ cái tiếng Việt (hoặc mẫu quá ngắn), ngược lại `en`.
-     */
-    private fun guessLanguage(sample: String): String {
-        val letters = sample.count { it.isLetter() }
-        if (letters < MIN_LANGUAGE_LETTERS) return "vi"
-        val vietnamese = sample.lowercase().count { it in VIETNAMESE_LETTERS }
-        return if (vietnamese * VIETNAMESE_RATIO_DIVISOR >= letters) "vi" else "en"
     }
 
     /**
@@ -335,11 +323,5 @@ class ScannedBookImportWorker @AssistedInject constructor(
         private const val OCR_PROGRESS_SHARE = 90
         private const val INDEXING_PROGRESS = 95
         private const val MAX_RETRY_COUNT = 3
-        private const val LANGUAGE_SAMPLE_CHARS = 2000
-        private const val MIN_LANGUAGE_LETTERS = 50
-        /** Có ít nhất 1 chữ cái đặc trưng tiếng Việt trên mỗi 50 chữ cái thì coi là tiếng Việt. */
-        private const val VIETNAMESE_RATIO_DIVISOR = 50
-        private const val VIETNAMESE_LETTERS =
-            "ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ"
     }
 }

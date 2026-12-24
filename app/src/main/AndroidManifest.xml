@@ -84,6 +84,7 @@
                 <data android:mimeType="application/x-zip-compressed-epub" />
                 <data android:mimeType="application/vnd.comicbook+zip" />
                 <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
 
             <!-- Nhận mở file EPUB từ file manager với MIME generic hoặc wildcard kèm đuôi .epub -->

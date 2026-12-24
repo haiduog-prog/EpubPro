@@ -19,6 +19,8 @@ import com.epubpro.core.bookconverter.BookConversionException
 import com.epubpro.core.bookconverter.BookConversionResult
 import com.epubpro.core.bookconverter.BookConversionStage
 import com.epubpro.core.bookconverter.MobiEpubConverter
+import com.epubpro.core.bookconverter.PlainTextBookParser
+import com.epubpro.core.bookconverter.PlainTextLabels
 import com.epubpro.core.comic.ComicArchive
 import com.epubpro.core.comic.ComicArchiveException
 import com.epubpro.core.comic.ComicPageDecoder
@@ -29,6 +31,9 @@ import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.WebNovelMutationLock
 import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.webnovel.EpubMetadata
+import com.epubpro.core.webnovel.EpubWriter
+import com.epubpro.core.webnovel.WebNovelChapter
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.SearchRepository
@@ -36,7 +41,9 @@ import com.epubpro.domain.model.BookSourceFormat
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -53,7 +60,7 @@ internal fun shouldDiscardFilesOnStop(stopReason: Int): Boolean =
     stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
 
 /**
- * Worker chuyển đổi file PRC/MOBI/AZW3 thành EPUB (hoặc giữ nguyên archive CBZ) và nạp vào thư viện.
+ * Worker chuyển đổi file PRC/MOBI/AZW3/TXT thành EPUB (hoặc giữ nguyên archive CBZ) và nạp vào thư viện.
  *
  * File nguồn và file đích đều nằm trong app-private storage nên WorkManager có thể tiếp tục
  * sau khi process bị kill; bản ghi sách chỉ được ghi sau khi EPUB đã commit hoàn chỉnh.
@@ -117,6 +124,10 @@ class LocalBookImportWorker @AssistedInject constructor(
             val conversion = when {
                 sourceFile.isFile && scheduledSourceFormat == BookSourceFormat.EPUB -> {
                     copyExistingEpub(sourceFile, outputFile)
+                }
+                sourceFile.isFile && scheduledSourceFormat == BookSourceFormat.TXT -> {
+                    updateProgress(BookConversionStage.DECODING, 10, originalName)
+                    convertPlainText(sourceFile, outputFile, originalName)
                 }
                 sourceFile.isFile -> {
                     converter.convert(sourceFile, outputFile) { progress ->
@@ -281,6 +292,35 @@ class LocalBookImportWorker @AssistedInject constructor(
             }
         }
         return BookConversionResult(outputFile, BookSourceFormat.EPUB)
+    }
+
+    /**
+     * Tách chương file `.txt` rồi đóng gói thành EPUB.
+     *
+     * @param sourceFile File văn bản đã được sao lưu nội bộ.
+     * @param outputFile File EPUB đích.
+     * @param originalName Tên file gốc, dùng làm tên sách khi trong file không ghi.
+     * @return Kết quả chuyển đổi với định dạng nguồn TXT.
+     * @throws BookConversionException Nếu file rỗng, quá lớn hoặc không phải văn bản.
+     * @throws IOException Nếu không đọc hoặc ghi được file.
+     */
+    private suspend fun convertPlainText(
+        sourceFile: File,
+        outputFile: File,
+        originalName: String
+    ): BookConversionResult = withContext(Dispatchers.IO) {
+        val labels = PlainTextLabels(
+            part = { appContext.getString(R.string.plain_text_part_title, it) },
+            chapterPart = { title, index, total -> appContext.getString(R.string.plain_text_chapter_part_title, title, index, total) }
+        )
+        val book = PlainTextBookParser.parse(sourceFile, originalName, labels)
+        ensureActive()
+        EpubWriter.write(
+            outputFile,
+            EpubMetadata(title = book.title, author = book.author, language = book.language),
+            book.chapters.map { WebNovelChapter(title = it.title, paragraphs = it.paragraphs) }
+        )
+        BookConversionResult(outputFile, BookSourceFormat.TXT)
     }
 
     /**

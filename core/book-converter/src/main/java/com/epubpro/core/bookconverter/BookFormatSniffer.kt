@@ -26,6 +26,8 @@ class BookFormatSniffer @Inject constructor() {
         "mobi" -> BookSourceFormat.MOBI
         "azw3" -> BookSourceFormat.AZW3
         "cbz" -> BookSourceFormat.CBZ
+        // Có nơi gắn thêm đuôi .txt vào file ebook để gửi được, nên vẫn xem nội dung thật trước.
+        "txt", "text" -> detectPalmDatabaseFormat(file) ?: detectZipFormat(file) ?: BookSourceFormat.TXT
         else -> detectPalmDatabaseFormat(file) ?: detectZipFormat(file)
     }
 

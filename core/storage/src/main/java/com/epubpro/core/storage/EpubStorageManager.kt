@@ -139,6 +139,7 @@ class EpubStorageManager @Inject constructor(
                     "application/x-palm-database" -> "prc"
                     "application/vnd.comicbook+zip", "application/x-cbz" -> "cbz"
                     "application/zip", "application/x-zip-compressed" -> "zip"
+                    "text/plain" -> "txt"
                     else -> "bin"
                 }
             }

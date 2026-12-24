@@ -1311,7 +1311,7 @@ class TtsService : Service() {
         bookId = restored.book.id
         bookTitle = restored.book.title
         bookCoverPath = restored.book.coverPath
-        author = restored.book.author
+        author = restored.book.displayAuthor
         preferAiContent = snapshot.preferAiContent
         currentChapterIndex = restored.chapter.content.chapterIndex
         currentChapterTitle = restored.chapter.content.chapterTitle
@@ -2460,7 +2460,7 @@ class TtsService : Service() {
             if (bookId != expectedBookId) return@launch
             bookTitle = book.title
             bookCoverPath = book.coverPath
-            author = book.author
+            author = book.displayAuthor
             currentCoverBitmap = cover
             publishBubbleModel()
             publishWidgetState()

@@ -11,12 +11,15 @@ data class Book(
     val totalChapters: Int = 0,
     val onlineNovelId: String? = null,
     val sourceFormat: BookSourceFormat = BookSourceFormat.EPUB
-)
+) {
+    /** Tác giả để hiển thị; rỗng khi file sách không ghi tác giả (lúc đó [author] là chữ thay thế "Unknown Author"). */
+    val displayAuthor: String get() = author.takeUnless { it.equals("Unknown Author", ignoreCase = true) }.orEmpty()
+}
 
 /**
  * Định dạng nguồn mà người dùng đã nhập vào thư viện.
  *
- * Sách chữ (EPUB/PRC/MOBI/AZW3) luôn được lưu thành EPUB nội bộ; giá trị này chỉ phục vụ
+ * Sách chữ (EPUB/PRC/MOBI/AZW3/TXT) luôn được lưu thành EPUB nội bộ; giá trị này chỉ phục vụ
  * hiển thị nguồn gốc và chẩn đoán quá trình chuyển đổi. Riêng [CBZ] được giữ nguyên
  * archive ảnh và phải mở bằng Reader truyện tranh thay vì Reader EPUB.
  */
@@ -25,7 +28,8 @@ enum class BookSourceFormat {
     PRC,
     MOBI,
     AZW3,
-    CBZ;
+    CBZ,
+    TXT;
 
     /** true khi sách là archive ảnh, không có nội dung chữ để TTS/AI/FTS xử lý. */
     val isComic: Boolean get() = this == CBZ

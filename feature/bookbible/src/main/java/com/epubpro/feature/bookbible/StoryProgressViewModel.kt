@@ -133,7 +133,7 @@ class StoryProgressViewModel @Inject constructor(
             mergeWithProgress(
                 source = source,
                 title = book.title,
-                author = book.author,
+                author = book.displayAuthor,
                 totalChapters = book.totalChapters,
                 updatedAt = maxOf(book.lastReadAt, book.addedAt),
                 progress = summariesByKey[source.uniqueKey]

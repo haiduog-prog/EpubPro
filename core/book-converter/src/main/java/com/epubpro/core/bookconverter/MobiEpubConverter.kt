@@ -49,7 +49,7 @@ class MobiEpubConverter @Inject constructor(
     ): BookConversionResult = withContext(Dispatchers.IO) {
         val sourceFormat = formatSniffer.sniff(inputFile)
             ?: throw BookConversionException(BookConversionErrorCode.UNSUPPORTED_EXTENSION)
-        if (sourceFormat == BookSourceFormat.EPUB || sourceFormat == BookSourceFormat.CBZ) {
+        if (sourceFormat == BookSourceFormat.EPUB || sourceFormat == BookSourceFormat.CBZ || sourceFormat == BookSourceFormat.TXT) {
             throw BookConversionException(BookConversionErrorCode.UNSUPPORTED_EXTENSION)
         }
         if (!inputFile.isFile || inputFile.length() <= 0L) {
