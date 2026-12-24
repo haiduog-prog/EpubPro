@@ -237,7 +237,16 @@ class AudioSettingsViewModelTest {
     }
 
     private class FakeNativeTtsEngine : TtsEngine {
-        override fun initialize(onReady: () -> Unit, onError: (String) -> Unit) = Unit
+        var onReady: (() -> Unit)? = null
+        var onError: ((String) -> Unit)? = null
+
+        /**
+         * Giữ lại hai callback để test tự quyết định bộ đọc hệ thống sẵn sàng hay lỗi.
+         */
+        override fun initialize(onReady: () -> Unit, onError: (String) -> Unit) {
+            this.onReady = onReady
+            this.onError = onError
+        }
         override fun speak(
             chunk: TtsChunk,
             onChunkStart: (Int) -> Unit,
@@ -263,6 +272,7 @@ class AudioSettingsViewModelTest {
         val runtimeManager: FakeRuntimeManager,
         val pcmPlayer: FakePcmPlayer,
         val downloadedSherpaIds: MutableSet<String>,
+        val nativeEngine: FakeNativeTtsEngine,
     )
 
     @Before
@@ -335,6 +345,7 @@ class AudioSettingsViewModelTest {
             null
         }
 
+        val nativeEngine = FakeNativeTtsEngine()
         val viewModel = AudioSettingsViewModel(
             voiceModelDownloader = voiceModelDownloader,
             ttsEngine = sherpaEngine,
@@ -343,7 +354,7 @@ class AudioSettingsViewModelTest {
             vieNeuDownloadCoordinator = coordinator,
             vieNeuRuntimeManager = runtimeManager,
             vieNeuDeviceSupportChecker = supportChecker,
-            nativeTtsEngineFactory = { FakeNativeTtsEngine() },
+            nativeTtsEngineFactory = { nativeEngine },
             vieNeuPcmPlayer = pcmPlayer,
             resolveString = { resId, args ->
                 if (args.isEmpty()) "res:$resId" else "res:$resId:${args.joinToString(",")}"
@@ -360,7 +371,29 @@ class AudioSettingsViewModelTest {
             runtimeManager = runtimeManager,
             pcmPlayer = pcmPlayer,
             downloadedSherpaIds = downloadedSherpaIds,
+            nativeEngine = nativeEngine,
         )
+    }
+
+    /**
+     * Bộ đọc hệ thống lỗi thì báo ở trạng thái riêng, không lẫn vào lỗi tải giọng AI; sẵn sàng lại thì hết báo.
+     */
+    @Test
+    fun `system TTS init failure is reported separately and cleared once ready`() = runTest {
+        val harness = buildHarness(initialSettings = TtsSettings(isAiVoice = false))
+        advanceUntilIdle()
+        assertFalse(harness.viewModel.uiState.value.isSystemTtsUnavailable)
+
+        harness.nativeEngine.onError?.invoke("init failed")
+        val failed = harness.viewModel.uiState.value
+        assertTrue(failed.isSystemTtsUnavailable)
+        assertFalse(failed.isSystemTtsReady)
+        assertNull(failed.downloadError)
+
+        harness.nativeEngine.onReady?.invoke()
+        val ready = harness.viewModel.uiState.value
+        assertFalse(ready.isSystemTtsUnavailable)
+        assertTrue(ready.isSystemTtsReady)
     }
 
     @Test

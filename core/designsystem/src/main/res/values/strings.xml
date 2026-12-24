@@ -181,6 +181,7 @@
     <string name="audio_speech_rate">Tốc độ đọc</string>
     <string name="audio_speech_pitch">Cao độ</string>
     <string name="audio_test_play">Nghe thử</string>
+    <string name="audio_system_tts_unavailable">Không dùng được giọng hệ thống. Hãy cài hoặc bật một bộ đọc trong Cài đặt của máy rồi mở lại màn này, hoặc chọn Giọng AI offline.</string>
     <string name="audio_playing">Đang phát...</string>
     <string name="audio_save_settings">Lưu cài đặt</string>
     <string name="audio_bubble_settings_title">4. Bong bóng điều khiển audio</string>

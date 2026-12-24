@@ -73,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -338,11 +339,12 @@ fun AudioSettingsScreen(
 
                     HorizontalDivider()
                     Text("2. Ngôn ngữ và giọng", fontWeight = FontWeight.SemiBold)
-                    Row(
+                    // Xếp dọc vì tên giọng dài, chia đôi hàng ngang sẽ cắt chữ trên màn hẹp.
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(modifier = Modifier.weight(0.4f)) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
                             SettingSelector(
                                 text = if (uiState.language == "en") "English" else "Tiếng Việt",
                                 enabled = !uiState.isAiVoice,
@@ -369,7 +371,7 @@ fun AudioSettingsScreen(
                             }
                         }
 
-                        Box(modifier = Modifier.weight(0.6f)) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
                             val backendAiVoices = uiState.filteredAiVoices
                             val selectedVoiceName = if (uiState.isAiVoice) {
                                 backendAiVoices.firstOrNull { it.id == uiState.selectedVoiceId }?.name
@@ -469,6 +471,14 @@ fun AudioSettingsScreen(
                             )
                             AiTtsBackend.SHERPA_VITS -> AiDownloadSection(uiState = uiState, onDownload = viewModel::downloadCurrentVoice)
                         }
+                    }
+
+                    if (!uiState.isAiVoice && uiState.isSystemTtsUnavailable) {
+                        Text(
+                            text = stringResource(R.string.audio_system_tts_unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
 
                     HorizontalDivider()
@@ -710,7 +720,7 @@ private fun SettingSelector(text: String, enabled: Boolean, onClick: () -> Unit)
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (enabled) Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
         }
     }

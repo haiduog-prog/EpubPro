@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epubpro.core.designsystem.R
@@ -264,8 +265,9 @@ fun TtsSetupBottomSheet(
 
             HorizontalDivider()
             Text("2. Ngôn ngữ và giọng", fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)) {
+            // Xếp dọc vì tên giọng dài, chia đôi hàng ngang sẽ cắt chữ trên màn hẹp.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.fillMaxWidth()) {
                     SetupSelector(
                         text = if (language == "en") stringResource(R.string.audio_lang_en) else stringResource(R.string.audio_lang_vi),
                         enabled = !isAiVoice,
@@ -294,7 +296,7 @@ fun TtsSetupBottomSheet(
                     }
                 }
 
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.fillMaxWidth()) {
                     SetupSelector(
                         text = selectedVoice?.name
                             ?: if (isAiVoice) {
@@ -455,7 +457,7 @@ private fun SetupSelector(text: String, enabled: Boolean, onClick: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (enabled) Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
         }
     }

@@ -78,6 +78,7 @@ data class AudioSettingsUiState(
     val aiVoices: List<AiVoiceUiItem> = emptyList(),
     val systemVoices: List<TtsVoice> = emptyList(),
     val isSystemTtsReady: Boolean = false,
+    val isSystemTtsUnavailable: Boolean = false,
     val isModelDownloaded: Boolean = false,
     val isDownloading: Boolean = false,
     val downloadProgress: Float = 0f,
@@ -225,14 +226,18 @@ class AudioSettingsViewModel internal constructor(
         nativeTtsEngine.setLanguage(effectiveInitialSettings.language)
         nativeTtsEngine.initialize(
             onReady = {
-                _uiState.value = _uiState.value.copy(isSystemTtsReady = true)
+                _uiState.value = _uiState.value.copy(
+                    isSystemTtsReady = true,
+                    isSystemTtsUnavailable = false,
+                )
                 applyNativeSettings()
                 refreshSystemVoices()
             },
             onError = { error ->
+                logDebug("System TTS init failed: $error")
                 _uiState.value = _uiState.value.copy(
                     isSystemTtsReady = false,
-                    downloadError = error,
+                    isSystemTtsUnavailable = true,
                 )
             },
         )

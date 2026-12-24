@@ -1,5 +1,6 @@
 package com.epubpro.app.navigation
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -185,7 +186,10 @@ fun AppNavHost(
         NavHost(
             navController = navController,
             startDestination = Screen.Bookshelf.route,
-            modifier = Modifier.padding(innerPadding)
+            // Báo phần inset đã chừa để Scaffold/TopAppBar của từng màn không cộng thanh trạng thái lần nữa.
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
         ) {
             composable(Screen.Browse.route) {
                 com.epubpro.feature.library.online.OnlineLibraryScreen(

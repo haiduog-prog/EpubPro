@@ -577,7 +577,7 @@ private fun TextDisplaySectionContent(
     // Line height slider
     SettingSliderRow(
         icon = Icons.Default.FormatLineSpacing,
-        label = "Khoảng cách ...",
+        label = stringResource(R.string.reading_defaults_line_spacing),
         value = settings.lineHeightRatio,
         valueFormatter = { "%.2f".format(it) },
         range = 1.0f..3.0f,
@@ -838,7 +838,7 @@ private fun LayoutSectionContent(
     // Paragraph spacing
     SettingSliderRow(
         icon = Icons.Default.FormatLineSpacing,
-        label = "Khoảng cách đ...",
+        label = stringResource(R.string.reading_defaults_paragraph_spacing),
         value = settings.paragraphSpacingDp.toFloat(),
         valueFormatter = { it.roundToInt().toString() },
         range = 0f..32f,

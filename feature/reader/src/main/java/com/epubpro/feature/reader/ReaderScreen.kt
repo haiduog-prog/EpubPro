@@ -415,8 +415,10 @@ fun ReaderScreen(
                 title = {
                     Text(
                         text = uiState.book?.title ?: stringResource(R.string.reader_loading),
-                        maxLines = 1,
-                        fontSize = 18.sp,
+                        // Năm nút bên phải chỉ chừa chỗ hẹp nên tên truyện cần hai dòng chữ nhỏ.
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                 },
