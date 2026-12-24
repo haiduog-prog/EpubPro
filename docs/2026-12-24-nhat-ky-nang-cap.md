@@ -118,3 +118,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Sửa kèm: sách không ghi tác giả hiện "Chưa rõ tác giả" thay cho "Unknown Author".
 - Tham khảo cách tách quyển và chương của kaf-cli, không chép code.
 - Kiểm tra: 18 unit test mới; thử trên máy file có mục lục và hai quyển, file Windows-1258, file 3.000 chương (14 MB) và file hỏng. Chọn file qua bộ chọn của hệ thống chưa thử tới bước cuối, mới thử đường "Mở bằng".
+
+### 16. Nhập truyện dài nhanh hơn
+- Truyện 3.000 chương (14 MB) trên máy thật: mở đọc được sau khoảng 10–15 giây, trước đây phải đợi 42–48 giây. Lập xong phần tìm kiếm sau 14–20 giây.
+- Mở đọc được ngay khi sách vào kệ, phần tìm trong sách lập tiếp ở nền. Trong lúc đó "Tìm trong sách" chỉ thấy các chương đã lập xong.
+- EPUB dài cũng nhanh hơn ở khâu đọc mục lục và lập chỉ mục, gồm cả truyện tải từ kho và lúc khôi phục sao lưu.
+- Chỉ dùng tối đa nửa số nhân CPU để không làm khựng giọng đọc khi đang nghe.
+- Kiểm tra: 3 unit test mới, trong đó 20.000 đoạn HTML ngẫu nhiên cho cùng kết quả giữa cách nhanh và cách cũ; trên máy, dữ liệu tìm kiếm của truyện 3.000 chương giống hệt bản lập bằng cách cũ. Số đo là của bản debug.
