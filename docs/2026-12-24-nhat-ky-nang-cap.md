@@ -12,8 +12,6 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Kiểm tra: 460 unit test đạt; đã thử trên máy.
 - Lưu ý: máy thử không có giọng đọc nào dùng được, nên chưa nghe thử bằng giọng thật.
 
-## Đã commit trên máy tính, chưa push
-
 ### 2. Mép trái không còn nuốt thao tác lật trang
 - Chạm và vuốt ngang ở dải 36dp bên trái giờ lật trang bình thường; vuốt dọc vẫn chỉnh độ sáng.
 - Bảng phần trăm độ sáng có nền đặc, chữ sách không lọt qua.
