@@ -58,6 +58,11 @@ class ReaderPreferencesManager @Inject constructor(
         get() = prefs.getFloat(KEY_READING_PACE, 0f)
         set(value) = prefs.edit().putFloat(KEY_READING_PACE, value).apply()
 
+    /** Tốc độ tự cuộn người đọc chọn lần gần nhất (từ mỗi phút), `0` khi chưa dùng tự cuộn lần nào. */
+    var autoScrollWordsPerMinute: Int
+        get() = prefs.getInt(KEY_AUTO_SCROLL_WORDS_PER_MINUTE, 0)
+        set(value) = prefs.edit().putInt(KEY_AUTO_SCROLL_WORDS_PER_MINUTE, value).apply()
+
     fun isEngineConfigured(): Boolean = prefs.contains(KEY_ENGINE_TYPE)
 
     fun getSettings(): ReaderSettings = _settings.value
@@ -407,6 +412,7 @@ class ReaderPreferencesManager @Inject constructor(
         private const val KEY_APP_ACCENT_THEME = "app_accent_theme"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
         private const val KEY_READING_PACE = "reading_pace"
+        private const val KEY_AUTO_SCROLL_WORDS_PER_MINUTE = "auto_scroll_words_per_minute"
         private const val KEY_APP_CUSTOM_ACCENT_ARGB = "app_custom_accent_argb"
         private const val KEY_FILTER_ENABLED = "content_filter_enabled"
         private const val KEY_FILTER_RULES = "content_filter_rules"

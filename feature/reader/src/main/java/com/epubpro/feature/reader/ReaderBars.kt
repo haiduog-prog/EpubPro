@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Headset
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
@@ -68,6 +70,8 @@ import com.epubpro.core.designsystem.R
  * @param isBookmarked `true` khi trang đang đọc có dấu trang.
  * @param isWebNovel `true` thì menu có mục tải thêm chương từ web.
  * @param isLoadingMoreChapters `true` khi đang tải thêm chương, mục đó bị khóa.
+ * @param isHorizontal `true` khi đọc kiểu lật ngang, lúc đó tự cuộn là tự lật trang.
+ * @param isAutoScrollOn `true` khi tự cuộn đang bật, mục trong menu đổi thành tắt.
  * @param containerColor Màu nền thanh.
  * @param contentColor Màu chữ và biểu tượng.
  * @param accentColor Màu nhấn theo giao diện đọc.
@@ -80,6 +84,7 @@ import com.epubpro.core.designsystem.R
  * @param onBookBibleClick Mở hồ sơ Book Bible.
  * @param onLoadMoreChaptersClick Tải thêm chương của truyện web.
  * @param onConvertClick Mở bảng convert Hán-Việt.
+ * @param onAutoScrollClick Bật hoặc tắt tự cuộn.
  * @param onDisplaySettingsClick Mở cài đặt hiển thị.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +96,8 @@ internal fun ReaderTopBar(
     isBookmarked: Boolean,
     isWebNovel: Boolean,
     isLoadingMoreChapters: Boolean,
+    isHorizontal: Boolean,
+    isAutoScrollOn: Boolean,
     containerColor: Color,
     contentColor: Color,
     accentColor: Color,
@@ -103,6 +110,7 @@ internal fun ReaderTopBar(
     onBookBibleClick: () -> Unit,
     onLoadMoreChaptersClick: () -> Unit,
     onConvertClick: () -> Unit,
+    onAutoScrollClick: () -> Unit,
     onDisplaySettingsClick: () -> Unit
 ) {
     TopAppBar(
@@ -154,10 +162,13 @@ internal fun ReaderTopBar(
             ReaderOverflowMenu(
                 isWebNovel = isWebNovel,
                 isLoadingMoreChapters = isLoadingMoreChapters,
+                isHorizontal = isHorizontal,
+                isAutoScrollOn = isAutoScrollOn,
                 onSearchClick = onSearchClick,
                 onBookBibleClick = onBookBibleClick,
                 onLoadMoreChaptersClick = onLoadMoreChaptersClick,
                 onConvertClick = onConvertClick,
+                onAutoScrollClick = onAutoScrollClick,
                 onDisplaySettingsClick = onDisplaySettingsClick
             )
         },
@@ -208,20 +219,26 @@ private fun ToggleAction(
  *
  * @param isWebNovel `true` thì có mục tải thêm chương từ web.
  * @param isLoadingMoreChapters `true` khi đang tải thêm chương, mục đó bị khóa.
+ * @param isHorizontal `true` khi đọc kiểu lật ngang.
+ * @param isAutoScrollOn `true` khi tự cuộn đang bật.
  * @param onSearchClick Mở tìm kiếm trong sách.
  * @param onBookBibleClick Mở hồ sơ Book Bible.
  * @param onLoadMoreChaptersClick Tải thêm chương của truyện web.
  * @param onConvertClick Mở bảng convert Hán-Việt.
+ * @param onAutoScrollClick Bật hoặc tắt tự cuộn.
  * @param onDisplaySettingsClick Mở cài đặt hiển thị.
  */
 @Composable
 private fun ReaderOverflowMenu(
     isWebNovel: Boolean,
     isLoadingMoreChapters: Boolean,
+    isHorizontal: Boolean,
+    isAutoScrollOn: Boolean,
     onSearchClick: () -> Unit,
     onBookBibleClick: () -> Unit,
     onLoadMoreChaptersClick: () -> Unit,
     onConvertClick: () -> Unit,
+    onAutoScrollClick: () -> Unit,
     onDisplaySettingsClick: () -> Unit
 ) {
     var isExpanded by remember { mutableStateOf(false) }
@@ -254,6 +271,19 @@ private fun ReaderOverflowMenu(
                 stringResource(R.string.convert_menu_action),
                 closeMenu,
                 onConvertClick
+            )
+            MenuAction(
+                if (isHorizontal) Icons.Default.KeyboardDoubleArrowRight else Icons.Default.KeyboardDoubleArrowDown,
+                stringResource(
+                    when {
+                        isHorizontal && isAutoScrollOn -> R.string.reader_auto_page_turn_off
+                        isHorizontal -> R.string.reader_auto_page_turn
+                        isAutoScrollOn -> R.string.reader_auto_scroll_off
+                        else -> R.string.reader_auto_scroll
+                    }
+                ),
+                closeMenu,
+                onAutoScrollClick
             )
             MenuAction(
                 Icons.Default.FormatSize,

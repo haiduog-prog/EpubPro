@@ -225,6 +225,32 @@ class CssInjectorTest {
     }
 
     /**
+     * Tự cuộn phải có ở cả hai kiểu đọc, sang chương bằng đúng đường của thao tác chạm và đếm lại từ đầu khi chương
+     * được thay tại chỗ (chương mới có thể trùng số trang với chương cũ).
+     */
+    @Test
+    fun autoScrollIsAvailableInBothModesAndUsesTheTapPathToChangeChapter() {
+        listOf(true, false).forEach { isHorizontal ->
+            val script = CssInjector.generateJsBridgeScript(
+                isHorizontalPagination = isHorizontal,
+                settings = ReaderSettings(isHorizontalPagination = isHorizontal)
+            )
+
+            assertTrue(script.contains("window.epubproSetAutoScroll = function(charactersPerMinute)"))
+            assertTrue(script.contains("window.epubproHoldAutoScroll = function(isHeld)"))
+            val finishChapter = script
+                .substringAfter("function finishAutoScrollChapter()")
+                .substringBefore("function getAutoScrollPixelsPerSecond(")
+            assertTrue(finishChapter.contains("window.epubproGoNextPage();"))
+            assertTrue(finishChapter.contains("window.ReaderJsBridge.onAutoScrollFinished();"))
+            val replaceChapter = script
+                .substringAfter("function replaceAdjacentChapterInDocument(")
+                .substringBefore("function mountPageOverlay(")
+            assertTrue(replaceChapter.contains("resetAutoPageTurn();"))
+        }
+    }
+
+    /**
      * Phần đoạn đã lưu bị làm tròn 4 chữ số: phải lấy ký tự gần nhất khi mở lại, nếu không sẽ lùi một trang.
      */
     @Test

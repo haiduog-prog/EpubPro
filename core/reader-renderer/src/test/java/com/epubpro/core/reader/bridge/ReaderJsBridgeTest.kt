@@ -36,6 +36,20 @@ class ReaderJsBridgeTest {
     }
 
     @Test
+    fun autoScrollFinishedForwardsToListener() {
+        var finishedCount = 0
+        val bridge = ReaderJsBridge(
+            onCfiChangedListener = { _, _ -> },
+            onPageTappedListener = {},
+            onAutoScrollFinishedListener = { finishedCount++ }
+        )
+
+        bridge.onAutoScrollFinished()
+
+        assertEquals(1, finishedCount)
+    }
+
+    @Test
     fun prefetchCallbacksForwardToListeners() {
         var nextPrefetchCount = 0
         var previousPrefetchCount = 0

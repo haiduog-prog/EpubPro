@@ -64,6 +64,9 @@ internal class ReaderSelectionWebView(
     /** Người đọc đã kéo đủ xa rồi thả tay. */
     var onChapterPulled: (ChapterTransitionDirection) -> Unit = {}
 
+    /** Ngón tay vừa đặt lên (`true`) hoặc rời khỏi trang (`false`). */
+    var onTouchHeldChanged: (isHeld: Boolean) -> Unit = {}
+
     private val chapterPullDetector = resources.displayMetrics.density.let { density ->
         ChapterPullDetector(
             touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
@@ -74,7 +77,7 @@ internal class ReaderSelectionWebView(
     }
 
     /**
-     * Theo dõi cử chỉ kéo quá mép song song với việc cuộn của WebView.
+     * Theo dõi cử chỉ kéo quá mép và việc giữ ngón tay song song với việc cuộn của WebView.
      *
      * Làm ở đây thay vì trong JS vì WebView gửi `touchcancel` cho trang ngay khi nó bắt đầu cuộn.
      *
@@ -83,6 +86,10 @@ internal class ReaderSelectionWebView(
      */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onTouchHeldChanged(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onTouchHeldChanged(false)
+        }
         val released = trackChapterPull(event)
         val isHandled = super.onTouchEvent(event)
         released?.let(onChapterPulled)

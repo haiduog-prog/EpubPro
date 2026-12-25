@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.view.Window
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -80,6 +83,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -127,6 +131,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,6 +150,15 @@ fun ReaderScreen(
     val liveState = viewModel.uiState.collectAsState()
     val uiState by remember { derivedStateOf(ReaderFramePolicy) { liveState.value } }
     val minutesLeft = viewModel.minutesLeftInChapter.collectAsState()
+    val autoScroll = viewModel.autoScroll.collectAsState()
+    val windowInfo = LocalWindowInfo.current
+    // Mở thanh công cụ, menu, hộp thoại, bảng dưới hay thanh thông báo (cửa sổ mất focus) thì trang đứng yên.
+    val isAutoScrolling = remember(windowInfo) {
+        derivedStateOf {
+            autoScroll.value.isOn && !autoScroll.value.isPaused &&
+                !liveState.value.showControls && windowInfo.isWindowFocused
+        }
+    }
     val chapterNavigator = rememberReaderChapterNavigator()
     var showTocDrawer by remember { mutableStateOf(false) }
     val isBookReady = !uiState.isLoading && uiState.chapters.isNotEmpty()
@@ -200,23 +214,17 @@ fun ReaderScreen(
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose {
                 lifecycleOwner.lifecycle.removeObserver(observer)
+                viewModel.pauseAutoScroll()
                 viewModel.flushPendingProgress()
             }
         }
     }
 
-    DisposableEffect(window, uiState.settings.keepScreenOn) {
-        if (window != null) {
-            if (uiState.settings.keepScreenOn) {
-                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            } else {
-                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
-        onDispose {
-            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
+    KeepScreenOnEffect(
+        window = window,
+        isAlwaysOn = uiState.settings.keepScreenOn,
+        isAutoScrolling = isAutoScrolling
+    )
 
     DisposableEffect(context) {
         val connection = object : ServiceConnection {
@@ -376,6 +384,8 @@ fun ReaderScreen(
                     accentColor = readerAccentColor.toArgb(),
                     filterPreferences = uiState.filterPreferences,
                     activeTtsChunk = { liveState.value.ttsPlayerState.activeChunk },
+                    autoScrollSpeed = { if (isAutoScrolling.value) autoScroll.value.charactersPerMinute else 0 },
+                    onAutoScrollFinished = viewModel::onAutoScrollFinished,
                     onPageTapped = viewModel::toggleControls,
                     onPageChanged = viewModel::updatePageMetrics,
                     onNextChapter = viewModel::nextChapter,
@@ -452,6 +462,8 @@ fun ReaderScreen(
                 isBookmarked = bookmarksOnPage.isNotEmpty(),
                 isWebNovel = uiState.isWebNovel,
                 isLoadingMoreChapters = uiState.isAppendingChapters,
+                isHorizontal = uiState.settings.isHorizontalPagination,
+                isAutoScrollOn = autoScroll.value.isOn,
                 containerColor = readerBarBgColor,
                 contentColor = readerContentColor,
                 accentColor = readerAccentColor,
@@ -466,6 +478,7 @@ fun ReaderScreen(
                 },
                 onLoadMoreChaptersClick = viewModel::loadMoreWebChapters,
                 onConvertClick = viewModel::openConvertSheet,
+                onAutoScrollClick = { viewModel.toggleAutoScroll(ttsService) },
                 onDisplaySettingsClick = { showSettingsSheet = true }
             )
         }
@@ -713,6 +726,13 @@ fun ReaderScreen(
             }
         }
 
+        LaunchedEffect(viewModel) {
+            snapshotFlow { autoScroll.value.messageRes }.filterNotNull().collect { messageRes ->
+                Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_LONG).show()
+                viewModel.consumeAutoScrollMessage()
+            }
+        }
+
         LaunchedEffect(uiState.convertSuggested) {
             if (uiState.convertSuggested) {
                 Toast.makeText(context, context.getString(R.string.convert_suggestion), Toast.LENGTH_LONG).show()
@@ -748,16 +768,27 @@ fun ReaderScreen(
                 }
             )
         }
-        // Floating Mini Player Bar at bottom
+        // Thanh tự cuộn và thanh nghe nhỏ nổi ở đáy màn. Thanh dưới cao thấp tùy có dòng "Về chỗ vừa đọc" hay không,
+        // nên đặt hai thanh này theo chiều cao thật.
         val hasListeningSession = liveState.select { it.ttsPlayerState !is TtsPlayerState.Idle }
-        if (!uiState.showTtsPlayerScreen && hasListeningSession) {
-            // Thanh dưới cao thấp tùy có dòng "Về chỗ vừa đọc" hay không, nên đặt thanh nghe theo chiều cao thật.
-            val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (uiState.showControls) bottomBarHeight else 12.dp)
-            ) {
+        val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (uiState.showControls) bottomBarHeight else 12.dp)
+        ) {
+            AutoScrollBar(
+                autoScroll = autoScroll,
+                isRunning = isAutoScrolling,
+                containerColor = readerBarBgColor,
+                contentColor = readerContentColor,
+                onChangeSpeed = viewModel::changeAutoScrollSpeed,
+                onPause = viewModel::pauseAutoScroll,
+                onResume = viewModel::resumeAutoScroll,
+                onClose = viewModel::stopAutoScroll
+            )
+            if (!uiState.showTtsPlayerScreen && hasListeningSession) {
                 ReaderMiniPlayerBar(
                     liveState = liveState,
                     onExpand = viewModel::openTtsPlayerScreen,
@@ -855,6 +886,28 @@ fun ReaderScreen(
                     )
                 }
             }
+    }
+}
+
+/**
+ * Giữ màn hình sáng khi người đọc đặt luôn sáng, hoặc trong lúc trang tự cuộn vì lúc đó không ai chạm vào màn hình.
+ *
+ * @param window Cửa sổ của Activity, `null` khi không có.
+ * @param isAlwaysOn Cài đặt luôn giữ sáng khi đọc.
+ * @param isAutoScrolling `true` khi trang đang tự cuộn.
+ */
+@Composable
+private fun KeepScreenOnEffect(window: Window?, isAlwaysOn: Boolean, isAutoScrolling: State<Boolean>) {
+    val isKeptOn = isAlwaysOn || isAutoScrolling.value
+    DisposableEffect(window, isKeptOn) {
+        if (isKeptOn) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 }
 

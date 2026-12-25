@@ -269,3 +269,13 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Đây là phần việc của giao diện, không phải toàn bộ độ mượt: số khung hình trễ ở trình phát dao động nhiều giữa các lượt đo nên chưa kết luận là mượt hơn. Chuyển qua lại 4 tab ở thanh dưới không đổi.
 - Cho người viết code: kiểu dữ liệu nằm ở module không dùng Compose mà truyền vào composable thì thêm vào `build-logic/compose-stability.conf`, nếu không phần đó lại bị dựng lại mỗi lần.
 - Kiểm tra: 6 unit test mới; trên máy so ảnh thanh công cụ, trình phát, thanh nghe nhỏ và thử chuyển chương hai chiều.
+
+### 38. Tự cuộn khi đọc
+- Menu ⋮ trong Reader có mục "Tự cuộn". Đọc kiểu lật ngang thì mục này là "Tự lật trang": trang nhiều chữ dừng lâu hơn, trang ít chữ lật sớm hơn.
+- Tốc độ tính bằng từ mỗi phút, chỉnh bằng nút − và + trên thanh nổi. Lần đầu lấy theo tốc độ đọc app đã học được của bạn, sau đó nhớ mức bạn chọn. Thanh nổi tự mờ sau vài giây.
+- Chạm giữa màn hình là dừng, chạm lại là chạy tiếp. Giữ ngón tay, bôi đen chữ, mở menu hay kéo thanh thông báo xuống thì trang cũng đứng yên; vuốt đi chỗ khác thì chạy tiếp từ đó.
+- Hết chương tự sang chương sau; hết sách thì báo và tắt. Rời app rồi quay lại thì ở trạng thái tạm dừng, bấm nút chạy để đi tiếp.
+- Màn hình luôn sáng trong lúc tự cuộn. Bắt đầu nghe thì tự cuộn tắt, bật tự cuộn thì giọng đọc tạm dừng. "Còn N phút" tính theo tốc độ tự cuộn, và thời gian tự cuộn không làm sai tốc độ đọc app đã học.
+- Chỉ có trong Reader của sách trên kệ (gồm cả truyện web đã lưu). Reader truyện tranh và màn đọc online chưa có.
+- Kiểm tra: 7 unit test mới và 18 tình huống chạy phần JavaScript với trang giả; trên máy thử cả hai kiểu đọc: ở 900 từ/phút hết một chương mất 33 giây đúng như tính, tự sang chương, chương cuối báo hết sách, xen với giọng đọc (giọng câm), rời app quay lại, nền tối, cỡ chữ 1.3, màn hình ngang, chuyển chương hai chiều bằng tay. Trong lúc trôi, 10 giây app chỉ dựng lại đúng một lần dòng tiến độ. Chưa thử với truyện web lúc phải tải chương mới từ mạng. Cũng chưa đọc thử lâu bằng truyện thật, nên con số từ/phút có thể cần chỉnh theo cảm giác.
+- Lưu ý: một lần rời app 2 giây rồi quay lại lúc đang tự cuộn, trang hiện trắng tới khi cuộn tiếp. Thử lại hơn 110 lượt không gặp nữa nên chưa rõ nguyên nhân. Lần đó bấm nút chạy là chữ hiện lại.

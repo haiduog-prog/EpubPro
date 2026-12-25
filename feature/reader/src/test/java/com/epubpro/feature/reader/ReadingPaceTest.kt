@@ -50,6 +50,17 @@ class ReadingPaceTest {
     }
 
     @Test
+    fun `auto scroll drives the estimate without teaching the pace`() {
+        val tracker = ReadingPaceTracker(1_000f)
+        val auto = { number: Int -> page(number).copy(autoCharactersPerMinute = 2_000) }
+        assertEquals("tính theo tốc độ tự cuộn", 5, tracker.minutesLeft(auto(1), 10_000))
+        tracker.onPage(auto(1), 10_000, 0L)
+        assertFalse(tracker.onPage(auto(2), 10_000, 30_000L))
+        assertEquals(1_000f, tracker.charactersPerMinute, 0f)
+        assertEquals("tắt rồi thì về tốc độ của người đọc", 9, tracker.minutesLeft(page(2), 10_000))
+    }
+
+    @Test
     fun `counts only visible characters`() {
         val html = "<html><head><title>Bỏ</title><style>p{}</style></head><body><header>Một</header>\n\n  <p class=\"a\">Hai  ba</p><SCRIPT>x > y</SCRIPT></body></html>"
         assertEquals("Một Hai ba".length, countReadableCharacters(html))

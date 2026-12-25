@@ -1018,6 +1018,7 @@ object CssInjector {
                     if (ignoreScrollMetrics || isDraggingPage || isCoverOverlayActive) return;
                     schedulePageMetrics();
                 }, { passive: true });
+                $AUTO_SCROLL_SCRIPT
 
                 window.addEventListener('resize', function() {
                     if (!hasInitializedLayout) return;
@@ -1310,6 +1311,7 @@ object CssInjector {
                         currentPage = targetInitPage;
                         totalPages = 1;
                         pendingPageMetrics = false;
+                        resetAutoPageTurn();
                         scrollExtentBaseWidth = 0;
                         hasInitializedLayout = false;
                         hasNotifiedLayoutReady = false;

@@ -9,12 +9,14 @@ import kotlin.math.ceil
  * @property page Trang trong chương, tính từ 1.
  * @property totalPages Tổng số trang của chương, [UNKNOWN_TOTAL_PAGES] khi chưa đo xong.
  * @property isListening `true` khi giọng đọc đang tự lật trang, lúc đó thời gian ở mỗi trang không nói lên tốc độ đọc.
+ * @property autoCharactersPerMinute Tốc độ tự cuộn (ký tự mỗi phút) khi đang bật; `null` khi người đọc tự lật trang.
  */
 internal data class ReadingPage(
     val chapterIndex: Int,
     val page: Int,
     val totalPages: Int,
-    val isListening: Boolean
+    val isListening: Boolean,
+    val autoCharactersPerMinute: Int? = null
 )
 
 /**
@@ -46,7 +48,8 @@ internal class ReadingPaceTracker(charactersPerMinute: Float) {
         val minutes = (nowMs - currentSinceMs) / 60_000f
         current = page
         currentSinceMs = nowMs
-        if (previous == null || page.isListening || previous.copy(page = previous.page + 1) != page) return false
+        if (previous == null || page.isListening || page.autoCharactersPerMinute != null) return false
+        if (previous.copy(page = previous.page + 1) != page) return false
         val pace = chapterCharacters.toFloat() / page.totalPages / minutes
         if (pace !in PLAUSIBLE_PACE) return false
         charactersPerMinute += (pace - charactersPerMinute) * LEARNING_RATE
@@ -68,7 +71,8 @@ internal class ReadingPaceTracker(charactersPerMinute: Float) {
     fun minutesLeft(page: ReadingPage, chapterCharacters: Int): Int? {
         if (page.isListening || page.totalPages <= UNKNOWN_TOTAL_PAGES || chapterCharacters == 0) return null
         val partLeft = (page.totalPages - page.page + 1).toFloat() / page.totalPages
-        return ceil(chapterCharacters * partLeft / charactersPerMinute).toInt().coerceAtLeast(1)
+        val pace = page.autoCharactersPerMinute?.toFloat() ?: charactersPerMinute
+        return ceil(chapterCharacters * partLeft / pace).toInt().coerceAtLeast(1)
     }
 
     private companion object {

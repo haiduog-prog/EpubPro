@@ -18,7 +18,8 @@ class ReaderJsBridge(
     private val onPreviousChapterPrefetchListener: () -> Unit = {},
     private val onAdjacentChapterCommittedListener: (direction: Int) -> Unit = {},
     private val onReaderLayoutReadyListener: (loadGeneration: Int) -> Unit = {},
-    private val onHighlightTappedListener: (highlightId: String) -> Unit = {}
+    private val onHighlightTappedListener: (highlightId: String) -> Unit = {},
+    private val onAutoScrollFinishedListener: () -> Unit = {}
 ) {
     /**
      * Báo người đọc vừa chạm vào một đoạn đã tô.
@@ -39,6 +40,12 @@ class ReaderJsBridge(
     @JavascriptInterface
     fun onCfiChanged(cfi: String, loadGeneration: Int) {
         onCfiChangedListener(cfi, loadGeneration)
+    }
+
+    /** Báo tự cuộn đã đi hết chương cuối và không còn chương sau. */
+    @JavascriptInterface
+    fun onAutoScrollFinished() {
+        onAutoScrollFinishedListener()
     }
 
     @JavascriptInterface

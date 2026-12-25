@@ -298,6 +298,8 @@ private fun WebView.captureTransitionFrame(
  * @param accentColor Màu nhấn của giao diện (ARGB), dùng tô đoạn TTS đang đọc.
  * @param filterPreferences Cấu hình bộ lọc từ ngữ nhạy cảm.
  * @param activeTtsChunk Đọc câu TTS đang phát để tô sáng và lật trang theo, trả về `null` khi không nghe.
+ * @param autoScrollSpeed Đọc tốc độ tự cuộn (ký tự mỗi phút), trả về `0` khi trang phải đứng yên.
+ * @param onAutoScrollFinished Callback khi tự cuộn đi hết chương cuối của sách.
  * @param onPageTapped Callback gọi khi người dùng nhấp chạm vào vùng giữa màn hình để ẩn/hiện thanh công cụ.
  * @param onPageChanged Callback báo chỉ số trang hiện tại, tổng số trang, index đoạn văn hiển thị đầu tiên và
  *        `chapterReloadToken` của nội dung mà trang đang giữ.
@@ -336,6 +338,8 @@ fun EpubProWebView(
     accentColor: Int,
     filterPreferences: ContentFilterPreferences = ContentFilterPreferences(),
     activeTtsChunk: () -> TtsChunk? = { null },
+    autoScrollSpeed: () -> Int = { 0 },
+    onAutoScrollFinished: () -> Unit = {},
     onPageTapped: () -> Unit,
     onPageChanged: (currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int, reloadToken: Int) -> Unit,
     canOpenNextChapter: () -> Boolean = { true },
@@ -354,6 +358,8 @@ fun EpubProWebView(
 ) {
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val generationTracker = remember { ReaderDocumentGenerationTracker() }
+    val currentAutoScrollSpeed by rememberUpdatedState(autoScrollSpeed)
+    val currentOnAutoScrollFinished by rememberUpdatedState(onAutoScrollFinished)
     val currentOnPageTapped by rememberUpdatedState(onPageTapped)
     val currentOnPageChanged by rememberUpdatedState(onPageChanged)
     val currentOnNextChapter by rememberUpdatedState(onNextChapter)
@@ -483,6 +489,9 @@ fun EpubProWebView(
                 mainHandler.post {
                     generationTracker.reloadTokenOf(loadGeneration)?.let { currentOnCfiChanged(cfi, it) }
                 }
+            },
+            onAutoScrollFinishedListener = {
+                mainHandler.post { currentOnAutoScrollFinished() }
             },
             onPageTappedListener = {
                 mainHandler.post { currentOnPageTapped() }
@@ -660,12 +669,18 @@ fun EpubProWebView(
         )
     }
 
+    val readyWebView = {
+        webViewRef?.takeIf { layoutReadyGeneration != 0 && layoutReadyGeneration == currentLoadedGeneration }
+    }
     TtsHighlightEffect(
         currentTtsChunk = activeTtsChunk,
         layoutReadyGeneration = layoutReadyGeneration,
-        readyWebView = {
-            webViewRef?.takeIf { layoutReadyGeneration != 0 && layoutReadyGeneration == currentLoadedGeneration }
-        }
+        readyWebView = readyWebView
+    )
+    AutoScrollEffect(
+        currentSpeed = autoScrollSpeed,
+        layoutReadyGeneration = layoutReadyGeneration,
+        readyWebView = readyWebView
     )
 
     DisposableEffect(Unit) {
@@ -703,6 +718,14 @@ fun EpubProWebView(
                             layoutReadyGeneration == currentLoadedGeneration
                     }
                     this.onChapterPullChanged = { pull -> chapterNavigator?.pull = pull }
+                    this.onTouchHeldChanged = { isHeld ->
+                        if (currentAutoScrollSpeed() > 0) {
+                            evaluateJavascript(
+                                "window.epubproHoldAutoScroll && window.epubproHoldAutoScroll($isHeld);",
+                                null
+                            )
+                        }
+                    }
                     this.onChapterPulled = { direction ->
                         when (direction) {
                             ChapterTransitionDirection.NEXT -> when {
@@ -960,6 +983,29 @@ private fun TtsHighlightEffect(
             ?: "-1"
         webView.evaluateJavascript(
             "if (typeof epubproHighlightTtsParagraph === 'function') { epubproHighlightTtsParagraph($arguments); }",
+            null
+        )
+    }
+}
+
+/**
+ * Bật, dừng hoặc đổi tốc độ tự cuộn trên trang. Tách khỏi [EpubProWebView] để việc bật tắt không chạy lại cả trang.
+ *
+ * @param currentSpeed Đọc tốc độ (ký tự mỗi phút), `0` khi trang phải đứng yên.
+ * @param layoutReadyGeneration Lần nạp đã dựng xong trang; đổi thì gửi lại tốc độ vì trang mới bắt đầu ở trạng thái dừng.
+ * @param readyWebView WebView đang hiện, trả về `null` khi trang chưa dựng xong.
+ */
+@Composable
+private fun AutoScrollEffect(
+    currentSpeed: () -> Int,
+    layoutReadyGeneration: Int,
+    readyWebView: () -> WebView?
+) {
+    val readSpeed by rememberUpdatedState(currentSpeed)
+    val speed by remember { derivedStateOf { readSpeed() } }
+    LaunchedEffect(speed, layoutReadyGeneration) {
+        readyWebView()?.evaluateJavascript(
+            "window.epubproSetAutoScroll && window.epubproSetAutoScroll($speed);",
             null
         )
     }

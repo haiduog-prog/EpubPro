@@ -584,6 +584,11 @@ class ReaderViewModel @Inject constructor(
     /** Số phút ước lượng để đọc hết chương, `null` khi chưa tính được hoặc đang nghe. */
     val minutesLeftInChapter: StateFlow<Int?> = _minutesLeftInChapter.asStateFlow()
 
+    private val _autoScroll = MutableStateFlow(AutoScrollState())
+
+    /** Trạng thái tự cuộn, để riêng khỏi [uiState] vì chỉ trang đọc và thanh tự cuộn cần tới. */
+    val autoScroll: StateFlow<AutoScrollState> = _autoScroll.asStateFlow()
+
     /** Bộ convert đã nạp cho sách này; null khi chưa dùng hoặc từ điển vừa thay đổi. */
     private var hanVietConverter: HanVietConverter? = null
 
@@ -736,12 +741,11 @@ class ReaderViewModel @Inject constructor(
                         )
                     }
 
+                    val isSpeaking = stateToEmit is TtsPlayerState.Playing || stateToEmit is TtsPlayerState.Preparing
+                    // Giọng đọc tự lật trang theo câu, không thể cùng lúc với tự cuộn.
+                    if (isSpeaking && !_uiState.value.isTtsSpeaking) stopAutoScroll()
                     _uiState.update {
-                        it.copy(
-                            ttsPlayerState = stateToEmit.withoutClock(),
-                            isTtsSpeaking = stateToEmit is TtsPlayerState.Playing ||
-                                    stateToEmit is TtsPlayerState.Preparing
-                        )
+                        it.copy(ttsPlayerState = stateToEmit.withoutClock(), isTtsSpeaking = isSpeaking)
                     }
                 }
             }
@@ -1294,12 +1298,14 @@ class ReaderViewModel @Inject constructor(
                 }
                 NextWebChapter.NoMore -> {
                     advanceWhenAvailable = false
+                    stopAutoScroll()
                     _uiState.update { it.copy(webNovelMessageRes = R.string.web_novel_no_new_chapters) }
                 }
                 // Giữ cờ chờ: chương được lưu từ trình duyệt sẽ tự mở khi quay lại.
                 is NextWebChapter.NeedsBrowser -> _uiState.update { it.copy(webVerifyUrl = result.url) }
                 NextWebChapter.Failed -> {
                     advanceWhenAvailable = false
+                    stopAutoScroll()
                     _uiState.update {
                         it.copy(
                             webNovelMessageRes = R.string.web_novel_download_failed,
@@ -1336,6 +1342,7 @@ class ReaderViewModel @Inject constructor(
     /** Hủy việc chờ chương kế tiếp. */
     fun cancelNextWebChapter() {
         advanceWhenAvailable = false
+        stopAutoScroll()
         nextWebChapterJob?.cancel()
         _uiState.update { it.copy(isLoadingNextWebChapter = false, webVerifyUrl = null) }
     }
@@ -1470,6 +1477,66 @@ class ReaderViewModel @Inject constructor(
     }
 
     /**
+     * Bật tự cuộn (hoặc tự lật trang khi đọc kiểu lật ngang), đang bật thì tắt. Đang nghe thì tạm dừng giọng đọc, vì
+     * hai bên cùng đưa trang đi.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun toggleAutoScroll(ttsService: TtsService?) {
+        if (_autoScroll.value.isOn) {
+            stopAutoScroll()
+            return
+        }
+        val savedSpeed = preferencesManager.autoScrollWordsPerMinute
+        val speed = startingWordsPerMinute(savedSpeed, readingPace.charactersPerMinute)
+        preferencesManager.autoScrollWordsPerMinute = speed
+        if (_uiState.value.isTtsSpeaking) ttsService?.pause()
+        _autoScroll.value = AutoScrollState(
+            isOn = true,
+            wordsPerMinute = speed,
+            messageRes = R.string.reader_auto_scroll_hint.takeIf { savedSpeed == 0 }
+        )
+        _uiState.update { it.copy(showControls = false) }
+    }
+
+    /** Tạm dừng tự cuộn, giữ thanh điều khiển để người đọc bấm tiếp tục. */
+    fun pauseAutoScroll() {
+        _autoScroll.update { it.copy(isPaused = it.isOn) }
+    }
+
+    /** Chạy tiếp và ẩn thanh công cụ, vì thanh công cụ đang mở thì trang đứng yên. */
+    fun resumeAutoScroll() {
+        _autoScroll.update { it.copy(isPaused = false) }
+        _uiState.update { it.copy(showControls = false) }
+    }
+
+    /**
+     * Đổi tốc độ tự cuộn và nhớ cho lần sau.
+     *
+     * @param steps Số nấc: dương là nhanh hơn, âm là chậm hơn.
+     */
+    fun changeAutoScrollSpeed(steps: Int) {
+        _autoScroll.update { it.changeSpeed(steps) }
+        preferencesManager.autoScrollWordsPerMinute = _autoScroll.value.wordsPerMinute
+    }
+
+    /** Tắt tự cuộn. */
+    fun stopAutoScroll() {
+        _autoScroll.update { it.copy(isOn = false, isPaused = false) }
+    }
+
+    /** Tự cuộn đã đi hết chương cuối của sách. */
+    fun onAutoScrollFinished() {
+        stopAutoScroll()
+        _autoScroll.update { it.copy(messageRes = R.string.reader_auto_scroll_finished) }
+    }
+
+    /** Lời nhắn của tự cuộn đã hiện xong. */
+    fun consumeAutoScrollMessage() {
+        _autoScroll.update { it.copy(messageRes = null) }
+    }
+
+    /**
      * Cập nhật locator chính xác của đầu trang.
      *
      * @param cfi Locator của đoạn đầu trang.
@@ -1573,8 +1640,14 @@ class ReaderViewModel @Inject constructor(
             .distinctUntilChanged()
             .mapLatest { (chapterIndex, html) -> chapterIndex to countReadableCharacters(html) }
             .flowOn(Dispatchers.Default)
-        val pages = _uiState.map {
-            ReadingPage(it.currentChapterIndex, it.currentPageInChapter, it.totalPagesInChapter, it.isTtsSpeaking)
+        val pages = combine(_uiState, _autoScroll) { state, auto ->
+            ReadingPage(
+                chapterIndex = state.currentChapterIndex,
+                page = state.currentPageInChapter,
+                totalPages = state.totalPagesInChapter,
+                isListening = state.isTtsSpeaking,
+                autoCharactersPerMinute = auto.charactersPerMinute.takeIf { auto.isOn }
+            )
         }.distinctUntilChanged()
         combine(characters, pages, ::Pair).collect { (counted, page) ->
             // Vừa sang chương: số ký tự của chương cũ không dùng cho trang của chương mới.
@@ -1586,8 +1659,9 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    /** Gọi khi app xuống nền, để thời gian vắng mặt không tính vào tốc độ đọc. */
+    /** Gọi khi app xuống nền: dừng tự cuộn và không tính thời gian vắng mặt vào tốc độ đọc. */
     fun onReaderHidden() {
+        pauseAutoScroll()
         readingPace.leave()
         flushPendingProgress()
     }
