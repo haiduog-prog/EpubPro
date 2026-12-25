@@ -13,10 +13,12 @@ import com.epubpro.core.designsystem.R
 import com.epubpro.core.bookconverter.BookConversionException
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.tts.TtsWidgetContract
+import com.epubpro.core.storage.BookDetailsEditor
 import com.epubpro.core.storage.BookFileTooLargeException
 import com.epubpro.core.storage.ComicPreferencesStore
 import com.epubpro.core.storage.ComicTranslationStore
 import com.epubpro.core.storage.ConvertDictionaryStore
+import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.LibraryPreferencesStore
 import com.epubpro.core.storage.ListeningHistoryStore
@@ -181,7 +183,9 @@ class LibraryViewModel @Inject constructor(
     private val onlineComicProgressStore: OnlineComicProgressStore,
     private val offlineComicStore: OfflineComicStore,
     private val bookShortcutPublisher: BookShortcutPublisher,
-    private val libraryPreferences: LibraryPreferencesStore
+    private val libraryPreferences: LibraryPreferencesStore,
+    private val bookDetailsEditor: BookDetailsEditor,
+    private val editedBookStore: EditedBookStore
 ) : ViewModel() {
 
     val pendingLocalImports = localBookImportScheduler.pendingImports
@@ -833,12 +837,39 @@ class LibraryViewModel @Inject constructor(
             !File(path).exists()
         }
         webNovelSourceStore.clear(book.id)
+        editedBookStore.clear(book.id)
         offlineComicStore.clear(book.id)
         if (book.id.startsWith(OnlineComicProgressStore.COMIC_BOOK_ID_PREFIX)) {
             val comicKey = book.id.removePrefix(OnlineComicProgressStore.COMIC_BOOK_ID_PREFIX)
             onlineComicProgressStore.clearComicKey(comicKey)
         }
         bookRepository.deleteBook(book.id)
+    }
+
+    /**
+     * Lưu tên sách, tác giả và ảnh bìa người dùng vừa sửa.
+     *
+     * @param bookId Mã sách.
+     * @param title Tên sách mới, không rỗng.
+     * @param author Tác giả mới, rỗng nếu không rõ.
+     * @param coverUri Ảnh bìa mới, `null` để giữ bìa đang có.
+     */
+    fun updateBookDetails(bookId: String, title: String, author: String, coverUri: Uri?) {
+        viewModelScope.launch {
+            try {
+                val book = bookDetailsEditor.update(bookId, title, author, coverUri) ?: return@launch
+                if (ttsPlaybackSnapshotStore.getSnapshot()?.bookId == bookId) {
+                    ttsWidgetStateStore.saveState(
+                        ttsWidgetStateStore.getState().copy(bookTitle = book.title, coverPath = book.coverPath)
+                    )
+                    broadcastTtsWidgetStateChanged(context)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _events.send(UserMessage(R.string.library_edit_details_failed))
+            }
+        }
     }
 
     /**

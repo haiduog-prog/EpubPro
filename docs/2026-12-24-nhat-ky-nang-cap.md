@@ -239,3 +239,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Trước khi xóa, app liệt kê tên các cuốn sắp mất. Cuốn đang bị ô tìm kiếm hoặc bộ lọc che đi thì không bị xóa, dù đã chọn từ trước.
 - Sách biến khỏi kệ ngay khi bạn đồng ý; trước đây truyện vài nghìn chương nằm lại thêm khoảng một giây như chưa xóa. Xóa lỗi cuốn nào thì cuốn đó hiện lại kèm thông báo.
 - Kiểm tra: trên máy chọn và xóa 11 rồi 5 sách thử, file và dữ liệu của chúng mất hẳn, các cuốn khác còn nguyên; phím Quay lại thoát chế độ chọn. Phần này không có unit test riêng.
+
+### 35. Sửa tên sách, tác giả và ảnh bìa
+- Menu ⋮ của sách → "Sửa thông tin sách": đổi tên, tác giả và chọn ảnh bìa từ máy. Tiện nhất cho truyện nhập từ TXT, vốn lấy tên file làm tên sách và "Chưa rõ tác giả". File sách không bị đổi.
+- Sau khi sửa, cập nhật truyện (nhập đè bản mới, tải thêm chương) không ghi đè phần bạn đã sửa. Phần chưa sửa vẫn lấy theo bản mới. Bản sao lưu cũng giữ tên và bìa đã sửa.
+- Ảnh chụp dọc hiện đúng chiều và được thu nhỏ trước khi lưu.
+- Kiểm tra: 4 unit test mới; trên máy sửa một truyện TXT và một EPUB, rồi nhập đè hai bản mới có tên khác của cuốn EPUB: tên và bìa tự đặt còn nguyên. Lưu ý: đổi tên khi đang nghe chính cuốn đó thì thông báo và widget vẫn hiện tên cũ tới lần nghe sau. Khôi phục sao lưu mới kiểm bằng unit test.

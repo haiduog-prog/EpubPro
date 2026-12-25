@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.epubpro.core.database.AppDatabase
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.engine.EpubPackageStructureParser
+import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.repository.SearchRepository
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,8 @@ import javax.inject.Inject
 class LocalBookReplacement @Inject constructor(
     private val database: AppDatabase,
     private val epubEngine: EpubEngine,
-    private val searchRepository: SearchRepository
+    private val searchRepository: SearchRepository,
+    private val editedBooks: EditedBookStore
 ) {
     /**
      * Thay EPUB của đúng truyện đã xác nhận, giữ ID nội bộ và các đánh dấu của người đọc.
@@ -59,10 +61,16 @@ class LocalBookReplacement @Inject constructor(
         database.withTransaction {
             val current = checkNotNull(dao.getBookById(bookId))
             check(current.filePath == previous.filePath)
+            val details = editedBooks.keepEdits(
+                parsed.copy(
+                    coverPath = if (keepExistingCover) parsed.coverPath ?: current.coverPath else parsed.coverPath
+                ),
+                current.toDomain()
+            )
             val updated = current.copy(
-                title = parsed.title,
-                author = parsed.author,
-                coverPath = if (keepExistingCover) parsed.coverPath ?: current.coverPath else parsed.coverPath,
+                title = details.title,
+                author = details.author,
+                coverPath = details.coverPath,
                 filePath = parsed.filePath,
                 totalChapters = parsed.totalChapters,
                 sourceFormat = parsed.sourceFormat.name

@@ -88,6 +88,17 @@ interface BookDao {
     suspend fun updateCoverPathIfMissing(id: String, filePath: String, coverPath: String): Int
 
     /**
+     * Đổi thông tin hiển thị của sách, không đụng tới file và tiến độ đọc.
+     *
+     * @param id Định danh sách.
+     * @param title Tên sách mới.
+     * @param author Tác giả mới, rỗng nếu không rõ.
+     * @param coverPath Đường dẫn bìa mới, `null` nếu không có bìa.
+     */
+    @Query("UPDATE books SET title = :title, author = :author, coverPath = :coverPath WHERE id = :id")
+    suspend fun updateDetails(id: String, title: String, author: String, coverPath: String?)
+
+    /**
      * Cập nhật `onlineNovelId` cho sách cục bộ sau khi upload lên VPS thành công.
      *
      * @param id Định danh sách cục bộ.

@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.reader.engine.EpubEngine
+import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.domain.model.DownloadState
 import com.epubpro.domain.repository.BookRepository
@@ -41,7 +42,8 @@ class OnlineNovelDownloadWorker @AssistedInject constructor(
     private val bookRepository: BookRepository,
     private val searchRepository: SearchRepository,
     private val epubEngine: EpubEngine,
-    private val checkpointStore: OnlineNovelDownloadCheckpointStore
+    private val checkpointStore: OnlineNovelDownloadCheckpointStore,
+    private val editedBooks: EditedBookStore
 ) : CoroutineWorker(appContext, workerParams) {
 
     private val notificationManager =
@@ -175,11 +177,14 @@ class OnlineNovelDownloadWorker @AssistedInject constructor(
                     coverPath = finalCoverPath
                 )
             } else {
-                parsedBook.copy(
-                    filePath = completedFile.absolutePath,
-                    coverPath = finalCoverPath,
-                    addedAt = previousBook.addedAt,
-                    lastReadAt = previousBook.lastReadAt
+                editedBooks.keepEdits(
+                    parsedBook.copy(
+                        filePath = completedFile.absolutePath,
+                        coverPath = finalCoverPath,
+                        addedAt = previousBook.addedAt,
+                        lastReadAt = previousBook.lastReadAt
+                    ),
+                    previousBook
                 )
             }
 

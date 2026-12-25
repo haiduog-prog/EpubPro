@@ -41,6 +41,9 @@ class BookRepositoryImpl @Inject constructor(
     override suspend fun updateCoverPathIfMissing(id: String, filePath: String, coverPath: String): Boolean =
         bookDao.updateCoverPathIfMissing(id, filePath, coverPath) > 0
 
+    override suspend fun updateDetails(id: String, title: String, author: String, coverPath: String?) =
+        bookDao.updateDetails(id, title, author, coverPath)
+
     override suspend fun updateOnlineNovelId(id: String, onlineNovelId: String): Boolean =
         bookDao.updateOnlineNovelId(id, onlineNovelId) > 0
 

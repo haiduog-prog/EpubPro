@@ -21,6 +21,16 @@ interface BookRepository {
     suspend fun updateCoverPathIfMissing(id: String, filePath: String, coverPath: String): Boolean
 
     /**
+     * Đổi thông tin hiển thị của sách, không đụng tới file và tiến độ đọc.
+     *
+     * @param id Định danh sách.
+     * @param title Tên sách mới.
+     * @param author Tác giả mới, rỗng nếu không rõ.
+     * @param coverPath Đường dẫn bìa mới, `null` nếu không có bìa.
+     */
+    suspend fun updateDetails(id: String, title: String, author: String, coverPath: String?)
+
+    /**
      * Liên kết một sách cục bộ trong thư viện với `novel_id` trên máy chủ VPS sau khi tải lên thành công,
      * để các lần đọc/TTS tiếp theo tự động đồng bộ tiến độ với web và thiết bị khác.
      *

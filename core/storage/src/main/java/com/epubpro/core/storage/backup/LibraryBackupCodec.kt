@@ -48,6 +48,8 @@ internal data class LibraryBackup(
  * @property convertNames Bảng Name riêng của sách khi đọc Convert.
  * @property isConvertEnabled Sách đang bật Convert.
  * @property webSource Trang nguồn của truyện lưu từ web, để tải thêm chương.
+ * @property hasEditedNames Người dùng đã tự sửa tên sách hoặc tác giả.
+ * @property hasEditedCover Người dùng đã tự chọn ảnh bìa, nên bìa trong bản sao lưu được ưu tiên hơn bìa trong file.
  */
 internal data class BackedUpBook(
     val book: Book,
@@ -60,7 +62,9 @@ internal data class BackedUpBook(
     val rules: List<AiRule> = emptyList(),
     val convertNames: List<Pair<String, String>> = emptyList(),
     val isConvertEnabled: Boolean = false,
-    val webSource: WebNovelSource? = null
+    val webSource: WebNovelSource? = null,
+    val hasEditedNames: Boolean = false,
+    val hasEditedCover: Boolean = false
 )
 
 /** File được chọn không phải bản sao lưu của ứng dụng, hoặc đã hỏng. */
@@ -158,6 +162,8 @@ internal object LibraryBackupCodec {
             .putOpt("web", item.webSource?.let {
                 JSONObject().put("start", it.startUrl).put("last", it.lastChapterUrl)
             })
+            .put("editedNames", item.hasEditedNames)
+            .put("editedCover", item.hasEditedCover)
     }
 
     /**
@@ -192,7 +198,9 @@ internal object LibraryBackupCodec {
             rules = json.optJSONArray("rules").mapObjects { decodeRule(it, id) },
             convertNames = json.optJSONArray("names").mapObjects { it.getString("source") to it.getString("target") },
             isConvertEnabled = json.optBoolean("convert"),
-            webSource = json.optJSONObject("web")?.let(::decodeWebSource)
+            webSource = json.optJSONObject("web")?.let(::decodeWebSource),
+            hasEditedNames = json.optBoolean("editedNames"),
+            hasEditedCover = json.optBoolean("editedCover")
         )
     }
 

@@ -6,6 +6,7 @@
     <string name="action_menu">Menu</string>
     <string name="action_close">Đóng</string>
     <string name="action_cancel">Hủy</string>
+    <string name="action_save">Lưu</string>
     <string name="action_background">Chạy ngầm</string>
     <string name="action_expand">Mở rộng</string>
     <string name="action_collapse">Thu gọn</string>
@@ -52,6 +53,9 @@
     <string name="library_search_empty_subtitle">Hãy thử một từ khóa khác.</string>
     <string name="library_delete_confirm_title">Xóa sách?</string>
     <string name="library_delete_confirm_message">Sách “%1$s” cùng tiến độ đọc, đánh dấu và dữ liệu liên quan sẽ bị xóa vĩnh viễn.</string>
+    <string name="library_edit_details">Sửa thông tin sách</string>
+    <string name="library_edit_details_pick_cover">Chọn ảnh bìa</string>
+    <string name="library_edit_details_failed">Chưa lưu được thông tin sách. Hãy thử lại hoặc chọn ảnh khác.</string>
     <string name="library_select_multiple">Chọn nhiều sách</string>
     <string name="library_selected_count">Đã chọn %1$d</string>
     <string name="library_select_all">Chọn tất cả</string>

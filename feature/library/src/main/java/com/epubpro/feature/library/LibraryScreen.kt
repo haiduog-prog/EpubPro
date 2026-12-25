@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
@@ -248,6 +249,7 @@ fun LibraryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddBookBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showDriveImportHelp by rememberSaveable { mutableStateOf(false) }
+    var editingBookId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDeleteBookIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
     // Chỉ tính cuốn đang hiện: cuốn bị bộ lọc hay ô tìm kiếm che đi thì không bị xóa mà người dùng không thấy.
     var selectedBookIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
@@ -458,6 +460,17 @@ fun LibraryScreen(
             onPickPagePhotos = {
                 pagePhotosLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
+        )
+    }
+
+    uiState.books.firstOrNull { it.book.id == editingBookId }?.let { item ->
+        EditBookDetailsDialog(
+            book = item.book,
+            onSave = { title, author, coverUri ->
+                editingBookId = null
+                viewModel.updateBookDetails(item.book.id, title, author, coverUri)
+            },
+            onDismiss = { editingBookId = null }
         )
     }
 
@@ -841,6 +854,7 @@ fun LibraryScreen(
                                 isSelected = item.book.id in selectedBookIds,
                                 onListen = if (item.book.sourceFormat.isComic) null else ({ onListenClick(item.book.id) }),
                                 onDelete = { pendingDeleteBookIds = setOf(item.book.id) },
+                                onEditDetails = { editingBookId = item.book.id },
                                 onAddShortcut = { viewModel.addHomeScreenShortcut(item.book) },
                                 onUploadToServer = if (!item.book.sourceFormat.isComic) {
                                     { pendingUploadBook = item.book }
@@ -1098,6 +1112,7 @@ private fun Set<String>.toggle(element: String): Set<String> = if (element in th
  * @param onClick Callback khi người dùng chọn đọc sách.
  * @param onDelete Callback khi người dùng chọn xóa sách.
  * @param onExport Callback khi người dùng chọn xuất file sách ra ngoài, nhận định dạng xuất.
+ * @param onEditDetails Callback khi người dùng muốn sửa tên, tác giả hoặc ảnh bìa.
  * @param onAddShortcut Callback khi người dùng chọn ghim lối tắt sách ra màn hình chính.
  * @param onUploadToServer Callback khi người dùng chọn tải sách EPUB lên VPS (null nếu không hỗ trợ).
  * @param onListen Callback nghe sách ngay (null nếu sách không nghe được, như truyện tranh).
@@ -1112,6 +1127,7 @@ fun BookCard(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onExport: (BookExportFormat) -> Unit = {},
+    onEditDetails: () -> Unit = {},
     onAddShortcut: () -> Unit = {},
     onUploadToServer: (() -> Unit)? = null,
     onListen: (() -> Unit)? = null,
@@ -1272,6 +1288,19 @@ fun BookCard(
                                         }
                                     )
                                 }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.library_edit_details)) },
+                                    onClick = {
+                                        showMenu = false
+                                        onEditDetails()
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.book_shortcut_add)) },
                                     onClick = {

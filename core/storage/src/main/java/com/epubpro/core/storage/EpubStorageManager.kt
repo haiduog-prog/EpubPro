@@ -409,6 +409,17 @@ class EpubStorageManager @Inject constructor(
     }
 
     /**
+     * Lưu ảnh bìa do người dùng chọn. Mỗi lần đổi là một file mới để nơi hiện bìa không dùng lại ảnh cũ trong bộ nhớ đệm.
+     *
+     * @param bookId ID sách, dùng để đặt tên file.
+     * @param jpeg Dữ liệu ảnh JPEG.
+     * @return Đường dẫn tuyệt đối của file bìa.
+     * @throws java.io.IOException Khi không ghi được file.
+     */
+    fun saveCustomCover(bookId: String, jpeg: ByteArray): String =
+        saveCoverImage("$bookId:${UUID.randomUUID()}", jpeg.inputStream())
+
+    /**
      * Xóa cover nội bộ của sách nếu đường dẫn thuộc thư mục covers của ứng dụng.
      *
      * @param coverPath Đường dẫn cover có thể là file nội bộ hoặc URL từ nguồn online.

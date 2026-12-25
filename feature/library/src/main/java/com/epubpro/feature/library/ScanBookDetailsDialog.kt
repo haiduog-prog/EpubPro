@@ -42,20 +42,7 @@ fun ScanBookDetailsDialog(
                     text = stringResource(R.string.scan_book_dialog_page_count, pageCount),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(stringResource(R.string.scan_book_title_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = author,
-                    onValueChange = { author = it },
-                    label = { Text(stringResource(R.string.scan_book_author_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                BookNameFields(title, { title = it }, author, { author = it })
             }
         },
         confirmButton = {
@@ -68,5 +55,36 @@ fun ScanBookDetailsDialog(
                 Text(stringResource(R.string.action_cancel))
             }
         }
+    )
+}
+
+/**
+ * Hai ô nhập tên sách và tác giả, dùng chung cho sách quét và sách đã có trên kệ.
+ *
+ * @param title Tên sách đang nhập.
+ * @param onTitleChange Gọi khi sửa tên sách.
+ * @param author Tác giả đang nhập.
+ * @param onAuthorChange Gọi khi sửa tác giả.
+ */
+@Composable
+internal fun BookNameFields(
+    title: String,
+    onTitleChange: (String) -> Unit,
+    author: String,
+    onAuthorChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = title,
+        onValueChange = onTitleChange,
+        label = { Text(stringResource(R.string.scan_book_title_label)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    OutlinedTextField(
+        value = author,
+        onValueChange = onAuthorChange,
+        label = { Text(stringResource(R.string.scan_book_author_label)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
     )
 }

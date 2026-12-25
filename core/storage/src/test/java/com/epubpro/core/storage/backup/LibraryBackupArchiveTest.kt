@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.storage.ConvertDictionaryStore
+import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.InMemoryPreferences
 import com.epubpro.core.storage.ReaderPreferencesManager
@@ -71,6 +72,7 @@ class LibraryBackupArchiveTest {
         val settings = ReaderPreferencesManager(context)
         val names = ConvertDictionaryStore(context)
         val sources = WebNovelSourceStore(context)
+        val edited = EditedBookStore(context)
         val archive: LibraryBackupArchive
 
         init {
@@ -114,7 +116,8 @@ class LibraryBackupArchiveTest {
                 whenever(engine.parseEpubMetadataStrict(any())).doAnswer { call ->
                     val file = call.getArgument<File>(0)
                     check(!file.readText().startsWith("HONG")) { "EPUB hỏng" }
-                    book(file.name, chapters = 50).copy(filePath = file.absolutePath)
+                    val cover = File(home, "bia-trong-file.jpg").absolutePath.takeIf { file.readText().startsWith("CO BIA") }
+                    book(file.name, chapters = 50).copy(filePath = file.absolutePath, coverPath = cover)
                 }
                 whenever(engine.indexBookContent(any(), any(), any())).doAnswer { indexed += it.getArgument<String>(1); Unit }
                 whenever(storage.availableBytes()).thenReturn(freeBytes)
@@ -125,7 +128,8 @@ class LibraryBackupArchiveTest {
                 }
             }
             archive = LibraryBackupArchive(
-                bookRepository, bookmarkRepository, ruleRepository, search, settings, names, sources, mock(), storage, engine
+                bookRepository, bookmarkRepository, ruleRepository, search, settings, names, sources, mock(), storage, engine,
+                edited
             )
         }
 
@@ -150,6 +154,27 @@ class LibraryBackupArchiveTest {
     @After
     fun tearDown() {
         directory.deleteRecursively()
+    }
+
+    /** Tên và bìa tự sửa sang máy mới vẫn được giữ, kể cả khi file sách có bìa riêng; sách chưa sửa dùng bìa trong file. */
+    @Test
+    fun editedDetailsSurviveTheMove() {
+        val old = Device("cu")
+        val cover = File(old.home, "bia-tu-chon.jpg").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+        listOf("a.epub", "b.epub").forEach { id ->
+            old.books[id] = old.addBook(id, "CO BIA $id", title = "Tên tự đặt").copy(coverPath = cover.absolutePath)
+        }
+        old.edited.mark("a.epub", names = true, cover = true)
+        val fresh = Device("moi")
+
+        fresh.restore(old.backUp())
+
+        val restored = fresh.books.getValue("a.epub")
+        assertEquals("Tên tự đặt", restored.title)
+        assertArrayEquals(byteArrayOf(7, 8, 9), File(restored.coverPath!!).readBytes())
+        assertTrue(fresh.edited.hasEditedNames("a.epub") && fresh.edited.hasEditedCover("a.epub"))
+        assertTrue(fresh.books.getValue("b.epub").coverPath!!.endsWith("bia-trong-file.jpg"))
+        assertFalse(fresh.edited.hasEditedNames("b.epub") || fresh.edited.hasEditedCover("b.epub"))
     }
 
     /** Đổi máy: sách, bìa, chỗ đọc, dấu trang, đoạn tô, quy tắc, bảng tên, nguồn web và cài đặt đều sang đủ. */

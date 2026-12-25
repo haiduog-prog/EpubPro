@@ -153,8 +153,10 @@ class LocalBookImportWorker @AssistedInject constructor(
             val replacementBookId = inputData.getString(KEY_REPLACEMENT_BOOK_ID)
             if (replacementBookId != null) {
                 retirePreviousFile(replacementBookId)
-                replacement.replace(parsedBook, replacementBookId,
+                val replaced = replacement.replace(parsedBook, replacementBookId,
                     inputData.getString(KEY_PUBLICATION_IDENTIFIER).orEmpty())
+                // Người dùng đã tự chọn bìa thì bìa vừa lấy từ bản mới không dùng tới.
+                if (replaced.coverPath != parsedBook.coverPath) storageManager.deleteCoverFile(parsedBook.coverPath)
             } else {
                 bookRepository.insertBook(parsedBook)
                 // Sách đã đọc được; báo ID để nơi đang chờ mở ngay, không phải đợi lập chỉ mục tìm kiếm.

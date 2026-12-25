@@ -6,6 +6,7 @@ import com.epubpro.core.comic.ComicReadLimits
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.engine.EpubReadLimits
 import com.epubpro.core.storage.ConvertDictionaryStore
+import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.WebNovelLibrary
@@ -57,7 +58,8 @@ class LibraryBackupArchive @Inject constructor(
     private val webSources: WebNovelSourceStore,
     private val webLibrary: WebNovelLibrary,
     private val storage: EpubStorageManager,
-    private val engine: EpubEngine
+    private val engine: EpubEngine,
+    private val editedBooks: EditedBookStore
 ) {
     /**
      * Tính dung lượng các file sách đang có trong máy, để người dùng biết trước file sao lưu nặng cỡ nào.
@@ -238,7 +240,9 @@ class LibraryBackupArchive @Inject constructor(
                 rules = aiRules.getRulesForBook(book.id).filter { it.scope == AiRuleScope.BOOK },
                 convertNames = convertDictionaries.bookNames(book.id),
                 isConvertEnabled = convertDictionaries.isConvertEnabled(book.id),
-                webSource = webSources.get(book.id)
+                webSource = webSources.get(book.id),
+                hasEditedNames = editedBooks.hasEditedNames(book.id),
+                hasEditedCover = editedBooks.hasEditedCover(book.id)
             )
         }
         return LibraryBackup(
@@ -281,6 +285,7 @@ class LibraryBackupArchive @Inject constructor(
                     withContext(NonCancellable) {
                         books.insertBook(book)
                         isCommitted = true
+                        editedBooks.mark(book.id, names = item.hasEditedNames, cover = item.hasEditedCover)
                         onRestored(item, book)
                     }
                 } finally {
@@ -302,7 +307,7 @@ class LibraryBackupArchive @Inject constructor(
      *
      * @param item Sách trong bản sao lưu.
      * @param file File vừa lấy ra.
-     * @param cover Ảnh bìa trong bản sao lưu, dùng khi file sách không có bìa.
+     * @param cover Ảnh bìa trong bản sao lưu, dùng khi file sách không có bìa hoặc người dùng đã tự chọn bìa.
      * @return Bản ghi sách, hoặc `null` nếu file hỏng.
      */
     private suspend fun openRestoredBook(item: BackedUpBook, file: File, cover: ByteArray?): Book? = try {
@@ -320,12 +325,13 @@ class LibraryBackupArchive @Inject constructor(
             engine.indexBookContent(file, id, search)
             parsed.totalChapters to parsed.coverPath
         }
+        val savedCover = cover?.takeIf { coverInFile == null || item.hasEditedCover }
+            ?.let { runCatching { storage.saveCoverImage(id, it.inputStream()) }.getOrNull() }
+        if (savedCover != null) storage.deleteCoverFile(coverInFile)
         item.book.copy(
             filePath = file.absolutePath,
             totalChapters = chapters,
-            coverPath = coverInFile
-                ?: cover?.let { runCatching { storage.saveCoverImage(id, it.inputStream()) }.getOrNull() }
-                ?: item.book.coverPath
+            coverPath = savedCover ?: coverInFile ?: item.book.coverPath
         )
     } catch (error: CancellationException) {
         throw error
