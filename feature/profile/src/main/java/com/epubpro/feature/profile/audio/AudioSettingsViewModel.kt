@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.reader.tts.AndroidNativeTtsEngine
 import com.epubpro.core.reader.tts.TtsEngine
+import com.epubpro.core.reader.tts.describe
 import com.epubpro.core.storage.TtsBubblePowerMode
 import com.epubpro.core.storage.TtsBubblePreferencesManager
 import com.epubpro.core.storage.TtsPreferencesManager
@@ -15,6 +16,7 @@ import com.epubpro.core.tts.SherpaTtsEngine
 import com.epubpro.core.tts.TtsVoiceCatalog
 import com.epubpro.core.tts.VieNeuDeviceSupportChecker
 import com.epubpro.core.tts.VieNeuDownloadCoordinator
+import com.epubpro.core.tts.VieNeuDownloadFailure
 import com.epubpro.core.tts.VieNeuDownloadState
 import com.epubpro.core.tts.VieNeuModelDownloader
 import com.epubpro.core.tts.VieNeuNanoEngine
@@ -178,7 +180,6 @@ class AudioSettingsViewModel internal constructor(
     companion object {
         private const val TAG = "EpubProTTS"
         private const val BYTES_PER_MB = 1_000_000L
-        private const val FALLBACK_PREVIEW_SAMPLE = "Xin chào, đây là giọng đọc thử của ứng dụng EpubPro."
 
         private fun logDebug(message: String) {
             try {
@@ -355,7 +356,7 @@ class AudioSettingsViewModel internal constructor(
                     vieNeuTurboCurrentFile = "",
                     vieNeuTurboDownloadedMb = (dlState.inventory.existingBytes / BYTES_PER_MB).toInt(),
                     vieNeuTurboTotalMb = totalMb,
-                    vieNeuTurboDownloadError = dlState.message,
+                    vieNeuTurboDownloadError = downloadErrorText(dlState),
                 )
             }
         }
@@ -366,6 +367,22 @@ class AudioSettingsViewModel internal constructor(
         ) {
             saveSettings()
         }
+    }
+
+    /**
+     * Câu báo lỗi tải gói giọng VieNeu; chi tiết kỹ thuật chỉ ghi log.
+     *
+     * @param error Trạng thái lỗi từ bộ điều phối tải.
+     * @return Câu hiển thị dưới thẻ gói giọng.
+     */
+    private fun downloadErrorText(error: VieNeuDownloadState.Error): String {
+        error.cause?.let { logError("VieNeu package download failed", it) }
+        val messageRes = when (error.reason) {
+            VieNeuDownloadFailure.UNSUPPORTED_DEVICE -> R.string.audio_ai_vieneu_unsupported
+            VieNeuDownloadFailure.INCOMPLETE -> R.string.audio_vieneu_download_incomplete
+            VieNeuDownloadFailure.DOWNLOAD_FAILED -> R.string.audio_vieneu_download_failed
+        }
+        return resolveString(messageRes, emptyArray())
     }
 
     /** Model VieNeu Turbo đã tải đủ trên máy chưa. */
@@ -421,7 +438,7 @@ class AudioSettingsViewModel internal constructor(
                     vieNeuCurrentFile = "",
                     vieNeuDownloadedMb = (dlState.inventory.existingBytes / BYTES_PER_MB).toInt(),
                     vieNeuTotalMb = totalMb,
-                    vieNeuDownloadError = dlState.message,
+                    vieNeuDownloadError = downloadErrorText(dlState),
                 )
             }
         }
@@ -476,7 +493,7 @@ class AudioSettingsViewModel internal constructor(
                     size = TtsVoiceCatalog.VIENEU_SHARED_PACKAGE_SIZE,
                     isDownloaded = isVieNeuReady,
                     backend = AiTtsBackend.VIENEU_NANO,
-                    description = model.description,
+                    description = model.describe { resolveString(it, emptyArray()) },
                 )
             }
         } else {
@@ -502,7 +519,7 @@ class AudioSettingsViewModel internal constructor(
                     size = TtsVoiceCatalog.VIENEU_TURBO_PACKAGE_SIZE,
                     isDownloaded = turboReady,
                     backend = AiTtsBackend.VIENEU_TURBO,
-                    description = model.description,
+                    description = model.describe { resolveString(it, emptyArray()) },
                 )
             }
         } else {
@@ -906,17 +923,14 @@ class AudioSettingsViewModel internal constructor(
                 } else {
                     _uiState.value = _uiState.value.copy(
                         isDownloading = false,
-                        downloadError = resolveString(R.string.audio_vieneu_preview_error, arrayOf(model.displayName)),
+                        downloadError = resolveString(R.string.audio_ai_download_failed, arrayOf(model.displayName)),
                     )
                 }
             } catch (error: Throwable) {
                 logError("Exception during downloadCurrentVoice", error)
                 _uiState.value = _uiState.value.copy(
                     isDownloading = false,
-                    downloadError = resolveString(
-                        R.string.audio_vieneu_preview_error,
-                        arrayOf(error.localizedMessage ?: model.displayName),
-                    ),
+                    downloadError = resolveString(R.string.audio_ai_download_failed, arrayOf(model.displayName)),
                 )
             }
         }
@@ -941,9 +955,9 @@ class AudioSettingsViewModel internal constructor(
     /**
      * Nghe thử giọng AI đang chọn (tự động điều phối sang VieNeu v3-Nano hoặc Sherpa VITS).
      *
-     * @param sampleText Câu mẫu cần đọc thử (mặc định đọc từ String Resource ở tầng UI).
+     * @param sampleText Câu mẫu cần đọc thử (mặc định là câu mẫu chung trong `strings.xml`).
      */
-    fun testVoice(sampleText: String = FALLBACK_PREVIEW_SAMPLE) {
+    fun testVoice(sampleText: String = resolveString(R.string.tts_preview_sample_text, emptyArray())) {
         val state = _uiState.value
         val voiceId = state.selectedVoiceId ?: return
         if (TtsSettings.isVieNeuTurboVoiceId(voiceId)) {
@@ -1139,11 +1153,12 @@ class AudioSettingsViewModel internal constructor(
     fun testSystemVoice() {
         if (!_uiState.value.isSystemTtsReady) return
         applyNativeSettings()
-        val text = if (_uiState.value.language == "en") {
-            "Hello, this is the selected system voice for EpubPro."
+        val sampleRes = if (_uiState.value.language == "en") {
+            R.string.tts_preview_sample_text_en
         } else {
-            resolveString(R.string.audio_vieneu_preview_sample, emptyArray())
+            R.string.tts_preview_sample_text
         }
+        val text = resolveString(sampleRes, emptyArray())
         nativeTtsEngine.speak(
             chunk = TtsChunk(
                 id = Int.MAX_VALUE,

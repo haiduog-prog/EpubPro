@@ -22,11 +22,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.domain.model.ReaderSettings
@@ -51,7 +53,7 @@ fun PageTurnControlScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Điều khiển chuyển trang",
+                        text = stringResource(R.string.reading_defaults_page_turn_control),
                         fontWeight = FontWeight.Bold,
                         fontSize = 22.sp,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Serif
@@ -61,7 +63,7 @@ fun PageTurnControlScreen(
                     IconButton(onClick = onNavigateBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Trở về"
+                            contentDescription = stringResource(R.string.action_back)
                         )
                     }
                 },
@@ -88,7 +90,7 @@ fun PageTurnControlScreen(
             item {
                 Column(modifier = Modifier.padding(top = 4.dp)) {
                     Text(
-                        text = "Chạm chuyển trang",
+                        text = stringResource(R.string.page_turn_section_tap),
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
@@ -96,7 +98,7 @@ fun PageTurnControlScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = settings.tapZoneLayout.displayName,
+                        text = stringResource(settings.tapZoneLayout.labelRes()),
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -145,7 +147,7 @@ fun PageTurnControlScreen(
             item {
                 PageTurnToggleRow(
                     icon = Icons.Default.FilterNone,
-                    title = "Hiệu ứng chuyển trang",
+                    title = stringResource(R.string.page_turn_effect),
                     checked = settings.enablePageAnimation,
                     onCheckedChange = { viewModel.setPageAnimation(it) }
                 )
@@ -166,8 +168,8 @@ fun PageTurnControlScreen(
             item {
                 PageTurnToggleRow(
                     icon = Icons.Default.Keyboard,
-                    title = "Chuyển trang bằng bàn phím",
-                    subtitle = "Phím mũi tên, Page Up/Down và phím cách",
+                    title = stringResource(R.string.page_turn_keyboard),
+                    subtitle = stringResource(R.string.page_turn_keyboard_desc),
                     checked = settings.enableKeyboardNavigation,
                     onCheckedChange = { viewModel.setKeyboardNavigation(it) }
                 )
@@ -176,7 +178,7 @@ fun PageTurnControlScreen(
             item {
                 PageTurnToggleRow(
                     icon = Icons.Default.VolumeUp,
-                    title = "Lật trang bằng nút âm lượng",
+                    title = stringResource(R.string.page_turn_volume_keys),
                     checked = settings.enableVolumeKeyNavigation,
                     onCheckedChange = { viewModel.setVolumeKeyNavigation(it) }
                 )
@@ -202,7 +204,7 @@ private fun PageTurnSpeedControl(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "Tốc độ lật trang: $speedMs ms",
+            text = stringResource(R.string.page_turn_speed_format, speedMs),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
@@ -217,11 +219,18 @@ private fun PageTurnSpeedControl(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            PAGE_TURN_SPEED_PRESETS_MS.zip(listOf("Nhanh", "Vừa", "Chậm")).forEach { (speed, name) ->
+            PAGE_TURN_SPEED_PRESETS_MS.zip(
+                listOf(R.string.page_turn_speed_fast, R.string.page_turn_speed_medium, R.string.page_turn_speed_slow)
+            ).forEach { (speed, nameRes) ->
                 FilterChip(
                     selected = speedMs == speed,
                     onClick = { onPresetSelected(speed) },
-                    label = { Text("$name (${speed}ms)", fontSize = 11.sp) },
+                    label = {
+                        Text(
+                            stringResource(R.string.page_turn_speed_option_format, stringResource(nameRes), speed),
+                            fontSize = 11.sp
+                        )
+                    },
                     modifier = Modifier.weight(1f),
                     colors = epubProFilterChipColors()
                 )
@@ -254,7 +263,7 @@ private fun InfoBannerCard() {
             )
             Spacer(modifier = Modifier.width(14.dp))
             Text(
-                text = "Thay đổi được lưu tự động và đồng bộ với màn đọc",
+                text = stringResource(R.string.page_turn_autosave_hint),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -569,14 +578,14 @@ private fun CustomTapZoneCard(onClick: () -> Unit) {
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Tùy chỉnh vùng chạm",
+                    text = stringResource(R.string.tap_zone_custom_title),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Gán hành động riêng cho 9 vùng màn hình",
+                    text = stringResource(R.string.tap_zone_custom_desc),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -676,14 +685,14 @@ private fun CustomTapZoneBottomSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Tùy chỉnh 9 vùng màn hình",
+                text = stringResource(R.string.tap_zone_custom_sheet_title),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Serif
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Chạm vào một vùng bên dưới để chọn hành động tương ứng",
+                text = stringResource(R.string.tap_zone_custom_sheet_hint),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -731,7 +740,7 @@ private fun CustomTapZoneBottomSheet(
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = action.label,
+                                            text = stringResource(action.labelRes()),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -750,7 +759,7 @@ private fun CustomTapZoneBottomSheet(
             // Selected Zone Action Selector Dialog
             if (selectedZoneIndex != null) {
                 Text(
-                    text = "Hành động cho Vùng ${selectedZoneIndex!! + 1}:",
+                    text = stringResource(R.string.tap_zone_custom_zone_format, selectedZoneIndex!! + 1),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
@@ -766,7 +775,7 @@ private fun CustomTapZoneBottomSheet(
                             onClick = {
                                 zoneActions[selectedZoneIndex!!] = action
                             },
-                            label = { Text(action.label, fontSize = 11.sp) },
+                            label = { Text(stringResource(action.labelRes()), fontSize = 11.sp) },
                             modifier = Modifier.weight(1f),
                             colors = epubProFilterChipColors()
                         )
@@ -784,7 +793,7 @@ private fun CustomTapZoneBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Hoàn tất", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.tap_zone_custom_done), fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -792,8 +801,15 @@ private fun CustomTapZoneBottomSheet(
     }
 }
 
+/**
+ * Ký hiệu ngắn vẽ trong ô của lưới 9 vùng chạm.
+ *
+ * @param action Hành động gán cho vùng.
+ * @return Mũi tên cho lật trang, chữ "Menu" cho hiện/ẩn thanh công cụ.
+ */
+@Composable
 private fun getActionIconText(action: TapZoneAction): String = when (action) {
     TapZoneAction.PREV_PAGE -> "←"
     TapZoneAction.NEXT_PAGE -> "→"
-    TapZoneAction.TOGGLE_CONTROLS -> "Menu"
+    TapZoneAction.TOGGLE_CONTROLS -> stringResource(R.string.tap_zone_action_menu_short)
 }

@@ -64,6 +64,25 @@ class AiHtmlProcessorTest {
         )
     }
 
+    /** Câu báo "AI vi phạm quy tắc" cần đúng thuật ngữ người đọc đã đặt, nên lỗi phải mang theo nó. */
+    @Test
+    fun validateBatch_brokenRuleErrorCarriesTheTerm() {
+        val processor = AiHtmlProcessor.parse(
+            "<html><body><p>Long bước vào đại điện.</p></body></html>"
+        )
+        val block = processor.blocks.single()
+
+        val error = runCatching {
+            processor.validateBatch(
+                requestedBlocks = listOf(block),
+                replacements = mapOf(block.id to "Rồng bước vào đại điện."),
+                rules = listOf(keepRule("Long"))
+            )
+        }.exceptionOrNull()
+
+        assertEquals("Long", (error as AiRuleViolationException).term)
+    }
+
     @Test
     fun chunk_splitsOnBlockAndCharacterLimits() {
         val blocks = List(5) { index ->

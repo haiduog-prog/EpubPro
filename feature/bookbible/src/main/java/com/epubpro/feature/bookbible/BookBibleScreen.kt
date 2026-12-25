@@ -174,7 +174,7 @@ fun BookBibleScreen(
                             modifier = Modifier.padding(24.dp)
                         ) {
                             Text(
-                                text = uiState.errorMessage ?: stringResource(R.string.book_bible_error_loading),
+                                text = stringResource(R.string.book_bible_error_loading),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -501,9 +501,13 @@ private fun StatusCoverageBanner(
             }
 
             if (snapshot.coverage.processedRanges.isNotEmpty()) {
-                val processedStr = snapshot.coverage.processedRanges.joinToString(", ") { "c.${it.start}-${it.end}" }
+                val processedStr = snapshot.coverage.processedRanges
+                    .map { stringResource(R.string.book_bible_coverage_range_format, it.start, it.end) }
+                    .joinToString(", ")
                 val missingStr = if (snapshot.coverage.missingRanges.isNotEmpty()) {
-                    snapshot.coverage.missingRanges.joinToString(", ") { "c.${it.start}-${it.end}" }
+                    snapshot.coverage.missingRanges
+                        .map { stringResource(R.string.book_bible_coverage_range_format, it.start, it.end) }
+                        .joinToString(", ")
                 } else null
 
                 Spacer(modifier = Modifier.height(2.dp))
@@ -511,7 +515,7 @@ private fun StatusCoverageBanner(
                     text = if (missingStr != null) {
                         stringResource(R.string.book_bible_coverage_format, processedStr, missingStr)
                     } else {
-                        "Đã phân tích: $processedStr"
+                        stringResource(R.string.book_bible_coverage_processed_format, processedStr)
                     },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1356,25 +1360,25 @@ private fun TimelineEventCard(event: CharacterTimelineEvent) {
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     val categoryVi = when (event.category.lowercase(java.util.Locale.ROOT)) {
-                        "skill" -> "Kỹ năng"
-                        "technique" -> "Công pháp"
-                        "item" -> "Trang bị"
-                        "cultivation", "realm" -> "Cảnh giới"
-                        "relationship" -> "Quan hệ"
-                        "pet" -> "Linh thú"
-                        "affiliation" -> "Thế lực"
-                        "title" -> "Danh hiệu"
+                        "skill" -> stringResource(R.string.book_bible_category_skill)
+                        "technique" -> stringResource(R.string.book_bible_category_technique)
+                        "item" -> stringResource(R.string.book_bible_category_item)
+                        "cultivation", "realm" -> stringResource(R.string.book_bible_category_cultivation)
+                        "relationship" -> stringResource(R.string.book_bible_category_relationship)
+                        "pet" -> stringResource(R.string.book_bible_category_pet)
+                        "affiliation" -> stringResource(R.string.book_bible_category_affiliation)
+                        "title" -> stringResource(R.string.book_bible_category_title)
                         else -> event.category
                     }
                     val opVi = when (event.operation.lowercase(java.util.Locale.ROOT)) {
-                        "add" -> "Thêm mới"
-                        "set" -> "Cập nhật"
-                        "advance" -> "Đột phá"
-                        "remove" -> "Rời đi / Mất"
+                        "add" -> stringResource(R.string.book_bible_operation_add)
+                        "set" -> stringResource(R.string.book_bible_operation_set)
+                        "advance" -> stringResource(R.string.book_bible_operation_advance)
+                        "remove" -> stringResource(R.string.book_bible_operation_remove)
                         else -> event.operation
                     }
                     Text(
-                        text = "$categoryVi • $opVi",
+                        text = stringResource(R.string.book_bible_timeline_tag_format, categoryVi, opVi),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

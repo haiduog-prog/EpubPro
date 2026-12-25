@@ -40,7 +40,7 @@ class AiVietnameseService @Inject constructor(
     suspend fun testConnection(apiKey: String?, modelId: String) {
         val key = apiKey?.trim()?.takeIf { it.isNotEmpty() }
             ?: preferencesManager.getApiKey()
-            ?: throw AiServiceException("Hãy nhập API key trước.")
+            ?: throw AiServiceException(AiErrorReason.MISSING_API_KEY)
         geminiClient.testConnection(key, modelId)
     }
 
@@ -71,14 +71,14 @@ class AiVietnameseService @Inject constructor(
         onProgress: (AiPolishProgress) -> Unit
     ): String = withContext(Dispatchers.IO) {
         val apiKey = preferencesManager.getApiKey()
-            ?: throw AiServiceException("Hãy cấu hình Gemini API key trước.")
+            ?: throw AiServiceException(AiErrorReason.MISSING_API_KEY)
         val settings = preferencesManager.getSettings()
         val rules = effectiveRules(bookId)
         val sourceHash = sha256(sourceHtml)
         val configHash = configHash(settings.modelId, rules)
         val processor = AiHtmlProcessor.parse(sourceHtml)
         if (processor.blocks.isEmpty()) {
-            throw AiServiceException("Chương này không có văn bản phù hợp để xử lý.")
+            throw AiServiceException(AiErrorReason.NO_TEXT)
         }
 
         val chunks = AiTextChunker.chunk(processor.blocks)
@@ -152,10 +152,10 @@ class AiVietnameseService @Inject constructor(
             processor.render(replacements, rules)
         } catch (error: IllegalArgumentException) {
             storageManager.deleteAiProgress(bookId, chapterIndex)
-            throw AiServiceException(error.message ?: "Không thể dựng chương AI", cause = error)
+            throw error.toAiServiceException()
         } catch (error: IllegalStateException) {
             storageManager.deleteAiProgress(bookId, chapterIndex)
-            throw AiServiceException(error.message ?: "Không thể dựng chương AI", cause = error)
+            throw error.toAiServiceException()
         }
         val filePath = storageManager.saveAiChapter(bookId, chapterIndex, polishedHtml)
         storageManager.deleteAiProgress(bookId, chapterIndex)
@@ -213,9 +213,22 @@ class AiVietnameseService @Inject constructor(
                 delay(RETRY_DELAY_MS * (attempt + 1))
             }
         }
-        throw AiServiceException(
-            lastError?.message ?: "Không thể kiểm tra kết quả từ Gemini."
+        throw lastError.toAiServiceException()
+    }
+
+    /**
+     * Đổi lỗi khi kiểm tra hoặc ghép bản AI thành lỗi có lý do để màn hình chọn được câu báo.
+     *
+     * @return Chính lỗi này nếu đã có lý do, ngược lại là lỗi vi phạm quy tắc hoặc lệch chương gốc.
+     */
+    private fun Throwable?.toAiServiceException(): AiServiceException = when (this) {
+        is AiServiceException -> this
+        is AiRuleViolationException -> AiServiceException(
+            reason = AiErrorReason.RULE_VIOLATED,
+            detail = term,
+            cause = this
         )
+        else -> AiServiceException(AiErrorReason.CONTENT_MISMATCH, cause = this)
     }
 
     private suspend fun effectiveRules(bookId: String): List<AiRule> {

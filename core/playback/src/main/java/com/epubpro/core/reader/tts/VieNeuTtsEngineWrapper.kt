@@ -524,7 +524,7 @@ class VieNeuTtsEngineWrapper internal constructor(
                 isNetworkRequired = !isReady,
                 isDownloaded = isReady,
                 aiBackend = AiTtsBackend.VIENEU_NANO,
-                description = preset.description,
+                description = preset.describe { messages.getString(it) },
             )
         }
     }

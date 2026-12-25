@@ -243,3 +243,11 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Sau khi sửa, cập nhật truyện (nhập đè bản mới, tải thêm chương) không ghi đè phần bạn đã sửa. Phần chưa sửa vẫn lấy theo bản mới. Bản sao lưu cũng giữ tên và bìa đã sửa.
 - Ảnh chụp dọc hiện đúng chiều và được thu nhỏ trước khi lưu.
 - Kiểm tra: 4 unit test mới; trên máy sửa một truyện TXT và một EPUB, rồi nhập đè hai bản mới có tên khác của cuốn EPUB: tên và bìa tự đặt còn nguyên. Lưu ý: đổi tên khi đang nghe chính cuốn đó thì thông báo và widget vẫn hiện tên cũ tới lần nghe sau. Khôi phục sao lưu mới kiểm bằng unit test.
+
+### 36. Mọi chữ app hiện ra đều nằm trong `strings.xml`
+- Trước đây hơn 20 file còn viết thẳng chữ trong code. Giờ sửa một chỗ là đổi ở mọi màn, và sau này dịch app sang tiếng khác được.
+- Thông báo lỗi dễ hiểu hơn: lỗi mở sách, lỗi AI, lỗi tải hồ sơ Book Bible, nhập sách thất bại và tải giọng Sherpa trước đây có lúc hiện nguyên câu kỹ thuật (lỗi giọng Sherpa còn hiện nhầm thành "Lỗi khi phát thử VieNeu"), giờ là câu tiếng Việt nói rõ chuyện gì xảy ra.
+- Vài chữ đổi cho thống nhất: trong Reader "Sepia" thành "Ấm", "Tốc độ trượt lật trang" thành "Tốc độ lật trang"; mô tả giọng "Giọng đọc tự nhiên" thành "Phong cách tự nhiên"; tính năng AI chỉ còn một tên là "AI thuần Việt".
+- Cố ý để lại trong code, vì không phải chữ của giao diện hoặc đổi là hỏng: log, mẫu nhận dạng tên chương, từ khóa so khớp của Book Bible, câu lệnh gửi cho AI, tên riêng của giọng đọc, tên "Chương N" app tự đặt lúc nhập sách (được lưu vào sách), dữ liệu xem trước, và ký hiệu như "←", "1.2x".
+- Còn lại: màn đọc online và màn chi tiết truyện online vẫn hiện nguyên câu lỗi do mạng hoặc máy chủ trả về.
+- Kiểm tra: quét lại toàn bộ code bằng script; 4 unit test mới, sửa 5 file test cũ; trên máy so ảnh trước và sau của các màn cài đặt.

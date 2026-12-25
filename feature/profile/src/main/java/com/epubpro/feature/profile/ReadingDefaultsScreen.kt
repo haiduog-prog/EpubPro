@@ -105,8 +105,8 @@ fun ReadingDefaultsScreen(
             item {
                 ExpandableSection(
                     icon = Icons.Default.TextFields,
-                    title = "Văn bản và hiển thị",
-                    subtitle = buildFontSubtitle(settings),
+                    title = stringResource(R.string.reading_defaults_section_text),
+                    subtitle = fontSubtitle(settings),
                     defaultExpanded = true
                 ) {
                     TextDisplaySectionContent(
@@ -133,8 +133,14 @@ fun ReadingDefaultsScreen(
             item {
                 ExpandableSection(
                     icon = Icons.Default.FormatLineSpacing,
-                    title = "Bố cục",
-                    subtitle = if (settings.textAlignment == TextAlignment.LEFT) "Trái" else "Đều hai bên",
+                    title = stringResource(R.string.reading_defaults_section_layout),
+                    subtitle = stringResource(
+                        if (settings.textAlignment == TextAlignment.LEFT) {
+                            R.string.reading_defaults_align_left
+                        } else {
+                            R.string.reading_defaults_align_justify
+                        }
+                    ),
                     defaultExpanded = true
                 ) {
                     LayoutSectionContent(
@@ -152,8 +158,8 @@ fun ReadingDefaultsScreen(
             item {
                 ExpandableSection(
                     icon = Icons.Default.ImportContacts,
-                    title = "Chế độ đọc",
-                    subtitle = settings.readingMode.displayName,
+                    title = stringResource(R.string.reading_defaults_section_mode),
+                    subtitle = stringResource(settings.readingMode.labelRes()),
                     defaultExpanded = true
                 ) {
                     ReadingModeSectionContent(
@@ -170,7 +176,7 @@ fun ReadingDefaultsScreen(
             item {
                 ExpandableSection(
                     icon = Icons.Default.Tune,
-                    title = "Hành vi đọc",
+                    title = stringResource(R.string.reading_defaults_section_behavior),
                     subtitle = "",
                     defaultExpanded = true
                 ) {
@@ -214,7 +220,7 @@ private fun ReadingDefaultsTopBar(
     TopAppBar(
         title = {
             Text(
-                text = "Mặc định đọc",
+                text = stringResource(R.string.reading_defaults_title),
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 18.sp
             )
@@ -223,7 +229,7 @@ private fun ReadingDefaultsTopBar(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Trở về"
+                    contentDescription = stringResource(R.string.action_back)
                 )
             }
         },
@@ -231,7 +237,7 @@ private fun ReadingDefaultsTopBar(
             IconButton(onClick = onReset) {
                 Icon(
                     imageVector = Icons.Default.RestartAlt,
-                    contentDescription = "Đặt lại mặc định",
+                    contentDescription = stringResource(R.string.reading_defaults_reset),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -247,7 +253,7 @@ private fun ReadingDefaultsTopBar(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(4.dp))
-                Text("Áp dụng", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.reading_defaults_apply), fontWeight = FontWeight.SemiBold)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
@@ -286,14 +292,14 @@ private fun InfoCard(modifier: Modifier = Modifier) {
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
-                    "Mặc định đọc",
+                    stringResource(R.string.reading_defaults_info_title),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "Áp dụng cho EPUB, Chế độ đọc và chế độ Văn bản PDF.",
+                    stringResource(R.string.reading_defaults_info_subtitle),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
@@ -339,7 +345,7 @@ private fun PreviewTextBox(settings: ReaderSettings, modifier: Modifier = Modifi
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "\"But if you have got them today'",
+                    text = stringResource(R.string.reading_defaults_preview_line_1),
                     fontSize = (settings.fontSizeSp * 0.85f).sp,
                     color = textColor,
                     fontFamily = mapFontFamily(settings.fontFamily),
@@ -348,7 +354,7 @@ private fun PreviewTextBox(settings: ReaderSettings, modifier: Modifier = Modifi
                         TextAlign.Justify else TextAlign.Start
                 )
                 Text(
-                    text = "said Elizabeth, \"my mother's",
+                    text = stringResource(R.string.reading_defaults_preview_line_2),
                     fontSize = (settings.fontSizeSp * 0.85f).sp,
                     color = secondaryTextColor,
                     fontFamily = mapFontFamily(settings.fontFamily),
@@ -384,7 +390,7 @@ private fun PresetsRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "MẪU SẴN",
+                stringResource(R.string.reading_defaults_presets),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -399,7 +405,7 @@ private fun PresetsRow(
             items(ReadingPreset.values()) { preset ->
                 val isActive = activePreset == preset
                 PresetChip(
-                    label = preset.label,
+                    label = stringResource(preset.labelRes),
                     isActive = isActive,
                     onClick = { onPresetClick(preset) }
                 )
@@ -525,7 +531,7 @@ private fun ExpandableSection(
                 }
                 Icon(
                     imageVector = Icons.Default.ExpandLess,
-                    contentDescription = if (expanded) "Thu gọn" else "Mở rộng",
+                    contentDescription = stringResource(if (expanded) R.string.action_collapse else R.string.action_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(20.dp)
@@ -564,7 +570,7 @@ private fun TextDisplaySectionContent(
     // Font size slider
     SettingSliderRow(
         icon = Icons.Default.FormatSize,
-        label = "Cỡ chữ",
+        label = stringResource(R.string.reading_defaults_font_size),
         value = settings.fontSizeSp,
         valueFormatter = { if (it % 1f == 0f) "${it.toInt()}" else "%.1f".format(java.util.Locale.US, it) },
         range = 12f..32f,
@@ -587,7 +593,7 @@ private fun TextDisplaySectionContent(
     Spacer(Modifier.height(16.dp))
 
     // Font family section
-    SectionLabel("PHÔNG CHỮ")
+    SectionLabel(stringResource(R.string.reading_defaults_font_family))
 
     Spacer(Modifier.height(8.dp))
 
@@ -636,7 +642,7 @@ private fun FontPresetChip(
         )
     ) {
         Text(
-            text = preset.displayName,
+            text = stringResource(preset.labelRes()),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
             fontSize = 13.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -666,7 +672,7 @@ private fun ThemeSection(
         shadowElevation = 1.dp
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            SectionLabel("CHỦ ĐỀ")
+            SectionLabel(stringResource(R.string.reading_defaults_theme))
             Spacer(Modifier.height(12.dp))
 
             Row(
@@ -674,7 +680,7 @@ private fun ThemeSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ThemeCell(
-                    label = "Sáng",
+                    label = stringResource(R.string.reading_defaults_theme_light),
                     bgColor = Color(ReaderThemeMode.LIGHT.pageColors().backgroundArgb),
                     textColor = Color(ReaderThemeMode.LIGHT.pageColors().textArgb),
                     borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
@@ -683,7 +689,7 @@ private fun ThemeSection(
                     modifier = Modifier.weight(1f)
                 )
                 ThemeCell(
-                    label = "Tối",
+                    label = stringResource(R.string.reading_defaults_theme_dark),
                     bgColor = Color(ReaderThemeMode.DARK.pageColors().backgroundArgb),
                     textColor = Color(ReaderThemeMode.DARK.pageColors().textArgb),
                     borderColor = Color.Transparent,
@@ -692,7 +698,7 @@ private fun ThemeSection(
                     modifier = Modifier.weight(1f)
                 )
                 ThemeCell(
-                    label = "Ấm",
+                    label = stringResource(R.string.reading_defaults_theme_warm),
                     bgColor = Color(ReaderThemeMode.SEPIA.pageColors().backgroundArgb),
                     textColor = Color(ReaderThemeMode.SEPIA.pageColors().textArgb),
                     borderColor = Color.Transparent,
@@ -701,7 +707,7 @@ private fun ThemeSection(
                     modifier = Modifier.weight(1f)
                 )
                 ThemeCell(
-                    label = "Giấy",
+                    label = stringResource(R.string.reading_defaults_theme_paper),
                     bgColor = Color(ReaderThemeMode.PAPER.pageColors().backgroundArgb),
                     textColor = Color(ReaderThemeMode.PAPER.pageColors().textArgb),
                     borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
@@ -710,7 +716,7 @@ private fun ThemeSection(
                     modifier = Modifier.weight(1f)
                 )
                 ThemeCell(
-                    label = "Đêm",
+                    label = stringResource(R.string.reading_defaults_theme_night),
                     bgColor = Color(ReaderThemeMode.MIDNIGHT.pageColors().backgroundArgb),
                     textColor = Color(ReaderThemeMode.MIDNIGHT.pageColors().textArgb),
                     borderColor = Color.Transparent,
@@ -777,7 +783,7 @@ private fun ThemeCell(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                "Aa",
+                stringResource(R.string.reading_defaults_theme_sample),
                 color = textColor,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp
@@ -805,13 +811,13 @@ private fun LayoutSectionContent(
     onFirstLineIndentChange: (Int) -> Unit,
     onTextAlignmentChange: (TextAlignment) -> Unit
 ) {
-    SectionLabel("LỀ TRANG")
+    SectionLabel(stringResource(R.string.reading_defaults_page_margin))
     Spacer(Modifier.height(8.dp))
 
     // Margin horizontal
     SettingSliderRow(
         icon = Icons.Default.SwapHoriz,
-        label = "Lề ngang",
+        label = stringResource(R.string.reading_defaults_margin_horizontal),
         value = settings.marginLeftDp.toFloat(),
         valueFormatter = { it.roundToInt().toString() },
         range = 0f..64f,
@@ -823,7 +829,7 @@ private fun LayoutSectionContent(
     // Margin vertical
     SettingSliderRow(
         icon = Icons.Default.SwapVert,
-        label = "Lề trên dưới",
+        label = stringResource(R.string.reading_defaults_margin_vertical),
         value = settings.marginTopDp.toFloat(),
         valueFormatter = { it.roundToInt().toString() },
         range = 0f..64f,
@@ -832,7 +838,7 @@ private fun LayoutSectionContent(
     )
 
     Spacer(Modifier.height(16.dp))
-    SectionLabel("ĐOẠN VĂN")
+    SectionLabel(stringResource(R.string.reading_defaults_paragraph))
     Spacer(Modifier.height(8.dp))
 
     // Paragraph spacing
@@ -850,7 +856,7 @@ private fun LayoutSectionContent(
     // First line indent
     SettingSliderRow(
         icon = Icons.Default.FormatIndentIncrease,
-        label = "Thụt đầu dòng",
+        label = stringResource(R.string.reading_defaults_first_line_indent),
         value = settings.firstLineIndentDp.toFloat(),
         valueFormatter = { it.roundToInt().toString() },
         range = 0f..32f,
@@ -866,14 +872,14 @@ private fun LayoutSectionContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         AlignmentButton(
-            label = "Trái",
+            label = stringResource(R.string.reading_defaults_align_left),
             icon = Icons.AutoMirrored.Filled.FormatAlignLeft,
             isSelected = settings.textAlignment == TextAlignment.LEFT,
             onClick = { onTextAlignmentChange(TextAlignment.LEFT) },
             modifier = Modifier.weight(1f)
         )
         AlignmentButton(
-            label = "Đều hai bên",
+            label = stringResource(R.string.reading_defaults_align_justify),
             icon = Icons.Default.FormatAlignJustify,
             isSelected = settings.textAlignment == TextAlignment.JUSTIFY,
             onClick = { onTextAlignmentChange(TextAlignment.JUSTIFY) },
@@ -944,14 +950,14 @@ private fun ReadingModeSectionContent(
     onNavigateToPageTurnControl: () -> Unit = {}
 ) {
     val modes = listOf(
-        Triple(ReadingMode.SCROLL, Icons.Default.Article, "Cuộn dọc"),
-        Triple(ReadingMode.FLIP, Icons.Default.MenuBook, "Lật trang")
+        Triple(ReadingMode.SCROLL, Icons.Default.Article, R.string.profile_page_turn_scroll),
+        Triple(ReadingMode.FLIP, Icons.Default.MenuBook, R.string.reading_defaults_mode_flip_page)
     )
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        modes.forEach { (mode, icon, label) ->
+        modes.forEach { (mode, icon, labelRes) ->
             ReadingModeCard(
-                label = label,
+                label = stringResource(labelRes),
                 icon = icon,
                 isSelected = settings.readingMode == mode,
                 onClick = { onReadingModeChange(mode) },
@@ -964,14 +970,14 @@ private fun ReadingModeSectionContent(
     // Toggles
     ToggleRow(
         icon = Icons.Default.ViewHeadline,
-        label = "Hiển thị thanh trạng thái\nphía dưới",
+        label = stringResource(R.string.reading_defaults_show_status_bar),
         checked = settings.showStatusBar,
         onCheckedChange = onShowStatusBarChange
     )
 
     ToggleRow(
         icon = Icons.Default.LinearScale,
-        label = "Hiển thị thanh cuộn",
+        label = stringResource(R.string.reading_defaults_show_scroll_bar),
         checked = settings.showScrollBar,
         onCheckedChange = onShowScrollBarChange
     )
@@ -1003,13 +1009,13 @@ private fun ReadingModeSectionContent(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Điều khiển chuyển trang",
+                    stringResource(R.string.reading_defaults_page_turn_control),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    settings.tapZoneLayout.displayName,
+                    stringResource(settings.tapZoneLayout.labelRes()),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1094,7 +1100,7 @@ private fun ReadingBehaviorContent(
 ) {
     ToggleRow(
         icon = Icons.Default.LightMode,
-        label = "Giữ màn hình luôn sáng",
+        label = stringResource(R.string.reading_defaults_keep_screen_on),
         checked = settings.keepScreenOn,
         onCheckedChange = onKeepScreenOnChange
     )
@@ -1231,15 +1237,22 @@ private fun mapFontFamily(fontFamily: String): FontFamily = when (fontFamily.low
     else -> FontFamily.Serif
 }
 
-private fun buildFontSubtitle(settings: ReaderSettings): String {
+/**
+ * Dòng tóm tắt phông chữ và cỡ chữ đang dùng, ví dụ "Có chân · 18".
+ *
+ * @param settings Cài đặt đọc hiện tại.
+ * @return Chuỗi tóm tắt; dùng nguyên tên phông khi không thuộc các phông mẫu.
+ */
+@Composable
+private fun fontSubtitle(settings: ReaderSettings): String {
     val preset = FontPreset.values().firstOrNull { it.fontFamily == settings.fontFamily }
-    val fontName = preset?.displayName ?: settings.fontFamily
+    val fontName = preset?.let { stringResource(it.labelRes()) } ?: settings.fontFamily
     val formattedFontSize = if (settings.fontSizeSp % 1f == 0f) {
         "${settings.fontSizeSp.toInt()}"
     } else {
         "%.1f".format(java.util.Locale.US, settings.fontSizeSp)
     }
-    return "$fontName · $formattedFontSize"
+    return stringResource(R.string.reading_defaults_font_summary_format, fontName, formattedFontSize)
 }
 
 private fun detectActivePreset(settings: ReaderSettings): ReadingPreset? {
@@ -1251,11 +1264,3 @@ private fun detectActivePreset(settings: ReaderSettings): ReadingPreset? {
         else -> null
     }
 }
-
-private val ReadingMode.displayName: String
-    get() = when (this) {
-        ReadingMode.SCROLL -> "Cuộn"
-        ReadingMode.SCROLL_HORIZONTAL -> "Cuộn ngang"
-        ReadingMode.FLIP -> "Lật"
-        ReadingMode.CONTINUOUS -> "Cuốn"
-    }

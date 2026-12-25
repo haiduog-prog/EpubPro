@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -192,13 +193,15 @@ class LocalBookImportWorker @AssistedInject constructor(
             if (runAttemptCount < MAX_RETRY_COUNT) {
                 Result.retry()
             } else {
-                showErrorNotification(originalName, error.message ?: errorMessage(BookConversionErrorCode.OUTPUT_FAILED))
+                Log.w(TAG, "Nhập sách thất bại khi đọc hoặc ghi file", error)
+                showErrorNotification(originalName, errorMessage(BookConversionErrorCode.OUTPUT_FAILED))
                 sourceFile.delete()
                 deleteUncommittedOutput(outputFile)
                 failure(BookConversionErrorCode.OUTPUT_FAILED)
             }
         } catch (error: Exception) {
-            showErrorNotification(originalName, error.message ?: errorMessage(BookConversionErrorCode.INVALID_OR_CORRUPTED_FILE))
+            Log.w(TAG, "Nhập sách thất bại", error)
+            showErrorNotification(originalName, errorMessage(BookConversionErrorCode.INVALID_OR_CORRUPTED_FILE))
             sourceFile.delete()
             deleteUncommittedOutput(outputFile)
             failure(BookConversionErrorCode.INVALID_OR_CORRUPTED_FILE)

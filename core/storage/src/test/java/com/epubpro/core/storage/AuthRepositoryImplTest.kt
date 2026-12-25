@@ -138,6 +138,7 @@ class AuthRepositoryImplTest {
             .addInterceptor { chain -> rawClientHandler(chain.request()) }
             .build()
         authRepository = AuthRepositoryImpl(
+            context = contextWithRealStrings(),
             authPreferencesManager = authPreferencesManager,
             serverPreferencesManager = mockServerPreferencesManager,
             backendAuthApiService = mockBackendAuthApiService,

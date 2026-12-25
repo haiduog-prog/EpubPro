@@ -166,23 +166,23 @@ enum class TextAlignment {
 }
 
 /** Preset phông chữ */
-enum class FontPreset(val fontFamily: String, val displayName: String) {
-    SERIF("serif", "Có chân"),
-    SANS_SERIF("sans-serif", "Không chân"),
-    MONOSPACE("monospace", "Đơn cách")
+enum class FontPreset(val fontFamily: String) {
+    SERIF("serif"),
+    SANS_SERIF("sans-serif"),
+    MONOSPACE("monospace")
 }
 /** Layout vùng chạm lật trang */
-enum class TapZoneLayout(val displayName: String) {
-    HORIZONTAL("Vùng chạm ngang"),
-    VERTICAL("Vùng chạm dọc"),
-    BOTTOM_SPLIT("Vùng chạm chia trên dưới")
+enum class TapZoneLayout {
+    HORIZONTAL,
+    VERTICAL,
+    BOTTOM_SPLIT
 }
 
 /** Hành động khi chạm vào vùng màn hình */
-enum class TapZoneAction(val label: String) {
-    PREV_PAGE("Trang trước"),
-    NEXT_PAGE("Trang sau"),
-    TOGGLE_CONTROLS("Hiện/Ẩn Menu")
+enum class TapZoneAction {
+    PREV_PAGE,
+    NEXT_PAGE,
+    TOGGLE_CONTROLS
 }
 
 fun defaultTapZoneActions(layout: TapZoneLayout): List<TapZoneAction> = when (layout) {

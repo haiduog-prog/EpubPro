@@ -2,6 +2,7 @@ package com.epubpro.feature.profile.filter
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.ReaderPreferencesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,7 +61,10 @@ class ContentFilterSettingsViewModelTest {
     /** Đảm bảo mẫu trống không thay đổi cấu hình lọc. */
     @Test
     fun onAddRule_blankPattern_keepsMasterFilterOff() {
-        val viewModel = ContentFilterSettingsViewModel(preferencesManager, mock())
+        val context = mock<Context> {
+            on { getString(R.string.content_filter_empty_pattern) } doReturn "Từ khóa trống"
+        }
+        val viewModel = ContentFilterSettingsViewModel(preferencesManager, context)
 
         viewModel.onPatternInputChanged("   ")
         viewModel.onAddRule()
@@ -68,6 +72,7 @@ class ContentFilterSettingsViewModelTest {
         val saved = preferencesManager.getFilterPreferences()
         assertFalse(saved.isFilterEnabled)
         assertTrue(saved.rules.isEmpty())
+        assertEquals("Từ khóa trống", viewModel.uiState.value.errorMessage)
     }
 
     /**

@@ -1,10 +1,10 @@
 package com.epubpro.core.storage.bookbible
 
-import android.content.Context
 import com.epubpro.core.database.dao.BookBibleDao
 import com.epubpro.core.database.dao.BookDao
 import com.epubpro.core.database.entity.BookBibleSnapshotEntity
 import com.epubpro.core.storage.EpubStorageManager
+import com.epubpro.core.storage.contextWithRealStrings
 import com.epubpro.core.storage.network.BookBibleApiService
 import com.epubpro.core.storage.network.OnlineNovelApiService
 import com.epubpro.domain.model.BookBibleSource
@@ -56,7 +56,7 @@ class BookBibleRepositoryObserveSnapshotTest {
         }
 
         val repository = BookBibleRepositoryImpl(
-            context = mock<Context>(),
+            context = contextWithRealStrings(),
             apiService = mock<BookBibleApiService>(),
             onlineNovelApiService = mock<OnlineNovelApiService>(),
             bookDao = mock<BookDao>(),
@@ -119,7 +119,7 @@ class BookBibleRepositoryObserveSnapshotTest {
         }
 
         val repository = BookBibleRepositoryImpl(
-            context = mock<Context>(),
+            context = contextWithRealStrings(),
             apiService = mock<BookBibleApiService>(),
             onlineNovelApiService = mock<OnlineNovelApiService>(),
             bookDao = mock<BookDao>(),

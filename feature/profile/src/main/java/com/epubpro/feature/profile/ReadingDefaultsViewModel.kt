@@ -1,6 +1,8 @@
 package com.epubpro.feature.profile
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
+import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.WebNovelContinueMode
 import com.epubpro.core.storage.WebNovelPreferences
@@ -137,9 +139,14 @@ class ReadingDefaultsViewModel @Inject constructor(
     fun setBrightness(brightness: Float) = update { it.copy(brightness = brightness.coerceIn(0.0f, 1.0f)) }
 }
 
-enum class ReadingPreset(val label: String) {
-    DEFAULT("Mặc định"),
-    COMPACT("Gọn"),
-    COMFORTABLE("Thoải mái"),
-    READER("Đọc sách")
+/**
+ * Bộ cỡ chữ, giãn dòng và lề dựng sẵn ở màn "Mặc định đọc".
+ *
+ * @property labelRes Tên bộ hiển thị trên chip chọn.
+ */
+enum class ReadingPreset(@StringRes val labelRes: Int) {
+    DEFAULT(R.string.reading_defaults_preset_default),
+    COMPACT(R.string.reading_defaults_preset_compact),
+    COMFORTABLE(R.string.reading_defaults_preset_comfortable),
+    READER(R.string.reading_defaults_preset_reader)
 }

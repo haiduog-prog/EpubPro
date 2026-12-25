@@ -36,6 +36,7 @@ import android.os.SystemClock
 import android.content.Intent
 import android.util.Log
 import android.util.LruCache
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -163,6 +164,15 @@ data class RemoteReadingProgressPrompt(
     val targetEpubChapterIndex: Int,
     val paragraphAnchor: ReadingParagraphAnchor? = null
 )
+
+/**
+ * Mở sách thất bại vì một lý do app biết rõ và nói được cho người đọc.
+ *
+ * @property messageRes Câu hiển thị trên màn lỗi của Reader.
+ */
+private class ReaderLoadException(
+    @StringRes val messageRes: Int
+) : Exception()
 
 data class ReaderUiState(
     val book: Book? = null,
@@ -758,16 +768,16 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val book = bookRepository.getBookById(bookId)
-                    ?: error("Không tìm thấy sách trong thư viện")
+                    ?: throw ReaderLoadException(R.string.reader_load_book_missing)
                 bookRepository.updateLastRead(bookId, System.currentTimeMillis())
                 val file = storageManager.getBookFile(book.filePath)
-                require(file.isFile) { "Tệp EPUB không còn tồn tại" }
+                if (!file.isFile) throw ReaderLoadException(R.string.reader_load_file_missing)
                 bookFile = file
                 val fingerprint = withContext(Dispatchers.IO) {
                     com.epubpro.core.reader.engine.EpubCacheFingerprint.fromFile(file)
                 }
                 val headers = epubEngine.extractChapterHeaders(file)
-                require(headers.isNotEmpty()) { "Không thể đọc cấu trúc EPUB" }
+                if (headers.isEmpty()) throw ReaderLoadException(R.string.reader_load_structure_error)
 
                 val savedProgress = bookRepository.getReadingProgress(bookId).firstOrNull()
                 val requestedIndex = requestedChapterIndex?.takeIf { it in headers.indices }
@@ -812,7 +822,7 @@ class ReaderViewModel @Inject constructor(
                 snapshotSanitizedHtml?.let { sanitizedChapterCache.put(sanitizedCacheKey, it) }
                 val restoredSanitizedHtml = snapshotSanitizedHtml ?: sanitizedChapterCache.get(sanitizedCacheKey)
                 val currentHtml = cachedSnapshot?.normalizedHtml ?: epubEngine.loadChapterHtml(file, entryName)
-                require(currentHtml.isNotBlank()) { context.getString(R.string.reader_empty_chapter_error) }
+                if (currentHtml.isBlank()) throw ReaderLoadException(R.string.reader_empty_chapter_error)
                 val convertedHtml = convertChapterHtml(currentHtml)
                 val suggestConvert = convertedHtml == null && !_uiState.value.convertEnabled &&
                     withContext(Dispatchers.Default) { looksChinese(currentHtml) }
@@ -926,10 +936,11 @@ class ReaderViewModel @Inject constructor(
                 throw error
             } catch (error: Exception) {
                 Log.e("EpubPro_VM", "Failed to load book $bookId", error)
+                val messageRes = (error as? ReaderLoadException)?.messageRes ?: R.string.reader_load_content_error
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        loadError = error.message ?: context.getString(R.string.reader_load_content_error)
+                        loadError = context.getString(messageRes)
                     )
                 }
             }
@@ -2632,17 +2643,20 @@ class ReaderViewModel @Inject constructor(
         runCatching { aiPreferencesManager.saveConfiguration(apiKey, modelId) }
             .onSuccess {
                 _uiState.update {
-                    it.copy(aiConnectionMessage = "Đã lưu cấu hình AI.", aiError = null)
+                    it.copy(aiConnectionMessage = context.getString(R.string.ai_config_saved), aiError = null)
                 }
             }
             .onFailure { error ->
-                _uiState.update { it.copy(aiError = error.message ?: "Không thể lưu cấu hình AI.") }
+                Log.e("EpubPro_VM", "Failed to save AI configuration", error)
+                _uiState.update { it.copy(aiError = context.getString(R.string.ai_config_save_failed)) }
             }
     }
 
     fun clearAiApiKey() {
         aiPreferencesManager.clearApiKey()
-        _uiState.update { it.copy(aiConnectionMessage = "Đã xóa API key.", aiError = null) }
+        _uiState.update {
+            it.copy(aiConnectionMessage = context.getString(R.string.ai_api_key_cleared), aiError = null)
+        }
     }
 
     fun testAiConnection(apiKey: String?, modelId: String) {
@@ -2655,15 +2669,16 @@ class ReaderViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isTestingAiConnection = false,
-                            aiConnectionMessage = "Kết nối Gemini thành công."
+                            aiConnectionMessage = context.getString(R.string.ai_connection_ok)
                         )
                     }
                 }
                 .onFailure { error ->
+                    Log.w("EpubPro_VM", "Gemini connection test failed", error)
                     _uiState.update {
                         it.copy(
                             isTestingAiConnection = false,
-                            aiError = error.message ?: "Không thể kết nối Gemini."
+                            aiError = context.aiErrorText(error, R.string.ai_error_connection)
                         )
                     }
                 }
@@ -2692,7 +2707,7 @@ class ReaderViewModel @Inject constructor(
     fun startAiPolish() {
         val state = _uiState.value
         if (!state.aiSettings.hasApiKey) {
-            _uiState.update { it.copy(aiError = "Hãy nhập Gemini API key trước.") }
+            _uiState.update { it.copy(aiError = context.getString(R.string.ai_error_missing_key)) }
             return
         }
         if (state.currentChapterHtml.isBlank() || state.isAiProcessing) return
@@ -2741,11 +2756,12 @@ class ReaderViewModel @Inject constructor(
                 }
                 throw error
             } catch (error: Exception) {
+                Log.w("EpubPro_VM", "Failed to polish chapter $chapterIndex of book $bookId", error)
                 if (_uiState.value.currentChapterIndex == chapterIndex) {
                     _uiState.update {
                         it.copy(
                             isAiProcessing = false,
-                            aiError = error.message ?: "Không thể thuần Việt chương này."
+                            aiError = context.aiErrorText(error, R.string.ai_error_polish_failed)
                         )
                     }
                 }
@@ -2788,11 +2804,11 @@ class ReaderViewModel @Inject constructor(
         val normalizedSource = source.trim()
         val normalizedReplacement = replacement?.trim()
         if (normalizedSource.isBlank()) {
-            _uiState.update { it.copy(aiError = "Thuật ngữ không được để trống.") }
+            _uiState.update { it.copy(aiError = context.getString(R.string.ai_rule_error_term_empty)) }
             return
         }
         if (action == AiRuleAction.REPLACE && normalizedReplacement.isNullOrBlank()) {
-            _uiState.update { it.copy(aiError = "Hãy nhập nội dung thay thế.") }
+            _uiState.update { it.copy(aiError = context.getString(R.string.ai_rule_error_replacement_empty)) }
             return
         }
 
@@ -2802,7 +2818,7 @@ class ReaderViewModel @Inject constructor(
                     existing.source.equals(normalizedSource, ignoreCase = !caseSensitive)
         }
         if (duplicate) {
-            _uiState.update { it.copy(aiError = "Đã có quy tắc cùng phạm vi cho thuật ngữ này.") }
+            _uiState.update { it.copy(aiError = context.getString(R.string.ai_rule_error_duplicate)) }
             return
         }
 
@@ -3065,7 +3081,7 @@ class ReaderViewModel @Inject constructor(
 
         ttsService?.loadContent(
             id = bookId,
-            title = state.book?.title ?: "EpubPro",
+            title = state.book?.title ?: context.getString(R.string.app_name),
             bookAuthor = state.book?.displayAuthor.orEmpty(),
             parsedChunks = chunks,
             startIndex = validIndex,

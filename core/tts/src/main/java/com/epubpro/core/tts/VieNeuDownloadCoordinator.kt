@@ -42,12 +42,14 @@ sealed interface VieNeuDownloadState {
     /**
      * Quá trình tải gặp lỗi hoặc thiết bị không hỗ trợ ABI `arm64-v8a`.
      *
-     * @property message Mô tả lỗi cho UI hiển thị.
+     * @property reason Lý do thất bại, để giao diện chọn câu báo lỗi trong `strings.xml`.
      * @property inventory Bản kiểm kê tại thời điểm phát sinh lỗi.
+     * @property cause Lỗi gốc để ghi log, hoặc `null` nếu không có.
      */
     data class Error(
-        val message: String,
+        val reason: VieNeuDownloadFailure,
         val inventory: ResourceInventory,
+        val cause: Throwable? = null,
     ) : VieNeuDownloadState
 
     /**
@@ -71,6 +73,18 @@ sealed interface VieNeuDownloadState {
             is Ready -> 1f
             is Idle, is Error -> 0f
         }
+}
+
+/** Lý do tải gói giọng VieNeu thất bại. */
+enum class VieNeuDownloadFailure {
+    /** Máy không có ABI `arm64-v8a`. */
+    UNSUPPORTED_DEVICE,
+
+    /** Đã tải hết các file còn thiếu nhưng kiểm kê vẫn chưa đủ. */
+    INCOMPLETE,
+
+    /** Lỗi mạng, máy chủ hoặc ghi file khi đang tải. */
+    DOWNLOAD_FAILED,
 }
 
 /**
@@ -136,7 +150,7 @@ open class VieNeuDownloadCoordinator constructor(
         synchronized(lock) {
             if (!deviceSupportChecker.isSupported()) {
                 _state.value = VieNeuDownloadState.Error(
-                    message = UNSUPPORTED_DEVICE_MESSAGE,
+                    reason = VieNeuDownloadFailure.UNSUPPORTED_DEVICE,
                     inventory = downloader.inspectInventory(),
                 )
                 return false
@@ -180,7 +194,7 @@ open class VieNeuDownloadCoordinator constructor(
                                 VieNeuDownloadState.Ready(finalInventory)
                             } else {
                                 VieNeuDownloadState.Error(
-                                    message = INCOMPLETE_MODEL_MESSAGE,
+                                    reason = VieNeuDownloadFailure.INCOMPLETE,
                                     inventory = finalInventory,
                                 )
                             }
@@ -199,8 +213,9 @@ open class VieNeuDownloadCoordinator constructor(
                         if (activeJob === launchedJob) {
                             activeJob = null
                             _state.value = VieNeuDownloadState.Error(
-                                message = error.message ?: DEFAULT_ERROR_MESSAGE,
+                                reason = VieNeuDownloadFailure.DOWNLOAD_FAILED,
                                 inventory = downloader.inspectInventory(),
+                                cause = error,
                             )
                         }
                     }
@@ -264,11 +279,5 @@ open class VieNeuDownloadCoordinator constructor(
         } else {
             VieNeuDownloadState.Idle(inventory)
         }
-    }
-
-    companion object {
-        private const val UNSUPPORTED_DEVICE_MESSAGE = "Thiết bị này không hỗ trợ ABI 64-bit arm64-v8a cho VieNeu-TTS"
-        private const val INCOMPLETE_MODEL_MESSAGE = "Gói VieNeu-TTS v3-Nano tải chưa đầy đủ"
-        private const val DEFAULT_ERROR_MESSAGE = "Không thể tải gói model VieNeu-TTS v3-Nano"
     }
 }

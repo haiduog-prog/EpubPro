@@ -225,12 +225,12 @@ fun AudioSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Thiết lập giọng đọc",
+                text = stringResource(R.string.audio_setup_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Chọn công nghệ, ngôn ngữ, giọng và cách EpubPro đọc nội dung.",
+                text = stringResource(R.string.audio_setup_subtitle),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
@@ -243,7 +243,7 @@ fun AudioSettingsScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text("1. Công nghệ giọng đọc", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.audio_setup_section_engine), fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -251,7 +251,7 @@ fun AudioSettingsScreen(
                         FilterChip(
                             selected = uiState.isAiVoice,
                             onClick = { viewModel.onAiVoiceToggled(true) },
-                            label = { Text("Giọng AI offline") },
+                            label = { Text(stringResource(R.string.audio_engine_ai_offline)) },
                             leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) },
                             modifier = Modifier.weight(1f),
                             colors = epubProFilterChipColors()
@@ -259,7 +259,7 @@ fun AudioSettingsScreen(
                         FilterChip(
                             selected = !uiState.isAiVoice,
                             onClick = { viewModel.onAiVoiceToggled(false) },
-                            label = { Text("Giọng hệ thống") },
+                            label = { Text(stringResource(R.string.profile_voice_system)) },
                             leadingIcon = { Icon(Icons.Default.PhoneAndroid, null, Modifier.size(18.dp)) },
                             modifier = Modifier.weight(1f),
                             colors = epubProFilterChipColors()
@@ -345,7 +345,7 @@ fun AudioSettingsScreen(
                     }
 
                     HorizontalDivider()
-                    Text("2. Ngôn ngữ và giọng", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.audio_setup_section_language), fontWeight = FontWeight.SemiBold)
                     // Xếp dọc vì tên giọng dài, chia đôi hàng ngang sẽ cắt chữ trên màn hẹp.
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -353,7 +353,9 @@ fun AudioSettingsScreen(
                     ) {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             SettingSelector(
-                                text = if (uiState.language == "en") "English" else "Tiếng Việt",
+                                text = stringResource(
+                                    if (uiState.language == "en") R.string.audio_lang_en else R.string.audio_lang_vi
+                                ),
                                 enabled = !uiState.isAiVoice,
                                 onClick = { showLanguageMenu = true }
                             )
@@ -362,14 +364,14 @@ fun AudioSettingsScreen(
                                 onDismissRequest = { showLanguageMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Tiếng Việt") },
+                                    text = { Text(stringResource(R.string.audio_lang_vi)) },
                                     onClick = {
                                         viewModel.onLanguageChanged("vi")
                                         showLanguageMenu = false
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("English") },
+                                    text = { Text(stringResource(R.string.audio_lang_en)) },
                                     onClick = {
                                         viewModel.onLanguageChanged("en")
                                         showLanguageMenu = false
@@ -439,7 +441,7 @@ fun AudioSettingsScreen(
                                     }
                                 } else {
                                     DropdownMenuItem(
-                                        text = { Text("Mặc định hệ thống") },
+                                        text = { Text(stringResource(R.string.tts_setup_system_default_voice)) },
                                         onClick = {
                                             viewModel.onVoiceSelected(null)
                                             showVoiceMenu = false
@@ -489,7 +491,7 @@ fun AudioSettingsScreen(
                     }
 
                     HorizontalDivider()
-                    Text("3. Điều chỉnh và nghe thử", fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.audio_setup_section_tuning), fontWeight = FontWeight.SemiBold)
                     SettingSlider(
                         label = stringResource(R.string.audio_speech_rate),
                         valueLabel = String.format("%.1fx", uiState.speechSpeed),
@@ -864,16 +866,16 @@ private fun AiDownloadSection(uiState: AudioSettingsUiState, onDownload: () -> U
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = when {
-                            selected == null -> "Chọn một giọng AI để tải"
-                            selected.isDownloaded -> "${selected.name} đã sẵn sàng"
-                            uiState.isDownloading -> "Đang tải ${selected.name}..."
-                            else -> "Tải ${selected.name}"
+                            selected == null -> stringResource(R.string.audio_ai_download_pick)
+                            selected.isDownloaded -> stringResource(R.string.audio_ai_download_ready, selected.name)
+                            uiState.isDownloading -> stringResource(R.string.audio_ai_download_running, selected.name)
+                            else -> stringResource(R.string.audio_ai_download_action, selected.name)
                         },
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = selected?.let { "${it.size} · sử dụng ngoại tuyến" }
-                            ?: "Không có model mặc định",
+                        text = selected?.let { stringResource(R.string.audio_ai_download_size, it.size) }
+                            ?: stringResource(R.string.audio_ai_download_none),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

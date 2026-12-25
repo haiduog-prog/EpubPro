@@ -449,7 +449,7 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                 isNetworkRequired = !ready,
                 isDownloaded = ready,
                 aiBackend = AiTtsBackend.VIENEU_TURBO,
-                description = preset.description,
+                description = preset.describe { messages.getString(it) },
             )
         }
     }

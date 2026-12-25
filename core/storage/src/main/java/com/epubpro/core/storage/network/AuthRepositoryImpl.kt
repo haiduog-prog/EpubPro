@@ -1,5 +1,7 @@
 package com.epubpro.core.storage.network
 
+import android.content.Context
+import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.AuthPreferencesManager
 import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.domain.model.AuthException
@@ -9,6 +11,7 @@ import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.User
 import com.epubpro.domain.repository.AuthRepository
 import com.google.gson.Gson
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -35,6 +38,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class AuthRepositoryImpl @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val authPreferencesManager: AuthPreferencesManager,
     private val serverPreferencesManager: ServerPreferencesManager,
     private val backendAuthApiService: BackendAuthApiService,
@@ -90,7 +94,7 @@ class AuthRepositoryImpl @Inject constructor(
                 token = accessToken,
                 refreshToken = refreshToken,
                 provider = AuthProvider.EMAIL,
-                membershipTier = "Thành viên EpubPro",
+                membershipTier = context.getString(R.string.auth_profile_membership_badge),
                 readingStreakDays = existingUser?.readingStreakDays ?: 1,
                 totalReadBooks = existingUser?.totalReadBooks ?: 0,
                 totalReadHours = existingUser?.totalReadHours ?: 0.0,
@@ -189,7 +193,7 @@ class AuthRepositoryImpl @Inject constructor(
             token = "local_jwt_${UUID.randomUUID()}",
             refreshToken = "local_refresh_${UUID.randomUUID()}",
             provider = AuthProvider.EMAIL,
-            membershipTier = "Thành viên Local Dev",
+            membershipTier = context.getString(R.string.auth_profile_membership_local),
             readingStreakDays = existingUser?.readingStreakDays ?: 1,
             totalReadBooks = existingUser?.totalReadBooks ?: 0,
             totalReadHours = existingUser?.totalReadHours ?: 0.0,
@@ -276,7 +280,7 @@ class AuthRepositoryImpl @Inject constructor(
             .filter { it.isNotBlank() }
             .joinToString(" ") { part ->
                 part.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
-            }.ifBlank { "Bạn đọc EpubPro" }
+            }.ifBlank { context.getString(R.string.auth_default_display_name) }
     }
 
     private fun getCurrentFormattedDate(): String {

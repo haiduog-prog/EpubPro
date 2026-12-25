@@ -43,9 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.domain.model.AiRule
 import com.epubpro.domain.model.AiRuleAction
@@ -110,7 +112,7 @@ fun AiVietnameseBottomSheet(
             ) {
                 Icon(Icons.Default.SmartToy, contentDescription = null)
                 Text(
-                    text = "AI thuần Việt",
+                    text = stringResource(R.string.reader_action_ai_polish),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
@@ -118,7 +120,7 @@ fun AiVietnameseBottomSheet(
                         .padding(horizontal = 10.dp)
                 )
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Đóng")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                 }
             }
             Text(
@@ -128,13 +130,21 @@ fun AiVietnameseBottomSheet(
             )
 
             Spacer(Modifier.height(20.dp))
-            Text("Cấu hình Gemini", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ai_config_title), style = MaterialTheme.typography.titleMedium)
 
             OutlinedTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
                 label = {
-                    Text(if (uiState.aiSettings.hasApiKey) "API key mới (không bắt buộc)" else "API key")
+                    Text(
+                        stringResource(
+                            if (uiState.aiSettings.hasApiKey) {
+                                R.string.ai_api_key_new_label
+                            } else {
+                                R.string.ai_api_key_label
+                            }
+                        )
+                    )
                 },
                 leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
                 visualTransformation = PasswordVisualTransformation(),
@@ -159,7 +169,7 @@ fun AiVietnameseBottomSheet(
                     value = selectedName,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Model") },
+                    label = { Text(stringResource(R.string.ai_model_label)) },
                     trailingIcon = {
                         ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelExpanded)
                     },
@@ -199,7 +209,7 @@ fun AiVietnameseBottomSheet(
                     if (uiState.isTestingAiConnection) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Text("Kiểm tra")
+                        Text(stringResource(R.string.ai_test_connection))
                     }
                 }
                 Button(
@@ -210,12 +220,12 @@ fun AiVietnameseBottomSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text("Lưu", modifier = Modifier.padding(start = 6.dp))
+                    Text(stringResource(R.string.action_save), modifier = Modifier.padding(start = 6.dp))
                 }
             }
             if (uiState.aiSettings.hasApiKey) {
                 TextButton(onClick = onClearApiKey) {
-                    Text("Xóa API key")
+                    Text(stringResource(R.string.ai_clear_api_key))
                 }
             }
 
@@ -227,7 +237,7 @@ fun AiVietnameseBottomSheet(
             }
 
             HorizontalDivider(Modifier.padding(vertical = 16.dp))
-            Text("Nội dung chương", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ai_chapter_content_title), style = MaterialTheme.typography.titleMedium)
 
             Row(
                 modifier = Modifier
@@ -240,12 +250,12 @@ fun AiVietnameseBottomSheet(
                     Button(
                         onClick = { onSelectVersion(ReaderContentVersion.ORIGINAL) },
                         modifier = Modifier.weight(1f)
-                    ) { Text("Bản gốc") }
+                    ) { Text(stringResource(R.string.ai_version_original)) }
                 } else {
                     OutlinedButton(
                         onClick = { onSelectVersion(ReaderContentVersion.ORIGINAL) },
                         modifier = Modifier.weight(1f)
-                    ) { Text("Bản gốc") }
+                    ) { Text(stringResource(R.string.ai_version_original)) }
                 }
 
                 val aiSelected = uiState.contentVersion == ReaderContentVersion.AI
@@ -254,19 +264,19 @@ fun AiVietnameseBottomSheet(
                         onClick = { onSelectVersion(ReaderContentVersion.AI) },
                         enabled = uiState.aiChapterHtml != null,
                         modifier = Modifier.weight(1f)
-                    ) { Text("AI thuần Việt") }
+                    ) { Text(stringResource(R.string.reader_action_ai_polish)) }
                 } else {
                     OutlinedButton(
                         onClick = { onSelectVersion(ReaderContentVersion.AI) },
                         enabled = uiState.aiChapterHtml != null,
                         modifier = Modifier.weight(1f)
-                    ) { Text("AI thuần Việt") }
+                    ) { Text(stringResource(R.string.reader_action_ai_polish)) }
                 }
             }
 
             if (uiState.aiCreatedWithOldConfiguration) {
                 Text(
-                    "Được tạo bằng cấu hình cũ",
+                    stringResource(R.string.ai_created_with_old_config),
                     color = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -285,8 +295,11 @@ fun AiVietnameseBottomSheet(
                         .padding(top = 14.dp)
                 )
                 Text(
-                    "Đang xử lý phần " + uiState.aiCompletedParts + "/" +
-                        uiState.aiTotalParts.coerceAtLeast(1),
+                    stringResource(
+                        R.string.ai_progress_format,
+                        uiState.aiCompletedParts,
+                        uiState.aiTotalParts.coerceAtLeast(1)
+                    ),
                     modifier = Modifier.padding(top = 6.dp)
                 )
                 OutlinedButton(
@@ -295,7 +308,7 @@ fun AiVietnameseBottomSheet(
                         .fillMaxWidth()
                         .padding(top = 8.dp)
                 ) {
-                    Text("Hủy")
+                    Text(stringResource(R.string.action_cancel))
                 }
             } else {
                 Button(
@@ -311,39 +324,59 @@ fun AiVietnameseBottomSheet(
                         .fillMaxWidth()
                         .padding(top = 14.dp)
                 ) {
-                    Text(if (uiState.aiChapterHtml == null) "Thuần Việt chương này" else "Tạo lại")
+                    Text(
+                        stringResource(
+                            if (uiState.aiChapterHtml == null) {
+                                R.string.ai_polish_chapter
+                            } else {
+                                R.string.ai_polish_again
+                            }
+                        )
+                    )
                 }
             }
 
             if ((uiState.aiChapterHtml != null || uiState.aiTotalParts > 0) && !uiState.isAiProcessing) {
                 TextButton(onClick = onDeleteChapter) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = null)
-                    Text("Xóa bản AI", modifier = Modifier.padding(start = 6.dp))
+                    Text(stringResource(R.string.ai_delete_version), modifier = Modifier.padding(start = 6.dp))
                 }
             }
 
             HorizontalDivider(Modifier.padding(vertical = 16.dp))
-            Text("Bộ quy tắc", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ai_rules_title), style = MaterialTheme.typography.titleMedium)
 
             uiState.aiRules.forEach { rule ->
                 ListItem(
                     headlineContent = { Text(rule.source) },
                     supportingContent = {
-                        val scope = if (rule.scope == AiRuleScope.GLOBAL) "Chung" else "Sách này"
+                        val scope = stringResource(
+                            if (rule.scope == AiRuleScope.GLOBAL) {
+                                R.string.ai_rule_scope_global_short
+                            } else {
+                                R.string.ai_rule_scope_book
+                            }
+                        )
                         val action = if (rule.action == AiRuleAction.KEEP) {
-                            "Giữ nguyên"
+                            stringResource(R.string.ai_rule_action_keep)
                         } else {
-                            "Thay bằng: " + rule.replacement.orEmpty()
+                            stringResource(R.string.ai_rule_replace_with_format, rule.replacement.orEmpty())
                         }
-                        Text("$scope · $action")
+                        Text(stringResource(R.string.ai_rule_summary_format, scope, action))
                     },
                     trailingContent = {
                         Row {
                             IconButton(onClick = { editRule(rule) }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Sửa quy tắc")
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = stringResource(R.string.ai_rule_edit)
+                                )
                             }
                             IconButton(onClick = { onDeleteRule(rule.id) }) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Xóa quy tắc")
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = stringResource(R.string.ai_rule_delete)
+                                )
                             }
                         }
                     }
@@ -351,7 +384,7 @@ fun AiVietnameseBottomSheet(
             }
 
             Text(
-                if (editingRule == null) "Thêm quy tắc" else "Sửa quy tắc",
+                stringResource(if (editingRule == null) R.string.ai_rule_add else R.string.ai_rule_edit),
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 12.dp)
             )
@@ -365,13 +398,13 @@ fun AiVietnameseBottomSheet(
                 FilterChip(
                     selected = ruleScope == AiRuleScope.GLOBAL,
                     onClick = { ruleScope = AiRuleScope.GLOBAL },
-                    label = { Text("Dùng chung") },
+                    label = { Text(stringResource(R.string.ai_rule_scope_global)) },
                     colors = epubProFilterChipColors()
                 )
                 FilterChip(
                     selected = ruleScope == AiRuleScope.BOOK,
                     onClick = { ruleScope = AiRuleScope.BOOK },
-                    label = { Text("Sách này") },
+                    label = { Text(stringResource(R.string.ai_rule_scope_book)) },
                     colors = epubProFilterChipColors()
                 )
             }
@@ -379,7 +412,7 @@ fun AiVietnameseBottomSheet(
             OutlinedTextField(
                 value = ruleSource,
                 onValueChange = { ruleSource = it },
-                label = { Text("Thuật ngữ") },
+                label = { Text(stringResource(R.string.ai_rule_term_label)) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -395,13 +428,13 @@ fun AiVietnameseBottomSheet(
                 FilterChip(
                     selected = ruleAction == AiRuleAction.KEEP,
                     onClick = { ruleAction = AiRuleAction.KEEP },
-                    label = { Text("Giữ nguyên") },
+                    label = { Text(stringResource(R.string.ai_rule_action_keep)) },
                     colors = epubProFilterChipColors()
                 )
                 FilterChip(
                     selected = ruleAction == AiRuleAction.REPLACE,
                     onClick = { ruleAction = AiRuleAction.REPLACE },
-                    label = { Text("Thay bằng") },
+                    label = { Text(stringResource(R.string.ai_rule_action_replace)) },
                     colors = epubProFilterChipColors()
                 )
             }
@@ -410,7 +443,7 @@ fun AiVietnameseBottomSheet(
                 OutlinedTextField(
                     value = ruleReplacement,
                     onValueChange = { ruleReplacement = it },
-                    label = { Text("Nội dung thay thế") },
+                    label = { Text(stringResource(R.string.ai_rule_replacement_label)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -422,7 +455,7 @@ fun AiVietnameseBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Phân biệt hoa/thường", modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.ai_rule_case_sensitive), modifier = Modifier.weight(1f))
                 Switch(checked = caseSensitive, onCheckedChange = { caseSensitive = it })
             }
 
@@ -435,7 +468,7 @@ fun AiVietnameseBottomSheet(
                         onClick = { editRule(null) },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Hủy sửa")
+                        Text(stringResource(R.string.ai_rule_cancel_edit))
                     }
                 }
                 Button(
@@ -452,7 +485,7 @@ fun AiVietnameseBottomSheet(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Lưu quy tắc")
+                    Text(stringResource(R.string.ai_rule_save))
                 }
             }
 

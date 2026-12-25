@@ -502,7 +502,7 @@ fun ReaderScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = "AI thuần Việt",
+                            contentDescription = stringResource(R.string.reader_action_ai_polish),
                             tint = if (isAiActive) readerAccentColor else readerContentColor
                         )
                     }
@@ -1026,7 +1026,13 @@ fun ReaderScreen(
                 onDismiss = viewModel::dismissTtsSetupBottomSheet,
                 onPreviewVoice = { draftSettings ->
                     ttsService?.speakPreview(
-                        sampleText = if (draftSettings.language == "en") "Hello, this is the selected EpubPro voice." else "Xin ch\u00e0o, \u0111\u00e2y l\u00e0 gi\u1ecdng \u0111\u1ecdc th\u1eed nghi\u1ec7m c\u1ee7a \u1ee9ng d\u1ee5ng EpubPro.",
+                        sampleText = context.getString(
+                            if (draftSettings.language == "en") {
+                                R.string.tts_preview_sample_text_en
+                            } else {
+                                R.string.tts_preview_sample_text
+                            }
+                        ),
                         settings = draftSettings
                     )
                 },
@@ -1120,7 +1126,7 @@ fun ReaderSettingsContent(
             .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
         Text(
-            "Cấu hình đọc sách",
+            stringResource(R.string.reader_settings_title),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
@@ -1128,7 +1134,10 @@ fun ReaderSettingsContent(
         Spacer(modifier = Modifier.height(20.dp))
 
         // --- SECTION 1: Chế độ đọc ---
-        SettingSectionHeader(title = "Chế độ đọc", icon = Icons.Default.MenuBook)
+        SettingSectionHeader(
+            title = stringResource(R.string.reading_defaults_section_mode),
+            icon = Icons.Default.MenuBook
+        )
         Spacer(modifier = Modifier.height(10.dp))
 
         Row(
@@ -1168,7 +1177,7 @@ fun ReaderSettingsContent(
         if (settings.isHorizontalPagination) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Tốc độ trượt lật trang: $draftPageTurnSpeedMs ms",
+                text = stringResource(R.string.page_turn_speed_format, draftPageTurnSpeedMs),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1185,15 +1194,29 @@ fun ReaderSettingsContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PAGE_TURN_SPEED_PRESETS_MS.zip(listOf("Nhanh", "Vừa", "Chậm"))
-                    .forEach { (speed, name) ->
+                val speedLabels = listOf(
+                    R.string.page_turn_speed_fast,
+                    R.string.page_turn_speed_medium,
+                    R.string.page_turn_speed_slow
+                )
+                PAGE_TURN_SPEED_PRESETS_MS.zip(speedLabels)
+                    .forEach { (speed, nameRes) ->
                         FilterChip(
                             selected = draftPageTurnSpeedMs == speed,
                             onClick = {
                                 draftPageTurnSpeedMs = speed
                                 onSettingsChanged(settings.copy(pageTurnSpeedMs = speed))
                             },
-                            label = { Text("$name (${speed}ms)", fontSize = 11.sp) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        R.string.page_turn_speed_option_format,
+                                        stringResource(nameRes),
+                                        speed
+                                    ),
+                                    fontSize = 11.sp
+                                )
+                            },
                             modifier = Modifier.weight(1f),
                             colors = epubProFilterChipColors()
                         )
@@ -1225,13 +1248,13 @@ fun ReaderSettingsContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val fonts = listOf(
-                "serif" to "Có chân",
-                "sans-serif" to "Không chân",
-                "monospace" to "Đơn cách"
+                "serif" to R.string.reading_defaults_font_serif,
+                "sans-serif" to R.string.reading_defaults_font_sans,
+                "monospace" to R.string.reading_defaults_font_mono
             )
-            fonts.forEach { (fontFamily, label) ->
+            fonts.forEach { (fontFamily, labelRes) ->
                 FontFamilyChip(
-                    label = label,
+                    label = stringResource(labelRes),
                     isSelected = settings.fontFamily.equals(fontFamily, ignoreCase = true),
                     onClick = { onSettingsChanged(settings.copy(fontFamily = fontFamily)) }
                 )
@@ -1350,7 +1373,7 @@ fun ReaderSettingsContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             ThemeChip(
-                "Sáng",
+                stringResource(R.string.reading_defaults_theme_light),
                 Color(ReaderThemeMode.LIGHT.pageColors().backgroundArgb),
                 Color(ReaderThemeMode.LIGHT.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.LIGHT
@@ -1358,7 +1381,7 @@ fun ReaderSettingsContent(
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.LIGHT))
             }
             ThemeChip(
-                "Tối",
+                stringResource(R.string.reading_defaults_theme_dark),
                 Color(ReaderThemeMode.DARK.pageColors().backgroundArgb),
                 Color(ReaderThemeMode.DARK.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.DARK
@@ -1366,7 +1389,7 @@ fun ReaderSettingsContent(
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.DARK))
             }
             ThemeChip(
-                "Sepia",
+                stringResource(R.string.reading_defaults_theme_warm),
                 Color(ReaderThemeMode.SEPIA.pageColors().backgroundArgb),
                 Color(ReaderThemeMode.SEPIA.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.SEPIA
@@ -1374,7 +1397,7 @@ fun ReaderSettingsContent(
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.SEPIA))
             }
             ThemeChip(
-                "Giấy",
+                stringResource(R.string.reading_defaults_theme_paper),
                 Color(ReaderThemeMode.PAPER.pageColors().backgroundArgb),
                 Color(ReaderThemeMode.PAPER.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.PAPER
@@ -1382,7 +1405,7 @@ fun ReaderSettingsContent(
                 onSettingsChanged(settings.copy(themeMode = ReaderThemeMode.PAPER))
             }
             ThemeChip(
-                "Đêm",
+                stringResource(R.string.reading_defaults_theme_night),
                 Color(ReaderThemeMode.MIDNIGHT.pageColors().backgroundArgb),
                 Color(ReaderThemeMode.MIDNIGHT.pageColors().textArgb),
                 settings.themeMode == ReaderThemeMode.MIDNIGHT

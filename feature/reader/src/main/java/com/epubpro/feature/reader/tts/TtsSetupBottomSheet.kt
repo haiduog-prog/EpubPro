@@ -163,10 +163,10 @@ fun TtsSetupBottomSheet(
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Thiết lập giọng đọc", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("Chọn cách EpubPro đọc nội dung. Giọng AI cần được tải trước khi sử dụng.")
+            Text(stringResource(R.string.audio_setup_title), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.tts_setup_subtitle))
 
-            Text("1. Công nghệ giọng đọc", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.audio_setup_section_engine), fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilterChip(
                     selected = isAiVoice,
@@ -178,7 +178,7 @@ fun TtsSetupBottomSheet(
                             selectedVoiceId = null
                         }
                     },
-                    label = { Text("Giọng AI") },
+                    label = { Text(stringResource(R.string.tts_voice_ai)) },
                     leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)) },
                     modifier = Modifier.weight(1f),
                     colors = epubProFilterChipColors()
@@ -191,7 +191,7 @@ fun TtsSetupBottomSheet(
                             selectedVoiceId = null
                         }
                     },
-                    label = { Text("Giọng hệ thống") },
+                    label = { Text(stringResource(R.string.profile_voice_system)) },
                     leadingIcon = { Icon(Icons.Default.PhoneAndroid, null, Modifier.size(18.dp)) },
                     modifier = Modifier.weight(1f),
                     colors = epubProFilterChipColors()
@@ -264,7 +264,7 @@ fun TtsSetupBottomSheet(
             }
 
             HorizontalDivider()
-            Text("2. Ngôn ngữ và giọng", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.audio_setup_section_language), fontWeight = FontWeight.SemiBold)
             // Xếp dọc vì tên giọng dài, chia đôi hàng ngang sẽ cắt chữ trên màn hẹp.
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.fillMaxWidth()) {
@@ -370,7 +370,7 @@ fun TtsSetupBottomSheet(
             }
 
             HorizontalDivider()
-            Text("3. Điều chỉnh và nghe thử", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.audio_setup_section_tuning), fontWeight = FontWeight.SemiBold)
             SetupSlider(
                 label = stringResource(R.string.audio_speech_rate),
                 valueText = String.format("%.1fx", speed),
@@ -439,7 +439,7 @@ fun TtsSetupBottomSheet(
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 colors = ButtonDefaults.buttonColors()
             ) {
-                Text("Bắt đầu nghe", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.tts_setup_start_listening), fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(16.dp))
         }

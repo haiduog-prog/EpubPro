@@ -176,7 +176,9 @@ class ContentFilterSettingsViewModel @Inject constructor(
 
         val error = validatePattern(pattern, currentState.isRegexMode)
         if (error != null || pattern.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = error ?: "Từ khóa không được để trống") }
+            _uiState.update {
+                it.copy(errorMessage = error ?: context.getString(R.string.content_filter_empty_pattern))
+            }
             return
         }
 

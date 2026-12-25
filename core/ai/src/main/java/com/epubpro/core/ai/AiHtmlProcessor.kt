@@ -66,12 +66,9 @@ class AiHtmlProcessor private constructor(
                 AiRuleAction.KEEP -> rule.source
                 AiRuleAction.REPLACE -> rule.replacement.orEmpty()
             }
-            require(
-                expected.isNotBlank() &&
-                    countWholeTerm(outputText, expected, rule.caseSensitive) >= sourceCount
-            ) {
-                "AI vi phạm quy tắc “${rule.source}”"
-            }
+            val followsRule = expected.isNotBlank() &&
+                countWholeTerm(outputText, expected, rule.caseSensitive) >= sourceCount
+            if (!followsRule) throw AiRuleViolationException(rule.source)
         }
     }
 

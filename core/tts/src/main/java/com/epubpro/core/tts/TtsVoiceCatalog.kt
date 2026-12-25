@@ -28,7 +28,9 @@ data class AiTtsVoiceModel(
  * @property displayName Tên hiển thị trên giao diện người dùng.
  * @property language Mã ngôn ngữ hỗ trợ (`"vi"`).
  * @property gender Giới tính giọng (`"male"` hoặc `"female"`).
- * @property description Mô tả ngắn về vùng miền và phong cách đọc.
+ * @property region Vùng miền của giọng, hoặc `null` nếu không rõ.
+ * @property style Phong cách đọc.
+ * @property isPersonal Giọng do người dùng tự lưu, không thuộc bộ giọng gốc.
  */
 data class VieNeuPresetVoiceInfo(
     val id: String,
@@ -36,8 +38,16 @@ data class VieNeuPresetVoiceInfo(
     val displayName: String,
     val language: String,
     val gender: String,
-    val description: String,
+    val region: VoiceRegion?,
+    val style: VoiceStyle,
+    val isPersonal: Boolean = false,
 )
+
+/** Vùng miền của giọng đọc. Tên hiển thị nằm trong `strings.xml`. */
+enum class VoiceRegion { NORTH, CENTRAL, SOUTH }
+
+/** Phong cách đọc của giọng. Tên hiển thị nằm trong `strings.xml`. */
+enum class VoiceStyle { NATURAL, STORYTELLING, NOVEL, NEWS }
 
 /**
  * Danh mục tập trung các giọng đọc AI offline mà EpubPro hỗ trợ (Sherpa VITS và VieNeu-TTS v3-Nano).
@@ -82,17 +92,17 @@ object TtsVoiceCatalog {
      * 11 giọng preset chính thức của gói VieNeu-TTS v3-Nano (`voices_v3_nano.json`).
      */
     val vieNeuVoices: List<VieNeuPresetVoiceInfo> = listOf(
-        vieNeuEntry("Minh Quân", "male", "Nam · Bắc · Phong cách tự nhiên"),
-        vieNeuEntry("Mạnh Dũng", "male", "Nam · Bắc · Phong cách tự nhiên"),
-        vieNeuEntry("Anh Khôi", "male", "Nam · Bắc · Phong cách kể chuyện"),
-        vieNeuEntry("Đức Trí", "male", "Nam · Bắc · Phong cách đọc truyện"),
-        vieNeuEntry("Hữu Quân", "male", "Nam · Bắc · Phong cách tin tức"),
-        vieNeuEntry("Mỹ Duyên", "female", "Nữ · Bắc · Phong cách đọc truyện"),
-        vieNeuEntry("Ái Hân", "female", "Nữ · Nam · Phong cách tin tức"),
-        vieNeuEntry("Xuân Tiên", "female", "Nữ · Bắc · Phong cách tin tức"),
-        vieNeuEntry("Mai Anh", "female", "Nữ · Bắc · Phong cách tin tức"),
-        vieNeuEntry("Trúc Ly", "female", "Nữ · Bắc · Phong cách tự nhiên"),
-        vieNeuEntry("Adam", "male", "Nam · Nam · Giọng đọc tự nhiên"),
+        vieNeuEntry("Minh Quân", "male", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        vieNeuEntry("Mạnh Dũng", "male", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        vieNeuEntry("Anh Khôi", "male", VoiceRegion.NORTH, VoiceStyle.STORYTELLING),
+        vieNeuEntry("Đức Trí", "male", VoiceRegion.NORTH, VoiceStyle.NOVEL),
+        vieNeuEntry("Hữu Quân", "male", VoiceRegion.NORTH, VoiceStyle.NEWS),
+        vieNeuEntry("Mỹ Duyên", "female", VoiceRegion.NORTH, VoiceStyle.NOVEL),
+        vieNeuEntry("Ái Hân", "female", VoiceRegion.SOUTH, VoiceStyle.NEWS),
+        vieNeuEntry("Xuân Tiên", "female", VoiceRegion.NORTH, VoiceStyle.NEWS),
+        vieNeuEntry("Mai Anh", "female", VoiceRegion.NORTH, VoiceStyle.NEWS),
+        vieNeuEntry("Trúc Ly", "female", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        vieNeuEntry("Adam", "male", VoiceRegion.SOUTH, VoiceStyle.NATURAL),
     )
 
     const val VIENEU_TURBO_PACKAGE_SIZE = "275 MB"
@@ -104,32 +114,32 @@ object TtsVoiceCatalog {
      * là khoá preset trong JSON.
      */
     val vieNeuTurboVoices: List<VieNeuPresetVoiceInfo> = listOf(
-        turboEntry("Vie_ThuyTrang", "female", "Nữ · Kể chuyện · Giọng riêng", displayName = "Thùy Trang"),
-        turboEntry("Hải Đăng", "male", "Nam · Bắc · Phong cách tự nhiên"),
-        turboEntry("Adam bựa", "male", "Nam · Bắc · Phong cách tự nhiên"),
-        turboEntry("Trúc Ly", "female", "Nữ · Bắc · Phong cách tự nhiên"),
-        turboEntry("Thiện Minh", "male", "Nam · Bắc · Phong cách kể chuyện"),
-        turboEntry("Mai Anh", "female", "Nữ · Bắc · Phong cách tin tức"),
-        turboEntry("Thùy Dung", "female", "Nữ · Nam · Phong cách tin tức"),
-        turboEntry("Thiền Tâm Đức", "male", "Nam · Bắc · Phong cách kể chuyện"),
-        turboEntry("Ngọc Huyền", "female", "Nữ · Bắc · Giọng đọc tự nhiên"),
-        turboEntry("Quang Sơn", "male", "Nam · Trung · Phong cách tự nhiên"),
-        turboEntry("Ngọc Trân", "female", "Nữ · Trung · Phong cách tự nhiên"),
-        turboEntry("Minh Đức", "male", "Nam · Bắc · Phong cách tin tức"),
-        turboEntry("Phạm Tuyên", "male", "Nam · Bắc · Phong cách tự nhiên"),
-        turboEntry("Thái Sơn", "male", "Nam · Nam · Phong cách kể chuyện"),
-        turboEntry("Xuân Vĩnh", "male", "Nam · Bắc · Phong cách tự nhiên"),
-        turboEntry("Thanh Bình", "male", "Nam · Bắc · Phong cách kể chuyện"),
-        turboEntry("Ngọc Linh", "female", "Nữ · Bắc · Phong cách kể chuyện"),
-        turboEntry("Đoan Trang", "female", "Nữ · Bắc · Phong cách tự nhiên"),
-        turboEntry("Thục Đoan", "female", "Nữ · Nam · Phong cách kể chuyện"),
-        turboEntry("Minh Triết", "male", "Nam · Nam · Phong cách tin tức"),
-        turboEntry("Mỹ Duyên", "female", "Nữ · Nam · Phong cách đọc truyện"),
-        turboEntry("Quỳnh Anh", "female", "Nữ · Bắc · Phong cách đọc truyện"),
-        turboEntry("Đức Trí", "male", "Nam · Nam · Phong cách đọc truyện"),
-        turboEntry("Kim Thanh", "female", "Nữ · Nam · Phong cách đọc truyện"),
-        turboEntry("Adam", "male", "Nam · Nam · Giọng đọc tự nhiên"),
-        turboEntry("Quốc Tuấn", "male", "Nam · Bắc · Phong cách tự nhiên"),
+        turboEntry("Vie_ThuyTrang", "female", null, VoiceStyle.STORYTELLING, displayName = "Thùy Trang", isPersonal = true),
+        turboEntry("Hải Đăng", "male", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        turboEntry("Adam bựa", "male", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        turboEntry("Trúc Ly", "female", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        turboEntry("Thiện Minh", "male", VoiceRegion.NORTH, VoiceStyle.STORYTELLING),
+        turboEntry("Mai Anh", "female", VoiceRegion.NORTH, VoiceStyle.NEWS),
+        turboEntry("Thùy Dung", "female", VoiceRegion.SOUTH, VoiceStyle.NEWS),
+        turboEntry("Thiền Tâm Đức", "male", VoiceRegion.NORTH, VoiceStyle.STORYTELLING),
+        turboEntry("Ngọc Huyền", "female", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        turboEntry("Quang Sơn", "male", VoiceRegion.CENTRAL, VoiceStyle.NATURAL),
+        turboEntry("Ngọc Trân", "female", VoiceRegion.CENTRAL, VoiceStyle.NATURAL),
+        turboEntry("Minh Đức", "male", VoiceRegion.NORTH, VoiceStyle.NEWS),
+        turboEntry("Phạm Tuyên", "male", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        turboEntry("Thái Sơn", "male", VoiceRegion.SOUTH, VoiceStyle.STORYTELLING),
+        turboEntry("Xuân Vĩnh", "male", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        turboEntry("Thanh Bình", "male", VoiceRegion.NORTH, VoiceStyle.STORYTELLING),
+        turboEntry("Ngọc Linh", "female", VoiceRegion.NORTH, VoiceStyle.STORYTELLING),
+        turboEntry("Đoan Trang", "female", VoiceRegion.NORTH, VoiceStyle.NATURAL),
+        turboEntry("Thục Đoan", "female", VoiceRegion.SOUTH, VoiceStyle.STORYTELLING),
+        turboEntry("Minh Triết", "male", VoiceRegion.SOUTH, VoiceStyle.NEWS),
+        turboEntry("Mỹ Duyên", "female", VoiceRegion.SOUTH, VoiceStyle.NOVEL),
+        turboEntry("Quỳnh Anh", "female", VoiceRegion.NORTH, VoiceStyle.NOVEL),
+        turboEntry("Đức Trí", "male", VoiceRegion.SOUTH, VoiceStyle.NOVEL),
+        turboEntry("Kim Thanh", "female", VoiceRegion.SOUTH, VoiceStyle.NOVEL),
+        turboEntry("Adam", "male", VoiceRegion.SOUTH, VoiceStyle.NATURAL),
+        turboEntry("Quốc Tuấn", "male", VoiceRegion.NORTH, VoiceStyle.NATURAL),
     )
 
     /**
@@ -214,46 +224,55 @@ object TtsVoiceCatalog {
     }
 
     /**
-     * Tạo nhanh một mục [VieNeuPresetVoiceInfo] với ID chuẩn hoá kèm prefix `"vieneu:"`.
-     *
-     * @param presetName Tên gốc của preset trong `voices_v3_nano.json`.
-     * @param gender Giới tính (`"male"` / `"female"`).
-     * @param description Mô tả giọng đọc hiển thị trên UI.
-     * @return Đối tượng [VieNeuPresetVoiceInfo] hoàn chỉnh.
-     */
-    /**
      * Tạo một mục giọng VieNeu-TTS v3 Turbo với ID chuẩn hoá kèm prefix `"vieneu-turbo:"`.
      *
      * @param presetName Khoá preset trong file JSON giọng Turbo.
      * @param gender Giới tính (`"male"` / `"female"`).
-     * @param description Mô tả giọng hiển thị trên UI.
+     * @param region Vùng miền của giọng, hoặc `null` nếu không rõ.
+     * @param style Phong cách đọc.
      * @param displayName Tên hiển thị (mặc định trùng [presetName]).
+     * @param isPersonal Giọng do người dùng tự lưu.
      * @return Đối tượng [VieNeuPresetVoiceInfo] hoàn chỉnh.
      */
     private fun turboEntry(
         presetName: String,
         gender: String,
-        description: String,
+        region: VoiceRegion?,
+        style: VoiceStyle,
         displayName: String = presetName,
+        isPersonal: Boolean = false,
     ): VieNeuPresetVoiceInfo = VieNeuPresetVoiceInfo(
         id = "${TtsSettings.VIENEU_TURBO_VOICE_ID_PREFIX}$presetName",
         presetName = presetName,
         displayName = displayName,
         language = "vi",
         gender = gender,
-        description = description,
+        region = region,
+        style = style,
+        isPersonal = isPersonal,
     )
 
+    /**
+     * Tạo nhanh một mục [VieNeuPresetVoiceInfo] với ID chuẩn hoá kèm prefix `"vieneu:"`.
+     *
+     * @param presetName Tên gốc của preset trong `voices_v3_nano.json`.
+     * @param gender Giới tính (`"male"` / `"female"`).
+     * @param region Vùng miền của giọng.
+     * @param style Phong cách đọc.
+     * @return Đối tượng [VieNeuPresetVoiceInfo] hoàn chỉnh.
+     */
     private fun vieNeuEntry(
         presetName: String,
         gender: String,
-        description: String,
+        region: VoiceRegion,
+        style: VoiceStyle,
     ): VieNeuPresetVoiceInfo = VieNeuPresetVoiceInfo(
         id = "${TtsSettings.VIENEU_VOICE_ID_PREFIX}$presetName",
         presetName = presetName,
         displayName = presetName,
         language = "vi",
         gender = gender,
-        description = description,
+        region = region,
+        style = style,
     )
 }

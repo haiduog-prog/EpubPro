@@ -15,12 +15,6 @@ import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class AiServiceException(
-    override val message: String,
-    val retryable: Boolean = false,
-    cause: Throwable? = null
-) : Exception(message, cause)
-
 @Singleton
 class GeminiClient @Inject constructor() {
     suspend fun testConnection(apiKey: String, modelId: String) = withContext(Dispatchers.IO) {
@@ -165,7 +159,7 @@ class GeminiClient @Inject constructor() {
                 if (continuation.isActive) {
                     continuation.resumeWithException(
                         AiServiceException(
-                            message = "Không thể kết nối Gemini. Hãy kiểm tra mạng và thử lại.",
+                            reason = AiErrorReason.NETWORK,
                             retryable = true,
                             cause = error
                         )
@@ -203,8 +197,9 @@ class GeminiClient @Inject constructor() {
                 }
             }
         } catch (error: Exception) {
+            // Không gắn lỗi gốc: message của JSONException chứa cả đoạn truyện, sẽ lọt vào log.
             throw AiServiceException(
-                message = "Gemini trả về dữ liệu không đúng định dạng.",
+                reason = AiErrorReason.INVALID_RESPONSE,
                 retryable = true
             )
         }
@@ -215,20 +210,15 @@ class GeminiClient @Inject constructor() {
             JSONObject(body).optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
         }.getOrNull()
         return when (code) {
-            400 -> AiServiceException(serverMessage ?: "Yêu cầu gửi tới Gemini không hợp lệ.")
-            401, 403 -> AiServiceException("API key không hợp lệ hoặc không có quyền dùng model.")
-            404 -> AiServiceException(
-                serverMessage ?: "Model đã chọn không khả dụng."
-            )
+            400 -> AiServiceException(AiErrorReason.INVALID_REQUEST, serverMessage)
+            401, 403 -> AiServiceException(AiErrorReason.INVALID_API_KEY)
+            404 -> AiServiceException(AiErrorReason.MODEL_UNAVAILABLE, serverMessage)
             408, 500, 502, 503, 504 -> AiServiceException(
-                "Gemini đang tạm thời không phản hồi. Hãy thử lại.",
+                AiErrorReason.SERVICE_UNAVAILABLE,
                 retryable = true
             )
-            429 -> AiServiceException(
-                "Đã hết hạn mức hoặc Gemini đang giới hạn số yêu cầu.",
-                retryable = true
-            )
-            else -> AiServiceException(serverMessage ?: "Gemini trả về lỗi $code.")
+            429 -> AiServiceException(AiErrorReason.QUOTA_EXCEEDED, retryable = true)
+            else -> AiServiceException(AiErrorReason.UNKNOWN, serverMessage, detail = code.toString())
         }
     }
 

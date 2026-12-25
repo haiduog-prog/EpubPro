@@ -6,6 +6,7 @@ import com.epubpro.core.database.dao.BookBibleDao
 import com.epubpro.core.database.dao.BookBibleProgressEntry
 import com.epubpro.core.database.entity.BookBibleEditionEntity
 import com.epubpro.core.storage.EpubStorageManager
+import com.epubpro.core.storage.contextWithRealStrings
 import com.epubpro.core.storage.network.*
 import com.epubpro.domain.model.*
 import com.google.gson.Gson
@@ -33,7 +34,7 @@ class BookBibleRepositoryImplTest {
 
     @Before
     fun setUp() {
-        mockContext = mock()
+        mockContext = contextWithRealStrings()
         mockApiService = mock()
         mockOnlineNovelApiService = mock()
         mockBookDao = mock()
