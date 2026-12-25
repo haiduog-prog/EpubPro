@@ -52,6 +52,14 @@
     <string name="library_search_empty_subtitle">Hãy thử một từ khóa khác.</string>
     <string name="library_delete_confirm_title">Xóa sách?</string>
     <string name="library_delete_confirm_message">Sách “%1$s” cùng tiến độ đọc, đánh dấu và dữ liệu liên quan sẽ bị xóa vĩnh viễn.</string>
+    <string name="library_select_multiple">Chọn nhiều sách</string>
+    <string name="library_selected_count">Đã chọn %1$d</string>
+    <string name="library_select_all">Chọn tất cả</string>
+    <string name="library_selection_exit">Thôi chọn sách</string>
+    <string name="library_delete_selected">Xóa sách đã chọn</string>
+    <string name="library_delete_selected_title">Xóa %1$d sách?</string>
+    <string name="library_delete_selected_more">và %1$d sách khác</string>
+    <string name="library_delete_selected_message">Sách cùng tiến độ đọc, đánh dấu và dữ liệu liên quan sẽ bị xóa vĩnh viễn.</string>
     <string name="library_delete_failed">Không thể xóa “%1$s”. Vui lòng thử lại.</string>
     <string name="library_import_success">Đã nạp sách “%1$s” thành công!</string>
     <string name="library_import_failed">Không thể nạp file sách. Vui lòng thử lại.</string>

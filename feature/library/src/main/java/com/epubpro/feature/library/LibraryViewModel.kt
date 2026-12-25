@@ -216,6 +216,9 @@ class LibraryViewModel @Inject constructor(
 
     private val _searchQuery = MutableStateFlow("")
     private val _selectedFilter = MutableStateFlow(LibraryFilter.ALL)
+
+    /** Sách đang xóa dở. Truyện dài mất khoảng một giây mỗi cuốn nên giấu khỏi kệ ngay khi người dùng đồng ý. */
+    private val deletingBookIds = MutableStateFlow(emptySet<String>())
     private val _events = Channel<UserMessage>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
     private val _uploadJobState = MutableStateFlow<ImportJobStatus?>(null)
@@ -285,10 +288,11 @@ class LibraryViewModel @Inject constructor(
     private val sortedShelf = combine(
         bookRepository.getAllBooks(),
         bookRepository.getAllReadingProgress(),
-        libraryPreferences.sort
-    ) { books, progressList, sort ->
+        libraryPreferences.sort,
+        deletingBookIds
+    ) { books, progressList, sort, deletingIds ->
         val progressMap = progressList.associateBy { it.bookId }
-        sort to books.map { book ->
+        sort to books.filterNot { it.id in deletingIds }.map { book ->
             val progress = progressMap[book.id]
             val currentChapter = if (progress != null) progress.chapterIndex + 1 else 0
             val totalChapters = if (progress != null && progress.totalChapters > 0) {
@@ -772,58 +776,69 @@ class LibraryViewModel @Inject constructor(
     }
 
     /**
-     * Xóa một cuốn sách khỏi thư viện và dọn toàn bộ dữ liệu phụ thuộc của sách.
+     * Xóa lần lượt các sách khỏi thư viện. Sách biến khỏi kệ ngay; cuốn nào lỗi thì hiện lại kèm thông báo và
+     * các cuốn còn lại vẫn được xóa tiếp.
+     *
+     * @param items Trạng thái UI của các sách cần xóa.
+     */
+    fun deleteBooks(items: List<BookItemUiState>) {
+        deletingBookIds.update { ids -> ids + items.map { it.book.id } }
+        viewModelScope.launch {
+            items.forEach { item ->
+                try {
+                    withContext(Dispatchers.IO) { deleteBookData(item.book) }
+                    // Chờ database phát danh sách mới, nếu không cuốn vừa xóa nháy lại trên kệ. Phải thôi giấu vì
+                    // truyện online tải lại sau khi xóa vẫn dùng mã cũ.
+                    bookRepository.getAllBooks().first()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    _events.send(UserMessage(R.string.library_delete_failed, listOf(item.book.title)))
+                } finally {
+                    deletingBookIds.update { it - item.book.id }
+                }
+            }
+        }
+    }
+
+    /**
+     * Xóa một cuốn sách và dọn toàn bộ dữ liệu phụ thuộc của sách.
      *
      * Luồng này xóa cache EPUB, resume snapshot, TTS snapshot/widget state, AI cache,
      * Book Bible data và bản ghi sách trong database. Nếu sách đang là snapshot TTS hiện tại,
      * broadcast nội bộ sẽ được gửi để các widget cập nhật ngay lập tức.
      *
-     * @param item Trạng thái UI chứa sách cần xóa.
+     * @param book Sách cần xóa.
      */
-    fun deleteBook(item: BookItemUiState) {
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    if (ttsPlaybackSnapshotStore.getSnapshot()?.bookId == item.book.id) {
-                        ttsPlaybackSnapshotStore.clearSnapshot()
-                        ttsWidgetStateStore.saveState(TtsWidgetState())
-                        broadcastTtsWidgetStateChanged(context)
-                    }
-                    epubEngine.deleteBookCache(item.book.filePath)
-                    snapshotStore.deleteSnapshot(item.book.id)
-                    storageManager.deleteBookFile(item.book.filePath)
-                    storageManager.deleteCoverFile(item.book.coverPath)
-                    storageManager.deleteAiBookCache(item.book.id)
-                    bookBibleRepository.deleteDataForBook(item.book.id)
-                    comicPreferencesStore.clear(item.book.id)
-                    convertDictionaryStore.clearBook(item.book.id)
-                    listeningHistoryStore.clear(item.book.id)
-                    comicTranslationStore.clearBook(item.book.id)
-                    // Các bản EPUB cũ còn sót từ những lần nối chương truyện web hoặc nhập đè.
-                    webNovelSourceStore.purgeRetiredFiles(item.book.id, null) { path ->
-                        epubEngine.deleteBookCache(path)
-                        storageManager.deleteBookFile(path)
-                        !File(path).exists()
-                    }
-                    webNovelSourceStore.clear(item.book.id)
-                    offlineComicStore.clear(item.book.id)
-                    if (item.book.id.startsWith(OnlineComicProgressStore.COMIC_BOOK_ID_PREFIX)) {
-                        val comicKey = item.book.id.removePrefix(OnlineComicProgressStore.COMIC_BOOK_ID_PREFIX)
-                        onlineComicProgressStore.clearComicKey(comicKey)
-                    }
-                    bookRepository.deleteBook(item.book.id)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                _events.send(
-                    UserMessage(
-                        textRes = R.string.library_delete_failed,
-                        formatArgs = listOf(item.book.title)
-                    )
-                )
-            }
+    private suspend fun deleteBookData(book: Book) {
+        if (ttsPlaybackSnapshotStore.getSnapshot()?.bookId == book.id) {
+            ttsPlaybackSnapshotStore.clearSnapshot()
+            ttsWidgetStateStore.saveState(TtsWidgetState())
+            broadcastTtsWidgetStateChanged(context)
         }
+        epubEngine.deleteBookCache(book.filePath)
+        snapshotStore.deleteSnapshot(book.id)
+        storageManager.deleteBookFile(book.filePath)
+        storageManager.deleteCoverFile(book.coverPath)
+        storageManager.deleteAiBookCache(book.id)
+        bookBibleRepository.deleteDataForBook(book.id)
+        comicPreferencesStore.clear(book.id)
+        convertDictionaryStore.clearBook(book.id)
+        listeningHistoryStore.clear(book.id)
+        comicTranslationStore.clearBook(book.id)
+        // Các bản EPUB cũ còn sót từ những lần nối chương truyện web hoặc nhập đè.
+        webNovelSourceStore.purgeRetiredFiles(book.id, null) { path ->
+            epubEngine.deleteBookCache(path)
+            storageManager.deleteBookFile(path)
+            !File(path).exists()
+        }
+        webNovelSourceStore.clear(book.id)
+        offlineComicStore.clear(book.id)
+        if (book.id.startsWith(OnlineComicProgressStore.COMIC_BOOK_ID_PREFIX)) {
+            val comicKey = book.id.removePrefix(OnlineComicProgressStore.COMIC_BOOK_ID_PREFIX)
+            onlineComicProgressStore.clearComicKey(comicKey)
+        }
+        bookRepository.deleteBook(book.id)
     }
 
     /**

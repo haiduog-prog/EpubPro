@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -23,8 +24,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +55,7 @@ import androidx.compose.material.icons.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
@@ -65,6 +69,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,8 +102,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -119,7 +126,9 @@ import coil.compose.AsyncImage
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.domain.model.LibrarySort
+import com.epubpro.feature.library.components.DeleteBooksDialog
 import com.epubpro.feature.library.components.GeneratedBookCover
+import com.epubpro.feature.library.components.LibrarySelectionTopBar
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanner
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -239,7 +248,12 @@ fun LibraryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddBookBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showDriveImportHelp by rememberSaveable { mutableStateOf(false) }
-    var pendingDeleteBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDeleteBookIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    // Chỉ tính cuốn đang hiện: cuốn bị bộ lọc hay ô tìm kiếm che đi thì không bị xóa mà người dùng không thấy.
+    var selectedBookIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    val isSelecting = selectedBookIds.isNotEmpty()
+    val selectedCount = uiState.books.count { it.book.id in selectedBookIds }
+    BackHandler(enabled = isSelecting) { selectedBookIds = emptySet() }
     // Giữ ID sách đang xuất qua lần tạo lại Activity khi trình chọn nơi lưu đang mở.
     var pendingExportBookId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -447,44 +461,17 @@ fun LibraryScreen(
         )
     }
 
-    pendingDeleteBookId?.let { bookId ->
-        uiState.books.firstOrNull { it.book.id == bookId }?.let { item ->
-            AlertDialog(
-                onDismissRequest = { pendingDeleteBookId = null },
-                title = {
-                    Text(
-                        text = stringResource(R.string.library_delete_confirm_title),
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
-                    Text(
-                        text = stringResource(
-                            R.string.library_delete_confirm_message,
-                            item.book.title
-                        )
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingDeleteBookId = null
-                            viewModel.deleteBook(item)
-                        }
-                    ) {
-                        Text(
-                            text = stringResource(R.string.library_delete_book),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDeleteBookId = null }) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                }
-            )
-        }
+    val booksToDelete = uiState.books.filter { it.book.id in pendingDeleteBookIds }
+    if (booksToDelete.isNotEmpty()) {
+        DeleteBooksDialog(
+            titles = booksToDelete.map { it.book.title },
+            onConfirm = {
+                pendingDeleteBookIds = emptySet()
+                selectedBookIds = emptySet()
+                viewModel.deleteBooks(booksToDelete)
+            },
+            onDismiss = { pendingDeleteBookIds = emptySet() }
+        )
     }
 
     val activeImportStatus = uiState.localImportJobStatus ?: uiState.uploadJobStatus
@@ -578,7 +565,15 @@ fun LibraryScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            if (isSelecting) {
+                LibrarySelectionTopBar(
+                    selectedCount = selectedCount,
+                    canSelectAll = selectedCount < uiState.books.size,
+                    onClose = { selectedBookIds = emptySet() },
+                    onSelectAll = { selectedBookIds = selectedBookIds + uiState.books.map { it.book.id } },
+                    onDelete = { pendingDeleteBookIds = selectedBookIds }
+                )
+            } else TopAppBar(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -629,7 +624,7 @@ fun LibraryScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            if (!isSelecting) FloatingActionButton(
                 onClick = { showAddBookBottomSheet = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -834,9 +829,18 @@ fun LibraryScreen(
                         ) { item ->
                             BookCard(
                                 item = item,
-                                onClick = { onBookClick(item.book.id, item.book.sourceFormat) },
+                                onClick = {
+                                    if (isSelecting) {
+                                        selectedBookIds = selectedBookIds.toggle(item.book.id)
+                                    } else {
+                                        onBookClick(item.book.id, item.book.sourceFormat)
+                                    }
+                                },
+                                onSelect = { selectedBookIds = selectedBookIds.toggle(item.book.id) },
+                                isSelecting = isSelecting,
+                                isSelected = item.book.id in selectedBookIds,
                                 onListen = if (item.book.sourceFormat.isComic) null else ({ onListenClick(item.book.id) }),
-                                onDelete = { pendingDeleteBookId = item.book.id },
+                                onDelete = { pendingDeleteBookIds = setOf(item.book.id) },
                                 onAddShortcut = { viewModel.addHomeScreenShortcut(item.book) },
                                 onUploadToServer = if (!item.book.sourceFormat.isComic) {
                                     { pendingUploadBook = item.book }
@@ -1080,6 +1084,14 @@ private fun SyncProgressWidget(
 }
 
 /**
+ * Thêm phần tử nếu chưa có, bỏ ra nếu đã có.
+ *
+ * @param element Phần tử cần đổi trạng thái.
+ * @return Tập mới sau khi đổi.
+ */
+private fun Set<String>.toggle(element: String): Set<String> = if (element in this) this - element else this + element
+
+/**
  * Hiển thị thẻ sách dạng danh sách nằm ngang (Horizontal List Book Card) chuẩn Stitch UI.
  *
  * @param item Dữ liệu cuốn sách và tiến độ đọc.
@@ -1089,7 +1101,11 @@ private fun SyncProgressWidget(
  * @param onAddShortcut Callback khi người dùng chọn ghim lối tắt sách ra màn hình chính.
  * @param onUploadToServer Callback khi người dùng chọn tải sách EPUB lên VPS (null nếu không hỗ trợ).
  * @param onListen Callback nghe sách ngay (null nếu sách không nghe được, như truyện tranh).
+ * @param onSelect Callback chọn hoặc bỏ chọn sách, gọi khi nhấn giữ thẻ hoặc từ menu.
+ * @param isSelecting `true` khi kệ đang ở chế độ chọn nhiều sách: thẻ hiện ô chọn thay cho menu và nút nghe.
+ * @param isSelected `true` nếu cuốn này đang được chọn.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BookCard(
     item: BookItemUiState,
@@ -1098,19 +1114,35 @@ fun BookCard(
     onExport: (BookExportFormat) -> Unit = {},
     onAddShortcut: () -> Unit = {},
     onUploadToServer: (() -> Unit)? = null,
-    onListen: (() -> Unit)? = null
+    onListen: (() -> Unit)? = null,
+    onSelect: () -> Unit = {},
+    isSelecting: Boolean = false,
+    isSelected: Boolean = false
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val exportFormat = remember(item.book.filePath) { bookExportFormat(item.book.filePath) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onLongClickLabel = stringResource(R.string.library_select_multiple),
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSelect()
+                },
+                onClick = onClick
+            )
+            .semantics { if (isSelecting) selected = isSelected },
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.08f)),
+        border = if (isSelected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.08f))
+        },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Row(
@@ -1173,7 +1205,13 @@ fun BookCard(
                             modifier = Modifier.weight(1f)
                         )
 
-                        Box {
+                        if (isSelecting) {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = null,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else Box {
                             IconButton(
                                 onClick = { showMenu = true },
                                 modifier = Modifier.size(24.dp)
@@ -1243,6 +1281,19 @@ fun BookCard(
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.AddToHomeScreen,
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.library_select_multiple)) },
+                                    onClick = {
+                                        showMenu = false
+                                        onSelect()
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Checklist,
                                             contentDescription = null
                                         )
                                     }
@@ -1375,7 +1426,7 @@ fun BookCard(
                             color = if (item.progressPercentage > 0f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (onListen != null) ListenButton(bookTitle = item.book.title, onClick = onListen)
+                    if (onListen != null && !isSelecting) ListenButton(bookTitle = item.book.title, onClick = onListen)
                 }
             }
         }

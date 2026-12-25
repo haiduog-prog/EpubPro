@@ -233,3 +233,9 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Quy tắc cũ giữ nguyên cách hoạt động. Một từ có thể có cả hai loại quy tắc: đổi chữ trước, đổi cách đọc sau. Bản sao lưu có lưu lựa chọn này.
 - Sửa kèm: bảng "Sửa quy tắc thay thế" mở lên bị che mất nút Lưu, giờ mở đủ và cuộn được.
 - Kiểm tra: 2 unit test mới, mở rộng 2 test sao lưu; trên máy (giọng câm) đặt "xa" → "XYZ": giọng đọc nhận "XYZ", chữ trên trang và tên chương vẫn là "xa"; sửa và tắt lựa chọn trong Cài đặt lưu đúng. Chưa nghe bằng giọng thật.
+
+### 34. Chọn nhiều sách trên kệ để xóa một lần
+- Nhấn giữ một cuốn (hoặc menu ⋮ → "Chọn nhiều sách") để vào chế độ chọn, chạm để chọn thêm, có nút "Chọn tất cả". Gõ tên vào ô tìm kiếm hay chọn bộ lọc rồi "Chọn tất cả" là gom được cả loạt bản trùng.
+- Trước khi xóa, app liệt kê tên các cuốn sắp mất. Cuốn đang bị ô tìm kiếm hoặc bộ lọc che đi thì không bị xóa, dù đã chọn từ trước.
+- Sách biến khỏi kệ ngay khi bạn đồng ý; trước đây truyện vài nghìn chương nằm lại thêm khoảng một giây như chưa xóa. Xóa lỗi cuốn nào thì cuốn đó hiện lại kèm thông báo.
+- Kiểm tra: trên máy chọn và xóa 11 rồi 5 sách thử, file và dữ liệu của chúng mất hẳn, các cuốn khác còn nguyên; phím Quay lại thoát chế độ chọn. Phần này không có unit test riêng.
