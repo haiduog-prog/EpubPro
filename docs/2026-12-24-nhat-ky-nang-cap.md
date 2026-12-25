@@ -251,3 +251,21 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Cố ý để lại trong code, vì không phải chữ của giao diện hoặc đổi là hỏng: log, mẫu nhận dạng tên chương, từ khóa so khớp của Book Bible, câu lệnh gửi cho AI, tên riêng của giọng đọc, tên "Chương N" app tự đặt lúc nhập sách (được lưu vào sách), dữ liệu xem trước, và ký hiệu như "←", "1.2x".
 - Còn lại: màn đọc online và màn chi tiết truyện online vẫn hiện nguyên câu lỗi do mạng hoặc máy chủ trả về.
 - Kiểm tra: quét lại toàn bộ code bằng script; 4 unit test mới, sửa 5 file test cũ; trên máy so ảnh trước và sau của các màn cài đặt.
+
+### 37. Reader và màn nghe dựng lại ít hơn
+- Lật trang, cuộn hoặc nghe tới câu mới thì chỉ dựng lại chỗ có số hay chữ đổi (số trang, thanh trượt, câu đang đọc). Trước đây mỗi lần như vậy gần như dựng lại cả màn. Giao diện và cách dùng không đổi.
+- Số đo trên máy thử, bản release, trước → sau (thời gian máy dựng giao diện / số hàm Compose phải chạy lại):
+
+| Thao tác | Thời gian | Số hàm |
+|---|---|---|
+| Lật 12 trang | 37 → 12 ms | 1128 → 168 |
+| Nghe 12 giây, thanh nghe nhỏ | 121 → 24 ms | 4198 → 444 |
+| Nghe 12 giây, trình phát toàn màn | 358 → 132 ms | 16705 → 2964 |
+| Mở kệ sách 12 giây lúc đang nghe | 137 → 18 ms | 7254 → 426 |
+| Bật tắt thanh công cụ 6 lần | 290 → 262 ms | 5682 → 2928 |
+| Sang chương 4 lần | 106 → 88 ms | 4587 → 2197 |
+| Cuộn dọc 8 lần (bản debug) | 88 → 21 ms | 752 → 60 |
+
+- Đây là phần việc của giao diện, không phải toàn bộ độ mượt: số khung hình trễ ở trình phát dao động nhiều giữa các lượt đo nên chưa kết luận là mượt hơn. Chuyển qua lại 4 tab ở thanh dưới không đổi.
+- Cho người viết code: kiểu dữ liệu nằm ở module không dùng Compose mà truyền vào composable thì thêm vào `build-logic/compose-stability.conf`, nếu không phần đó lại bị dựng lại mỗi lần.
+- Kiểm tra: 6 unit test mới; trên máy so ảnh thanh công cụ, trình phát, thanh nghe nhỏ và thử chuyển chương hai chiều.

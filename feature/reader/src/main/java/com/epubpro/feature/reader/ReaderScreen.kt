@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,34 +26,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Headset
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NavigateBefore
-import androidx.compose.material.icons.filled.NavigateNext
 import androidx.compose.material.icons.filled.Nightlight
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Undo
-import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
@@ -62,14 +46,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DividerDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import android.widget.Toast
@@ -78,12 +58,11 @@ import com.epubpro.feature.reader.filter.ReplaceTextBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,6 +70,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -106,7 +86,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -138,15 +117,16 @@ import com.epubpro.feature.reader.toc.TocBottomSheet
 import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.ListeningHistorySheet
 import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
-import com.epubpro.feature.reader.tts.TtsMiniPlayerBar
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
 import com.epubpro.feature.reader.webview.EpubProWebView
 import com.epubpro.domain.model.Bookmark
+import com.epubpro.feature.reader.webview.ReaderOpeningPosition
 import com.epubpro.feature.reader.webview.ReaderTextPosition
 import com.epubpro.feature.reader.webview.rememberReaderChapterNavigator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -160,8 +140,11 @@ fun ReaderScreen(
     onTextJumpHandled: () -> Unit = {},
     viewModel: ReaderViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val minutesLeft by viewModel.minutesLeftInChapter.collectAsState()
+    // Vị trí trang và câu đang nghe đổi liên tục, nên cả màn chỉ vẽ lại khi phần còn lại của trạng thái đổi.
+    // Thành phần nào cần hai thứ đó thì đọc liveState ngay trong nó, không đọc qua uiState.
+    val liveState = viewModel.uiState.collectAsState()
+    val uiState by remember { derivedStateOf(ReaderFramePolicy) { liveState.value } }
+    val minutesLeft = viewModel.minutesLeftInChapter.collectAsState()
     val chapterNavigator = rememberReaderChapterNavigator()
     var showTocDrawer by remember { mutableStateOf(false) }
     val isBookReady = !uiState.isLoading && uiState.chapters.isNotEmpty()
@@ -175,7 +158,6 @@ fun ReaderScreen(
         displayChapterNumber(uiState.chapters, uiState.currentChapterIndex)
     }
     var showSettingsSheet by remember { mutableStateOf(false) }
-    var showReaderOverflowMenu by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val hostView = LocalView.current
@@ -262,19 +244,17 @@ fun ReaderScreen(
         uiState.bookBookmarks.filter { it.chapterIndex == uiState.currentChapterIndex }
     }
     var bookmarksOnPage by remember { mutableStateOf(emptyList<Bookmark>()) }
-    // Chỉ hỏi trang khi nút dấu trang đang hiện; các khóa còn lại đổi mỗi khi trang báo vị trí mới.
-    LaunchedEffect(
-        uiState.showControls,
-        chapterBookmarks,
-        uiState.currentCfi,
-        uiState.currentPageInChapter,
-        uiState.totalPagesInChapter
-    ) {
+    // Chỉ hỏi trang khi nút dấu trang đang hiện, và hỏi lại mỗi khi trang báo vị trí mới.
+    LaunchedEffect(uiState.showControls, chapterBookmarks) {
         if (!uiState.showControls) return@LaunchedEffect
         val places = chapterBookmarks.map {
             ReaderTextPosition.fromLocator(it.cfi) ?: ReaderTextPosition(paragraphIndex = 0, fraction = 0f)
         }
-        bookmarksOnPage = chapterNavigator.findPlacesOnPage(places).map(chapterBookmarks::get)
+        snapshotFlow {
+            liveState.value.let { Triple(it.currentCfi, it.currentPageInChapter, it.totalPagesInChapter) }
+        }.collectLatest {
+            bookmarksOnPage = chapterNavigator.findPlacesOnPage(places).map(chapterBookmarks::get)
+        }
     }
 
     val isChapterShown = !uiState.isLoading && uiState.displayedChapterHtml.isNotEmpty()
@@ -369,12 +349,6 @@ fun ReaderScreen(
             }
         } else if (uiState.chapters.isNotEmpty()) {
             if (uiState.displayedChapterHtml.isNotEmpty()) {
-                val activeTtsChunk = when (val state = uiState.ttsPlayerState) {
-                    is TtsPlayerState.Preparing -> state.currentChunk
-                    is TtsPlayerState.Playing -> state.currentChunk
-                    is TtsPlayerState.Paused -> state.currentChunk
-                    else -> null
-                }
                 val chapterHighlights = remember(uiState.bookHighlights, uiState.currentChapterIndex) {
                     uiState.bookHighlights.filter { it.chapterIndex == uiState.currentChapterIndex }
                 }
@@ -389,15 +363,19 @@ fun ReaderScreen(
                     hasPreviousChapter = uiState.currentChapterIndex > 0,
                     hasNextChapter = uiState.currentChapterIndex < uiState.chapters.lastIndex || uiState.isWebNovel,
                     canOpenNextChapter = { viewModel.canGoToAdjacentChapter(forward = true) },
-                    initialPage = uiState.initialPageRequest,
-                    initialVisibleParagraphIndex = uiState.firstVisibleParagraphIndex,
-                    initialVisibleParagraphFraction = uiState.firstVisibleParagraphFraction,
+                    openingPosition = {
+                        ReaderOpeningPosition(
+                            page = liveState.value.initialPageRequest,
+                            paragraphIndex = liveState.value.firstVisibleParagraphIndex,
+                            paragraphFraction = liveState.value.firstVisibleParagraphFraction
+                        )
+                    },
                     chapterReloadToken = uiState.chapterReloadToken,
                     settings = uiState.settings,
                     pageBackgroundColor = readerBgColor.toArgb(),
                     accentColor = readerAccentColor.toArgb(),
                     filterPreferences = uiState.filterPreferences,
-                    activeTtsChunk = activeTtsChunk,
+                    activeTtsChunk = { liveState.value.ttsPlayerState.activeChunk },
                     onPageTapped = viewModel::toggleControls,
                     onPageChanged = viewModel::updatePageMetrics,
                     onNextChapter = viewModel::nextChapter,
@@ -467,172 +445,28 @@ fun ReaderScreen(
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            TopAppBar(
-                windowInsets = WindowInsets.statusBars,
-                title = {
-                    Text(
-                        text = uiState.book?.title ?: stringResource(R.string.reader_loading),
-                        // Năm nút bên phải chỉ chừa chỗ hẹp nên tên truyện cần hai dòng chữ nhỏ.
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+            ReaderTopBar(
+                title = uiState.book?.title,
+                isAiActive = uiState.contentVersion == ReaderContentVersion.AI || uiState.isAiProcessing,
+                isListening = uiState.isTtsSpeaking,
+                isBookmarked = bookmarksOnPage.isNotEmpty(),
+                isWebNovel = uiState.isWebNovel,
+                isLoadingMoreChapters = uiState.isAppendingChapters,
+                containerColor = readerBarBgColor,
+                contentColor = readerContentColor,
+                accentColor = readerAccentColor,
+                onNavigateBack = onNavigateBack,
+                onAiClick = viewModel::openAiBottomSheet,
+                onListenClick = viewModel::onTtsIconButtonClicked,
+                onBookmarkClick = { viewModel.toggleBookmark(bookmarksOnPage) },
+                onTocClick = { showTocDrawer = true },
+                onSearchClick = { uiState.book?.let { onOpenSearch(it.id, null) } },
+                onBookBibleClick = {
+                    onOpenBookBible(uiState.book?.id.orEmpty(), uiState.currentChapterIndex + 1)
                 },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            Icons.Default.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back)
-                        )
-                    }
-                },
-                actions = {
-                    val isAiActive = uiState.contentVersion == ReaderContentVersion.AI ||
-                        uiState.isAiProcessing
-                    IconButton(
-                        onClick = viewModel::openAiBottomSheet,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = if (isAiActive) {
-                                readerAccentColor.copy(alpha = 0.16f)
-                            } else {
-                                Color.Transparent
-                            }
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = stringResource(R.string.reader_action_ai_polish),
-                            tint = if (isAiActive) readerAccentColor else readerContentColor
-                        )
-                    }
-                    IconButton(
-                        onClick = { viewModel.onTtsIconButtonClicked() },
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = if (uiState.isTtsSpeaking) {
-                                readerAccentColor.copy(alpha = 0.16f)
-                            } else {
-                                Color.Transparent
-                            }
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Headset,
-                            contentDescription = stringResource(R.string.reader_tts),
-                            tint = if (uiState.isTtsSpeaking) readerAccentColor else readerContentColor
-                        )
-                    }
-                    IconButton(onClick = { viewModel.toggleBookmark(bookmarksOnPage) }) {
-                        val isBookmarked = bookmarksOnPage.isNotEmpty()
-                        Icon(
-                            imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = stringResource(
-                                if (isBookmarked) R.string.reader_remove_bookmark else R.string.reader_save_bookmark
-                            ),
-                            tint = if (isBookmarked) readerAccentColor else readerContentColor
-                        )
-                    }
-                    IconButton(onClick = { showTocDrawer = true }) {
-                        Icon(
-                            Icons.Default.List,
-                            contentDescription = stringResource(R.string.reader_toc)
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { showReaderOverflowMenu = true }) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = stringResource(R.string.reader_more_options)
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showReaderOverflowMenu,
-                            onDismissRequest = { showReaderOverflowMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.reader_search_in_book)) },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                onClick = {
-                                    showReaderOverflowMenu = false
-                                    uiState.book?.let { onOpenSearch(it.id, null) }
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.book_bible_menu_action)) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.AutoStories,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showReaderOverflowMenu = false
-                                    val bookId = uiState.book?.id ?: ""
-                                    val chapterNumber = uiState.currentChapterIndex + 1
-                                    onOpenBookBible(bookId, chapterNumber)
-                                }
-                            )
-                            if (uiState.isWebNovel) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                if (uiState.isAppendingChapters) {
-                                                    R.string.reader_web_chapters_loading
-                                                } else {
-                                                    R.string.reader_web_load_more
-                                                }
-                                            )
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.CloudDownload,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    enabled = !uiState.isAppendingChapters,
-                                    onClick = {
-                                        showReaderOverflowMenu = false
-                                        viewModel.loadMoreWebChapters()
-                                    }
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.convert_menu_action)) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.Translate,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showReaderOverflowMenu = false
-                                    viewModel.openConvertSheet()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.reader_display_settings)) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Default.FormatSize,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showReaderOverflowMenu = false
-                                    showSettingsSheet = true
-                                }
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = readerBarBgColor,
-                    titleContentColor = readerContentColor,
-                    actionIconContentColor = readerContentColor,
-                    navigationIconContentColor = readerContentColor
-                )
+                onLoadMoreChaptersClick = viewModel::loadMoreWebChapters,
+                onConvertClick = viewModel::openConvertSheet,
+                onDisplaySettingsClick = { showSettingsSheet = true }
             )
         }
 
@@ -646,107 +480,36 @@ fun ReaderScreen(
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { if (it.height > 0) bottomBarHeightPx = it.height }
         ) {
-            Surface(
-                color = readerBarBgColor,
+            ReaderBottomBar(
+                liveState = liveState,
+                minutesLeft = minutesLeft,
+                chapterNumber = chapterNumber,
+                returnChapterNumber = uiState.activeReturnPoint?.let { point ->
+                    remember(uiState.chapters, point) { displayChapterNumber(uiState.chapters, point.chapterIndex) }
+                },
+                showProgress = uiState.settings.showStatusBar,
+                hasPreviousChapter = uiState.currentChapterIndex > 0,
+                hasNextChapter = uiState.currentChapterIndex < uiState.chapters.size - 1 || uiState.isWebNovel,
+                containerColor = readerBarBgColor,
                 contentColor = readerContentColor,
-                tonalElevation = 8.dp,
-                shadowElevation = 4.dp,
-                modifier = Modifier.navigationBarsPadding()
-            ) {
-                Column {
-                    uiState.activeReturnPoint?.let { point ->
-                        ReturnPointBar(
-                            chapterNumber = remember(uiState.chapters, point) {
-                                displayChapterNumber(uiState.chapters, point.chapterIndex)
-                            },
-                            accentColor = readerAccentColor,
-                            onClick = viewModel::returnToReadingPoint
-                        )
+                accentColor = readerAccentColor,
+                onReturnClick = viewModel::returnToReadingPoint,
+                // Đi qua màn che PixelCopy của WebView để không nháy trắng khi nạp chương mới.
+                onPreviousChapter = {
+                    if (viewModel.canGoToAdjacentChapter(forward = false) && !chapterNavigator.goToPreviousChapter()) {
+                        viewModel.previousChapter()
                     }
-                    val progressText = when {
-                        !uiState.settings.isHorizontalPagination -> stringResource(
-                            R.string.reader_chapter_progress_format,
-                            uiState.currentChapterIndex + 1,
-                            uiState.chapters.size.coerceAtLeast(1)
-                        )
-                        // Chương vừa commit trong DOM, JS chưa đo xong số trang: không hiện "1 / 1".
-                        uiState.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES -> stringResource(
-                            R.string.reader_chapter_number_format,
-                            chapterNumber
-                        )
-                        else -> stringResource(
-                            R.string.reader_page_chapter_progress_format,
-                            uiState.currentPageInChapter,
-                            uiState.totalPagesInChapter,
-                            chapterNumber
-                        )
+                },
+                onNextChapter = {
+                    // Chương chưa có thì không tạo màn che chuyển chương, chỉ yêu cầu lấy từ trang nguồn.
+                    if (!viewModel.canGoToAdjacentChapter(forward = true) || !chapterNavigator.goToNextChapter()) {
+                        viewModel.nextChapter()
                     }
-                    if (uiState.settings.showStatusBar) {
-                        Text(
-                            text = withTimeLeft(progressText, minutesLeft),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            // Đi qua màn che PixelCopy của WebView để không nháy trắng khi nạp chương mới.
-                            onClick = {
-                                if (viewModel.canGoToAdjacentChapter(forward = false) &&
-                                    !chapterNavigator.goToPreviousChapter()
-                                ) {
-                                    viewModel.previousChapter()
-                                }
-                            },
-                            enabled = uiState.currentChapterIndex > 0
-                        ) {
-                            Icon(
-                                Icons.Default.NavigateBefore,
-                                contentDescription = stringResource(R.string.reader_prev_chapter)
-                            )
-                        }
-
-                        ChapterPageSlider(
-                            currentPage = uiState.currentPageInChapter,
-                            totalPages = uiState.totalPagesInChapter,
-                            accentColor = readerAccentColor,
-                            trackColor = readerContentColor.copy(alpha = 0.2f),
-                            onJumpStarted = viewModel::onPageJumpStarted,
-                            onPageChange = chapterNavigator::goToPage,
-                            onJumpFinished = viewModel::onPageJumpFinished,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 8.dp)
-                        )
-                        IconButton(
-                            onClick = {
-                                // Chương chưa có thì không tạo màn che chuyển chương, chỉ yêu cầu lấy từ trang nguồn.
-                                if (!viewModel.canGoToAdjacentChapter(forward = true) ||
-                                    !chapterNavigator.goToNextChapter()
-                                ) {
-                                    viewModel.nextChapter()
-                                }
-                            },
-                            enabled = uiState.currentChapterIndex < uiState.chapters.size - 1 || uiState.isWebNovel
-                        ) {
-                            Icon(
-                                Icons.Default.NavigateNext,
-                                contentDescription = stringResource(R.string.reader_next_chapter)
-                            )
-                        }
-                    }
-                }
-            }
+                },
+                onJumpStarted = viewModel::onPageJumpStarted,
+                onPageChange = chapterNavigator::goToPage,
+                onJumpFinished = viewModel::onPageJumpFinished
+            )
         }
 
         AnimatedVisibility(
@@ -755,24 +518,11 @@ fun ReaderScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomEnd)
         ) {
-            val progressText = when {
-                !uiState.settings.isHorizontalPagination -> stringResource(
-                    R.string.reader_chapter_progress_format,
-                    uiState.currentChapterIndex + 1,
-                    uiState.chapters.size.coerceAtLeast(1)
-                )
-                uiState.totalPagesInChapter <= UNKNOWN_TOTAL_PAGES -> stringResource(
-                    R.string.reader_chapter_number_format,
-                    chapterNumber
-                )
-                else -> stringResource(
-                    R.string.reader_page_progress_format,
-                    uiState.currentPageInChapter,
-                    uiState.totalPagesInChapter
-                )
-            }
-            Text(
-                text = withTimeLeft(progressText, minutesLeft),
+            ReaderProgressText(
+                liveState = liveState,
+                minutesLeft = minutesLeft,
+                chapterNumber = chapterNumber,
+                showChapterWithPage = false,
                 color = readerContentColor.copy(alpha = 0.7f),
                 textAlign = TextAlign.End,
                 modifier = Modifier
@@ -999,7 +749,8 @@ fun ReaderScreen(
             )
         }
         // Floating Mini Player Bar at bottom
-        if (!uiState.showTtsPlayerScreen && uiState.ttsPlayerState !is TtsPlayerState.Idle) {
+        val hasListeningSession = liveState.select { it.ttsPlayerState !is TtsPlayerState.Idle }
+        if (!uiState.showTtsPlayerScreen && hasListeningSession) {
             // Thanh dưới cao thấp tùy có dòng "Về chỗ vừa đọc" hay không, nên đặt thanh nghe theo chiều cao thật.
             val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
             Box(
@@ -1007,8 +758,8 @@ fun ReaderScreen(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = if (uiState.showControls) bottomBarHeight else 12.dp)
             ) {
-                TtsMiniPlayerBar(
-                    playerState = uiState.ttsPlayerState,
+                ReaderMiniPlayerBar(
+                    liveState = liveState,
                     onExpand = viewModel::openTtsPlayerScreen,
                     onPlayPause = { viewModel.toggleTtsPlayback(ttsService) },
                     onClose = { viewModel.stopTtsPlayback(ttsService) }
@@ -1053,21 +804,22 @@ fun ReaderScreen(
                 val sleepTimer by remember(ttsService) {
                     ttsService?.sleepTimerState ?: MutableStateFlow(SleepTimerState())
                 }.collectAsState()
-                val listeningChapterIndex = when (val state = uiState.ttsPlayerState) {
-                    is TtsPlayerState.Preparing -> state.chapterIndex
-                    is TtsPlayerState.Playing -> state.chapterIndex
-                    is TtsPlayerState.Paused -> state.chapterIndex
+                val playerState = liveState.select { it.ttsPlayerState }
+                val listeningChapterIndex = when (playerState) {
+                    is TtsPlayerState.Preparing -> playerState.chapterIndex
+                    is TtsPlayerState.Playing -> playerState.chapterIndex
+                    is TtsPlayerState.Paused -> playerState.chapterIndex
                     else -> uiState.currentChapterIndex
                 }
                 // Đã nghe xong hoặc chưa nghe: service còn giữ số liệu của chương cũ, và chuyển chương là việc của màn đọc.
-                val isListening = uiState.ttsPlayerState !is TtsPlayerState.Idle
+                val isListening = playerState !is TtsPlayerState.Idle
                 TtsAudioPlayerScreen(
                     bookTitle = uiState.book?.title ?: stringResource(R.string.tts_default_book_title),
                     author = uiState.book?.displayAuthor.orEmpty(),
                     coverPath = uiState.book?.coverPath,
                     chapterTitle = uiState.chapters.getOrNull(listeningChapterIndex)?.title.orEmpty(),
                     hasNextChapter = listeningChapterIndex < uiState.chapters.lastIndex,
-                    playerState = uiState.ttsPlayerState,
+                    playerState = playerState,
                     settings = uiState.ttsSettings,
                     sleepTimer = sleepTimer,
                     timeline = { ttsService?.takeIf { isListening }?.timeline() ?: TtsTimeline() },
@@ -1554,36 +1306,3 @@ fun RowScope.ThemeChip(
         }
     }
 }
-
-/**
- * Dòng mời quay về chỗ đang đọc sau khi nhảy bằng mục lục hoặc tìm kiếm, nằm trên thanh dưới của Reader.
- *
- * @param chapterNumber Số chương của chỗ vừa đọc.
- * @param accentColor Màu nhấn theo giao diện đọc.
- * @param onClick Gọi khi người đọc muốn quay về.
- */
-@Composable
-private fun ReturnPointBar(chapterNumber: Int, accentColor: Color, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        colors = ButtonDefaults.textButtonColors(contentColor = accentColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-    ) {
-        Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(stringResource(R.string.reader_return_point, chapterNumber))
-    }
-}
-
-/**
- * Thêm thời gian ước lượng còn lại của chương vào dòng tiến độ.
- *
- * @param progress Dòng tiến độ, ví dụ "Trang 3 / 12".
- * @param minutesLeft Số phút còn lại, `null` khi chưa ước lượng được.
- * @return Dòng để hiện ở chân trang.
- */
-@Composable
-private fun withTimeLeft(progress: String, minutesLeft: Int?): String =
-    minutesLeft?.let { stringResource(R.string.reader_time_left_format, progress, it) } ?: progress

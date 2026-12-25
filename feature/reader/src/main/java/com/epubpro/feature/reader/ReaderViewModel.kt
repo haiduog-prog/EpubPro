@@ -37,6 +37,7 @@ import android.content.Intent
 import android.util.Log
 import android.util.LruCache
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -84,6 +85,7 @@ import com.epubpro.domain.model.ListeningMark
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
+import com.epubpro.domain.model.withoutClock
 import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookRepository
@@ -476,6 +478,9 @@ private data class ChapterHtmlBundle(
     val next: String?
 )
 
+// @Stable: mọi thứ công khai đổi được đều là StateFlow. Nhờ vậy Compose giữ lại các lambda gọi ViewModel này, và
+// trang đọc cùng các thanh không vẽ lại mỗi khi một phần khác của màn đổi.
+@Stable
 @HiltViewModel
 class ReaderViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -733,7 +738,7 @@ class ReaderViewModel @Inject constructor(
 
                     _uiState.update {
                         it.copy(
-                            ttsPlayerState = stateToEmit,
+                            ttsPlayerState = stateToEmit.withoutClock(),
                             isTtsSpeaking = stateToEmit is TtsPlayerState.Playing ||
                                     stateToEmit is TtsPlayerState.Preparing
                         )

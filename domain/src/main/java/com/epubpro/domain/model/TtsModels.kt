@@ -244,6 +244,16 @@ sealed class TtsPlayerState {
 }
 
 /**
+ * Bỏ vị trí phát, phần dịch vụ đọc cập nhật mỗi giây. Màn hình giữ trạng thái này thì chỉ vẽ lại khi sang câu khác
+ * hoặc khi phát và tạm dừng; nơi cần đồng hồ thì hỏi thẳng dịch vụ đọc.
+ *
+ * @receiver Trạng thái nhận từ dịch vụ đọc.
+ * @return Trạng thái giống hệt nhưng không kèm vị trí phát.
+ */
+fun TtsPlayerState.withoutClock(): TtsPlayerState =
+    if (this is TtsPlayerState.Playing) copy(progressMs = 0L, totalMs = 0L) else this
+
+/**
  * Lựa chọn hẹn giờ tắt.
  *
  * @property minutes Số phút nghe trước khi dừng; 0 khi lựa chọn không tính theo phút.

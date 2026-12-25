@@ -90,12 +90,10 @@ fun TtsAudioPlayerScreen(
     onSeek: (positionMs: Long) -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
     val bgColor = MaterialTheme.colorScheme.background
     val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
 
     val (currentChunkIndex, totalChunks, currentChunkText) = remember(playerState) {
         when (playerState) {
@@ -118,103 +116,11 @@ fun TtsAudioPlayerScreen(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header Top Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onCollapse) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.reader_minimize),
-                        tint = onSurfaceVariantColor,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = stringResource(R.string.tts_player_header),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = onSurfaceVariantColor,
-                    letterSpacing = 1.sp
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                IconButton(onClick = onOpenHistory) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = stringResource(R.string.listening_history_title),
-                        tint = onSurfaceVariantColor
-                    )
-                }
-            }
+            PlayerHeader(onCollapse = onCollapse, onOpenHistory = onOpenHistory)
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Book Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = surfaceColor),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = bookTitle,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = onSurfaceColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (author.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = author,
-                                fontSize = 13.sp,
-                                color = onSurfaceVariantColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(16.dp))
-
-                    // Ảnh bìa phủ lên biểu tượng sách, nên bìa thiếu hoặc hỏng vẫn còn biểu tượng.
-                    Box(
-                        modifier = Modifier
-                            .width(80.dp)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(primaryContainerColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Book,
-                            contentDescription = null,
-                            tint = primaryColor,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        if (!coverPath.isNullOrBlank()) {
-                            AsyncImage(
-                                model = coverPath,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-            }
+            BookCard(title = bookTitle, author = author, coverPath = coverPath)
 
             Spacer(modifier = Modifier.height(20.dp))
 
@@ -311,72 +217,230 @@ fun TtsAudioPlayerScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Playback Control Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onSkipPrevious) {
-                    Icon(
-                        imageVector = Icons.Default.SkipPrevious,
-                        contentDescription = stringResource(R.string.tts_action_prev),
-                        modifier = Modifier.size(36.dp),
-                        tint = onSurfaceColor
-                    )
-                }
-
-                val isPlayingOrPreparing = playerState is TtsPlayerState.Playing ||
-                    playerState is TtsPlayerState.Preparing
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(primaryColor)
-                        .clickable { onPlayPause() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isPlayingOrPreparing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlayingOrPreparing) stringResource(R.string.tts_action_pause) else stringResource(R.string.tts_action_play),
-                        tint = onPrimaryColor,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-
-                IconButton(onClick = onSkipNext) {
-                    Icon(
-                        imageVector = Icons.Default.SkipNext,
-                        contentDescription = stringResource(R.string.tts_action_next),
-                        modifier = Modifier.size(36.dp),
-                        tint = onSurfaceColor
-                    )
-                }
-            }
+            PlaybackButtons(
+                isPlaying = playerState is TtsPlayerState.Playing || playerState is TtsPlayerState.Preparing,
+                onSkipPrevious = onSkipPrevious,
+                onPlayPause = onPlayPause,
+                onSkipNext = onSkipNext
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Bottom Quick Actions Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+            QuickActions(
+                speed = settings.speed,
+                isAiVoice = settings.isAiVoice,
+                sleepTimer = sleepTimer,
+                onOpenSetup = onOpenSetup,
+                onSelectSleepTimer = onSelectSleepTimer
+            )
+        }
+    }
+}
+
+/**
+ * Hàng trên cùng: nút thu nhỏ, tiêu đề và nút lịch sử nghe.
+ *
+ * @param onCollapse Thu nhỏ màn nghe.
+ * @param onOpenHistory Mở lịch sử nghe.
+ */
+@Composable
+private fun PlayerHeader(onCollapse: () -> Unit, onOpenHistory: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onCollapse) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.reader_minimize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = stringResource(R.string.tts_player_header),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 1.sp
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        IconButton(onClick = onOpenHistory) {
+            Icon(
+                imageVector = Icons.Default.History,
+                contentDescription = stringResource(R.string.listening_history_title),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Thẻ tên sách, tác giả và ảnh bìa.
+ *
+ * @param title Tên sách.
+ * @param author Tác giả, rỗng khi chưa rõ.
+ * @param coverPath Đường dẫn ảnh bìa, `null` khi sách không có bìa.
+ */
+@Composable
+private fun BookCard(title: String, author: String, coverPath: String?) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (author.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = author,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            // Ảnh bìa phủ lên biểu tượng sách, nên bìa thiếu hoặc hỏng vẫn còn biểu tượng.
+            Box(
+                modifier = Modifier
+                    .width(80.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
             ) {
-                QuickAction(
-                    icon = Icons.Default.Speed,
-                    label = String.format("%.1fx", settings.speed),
-                    onClick = onOpenSetup
+                Icon(
+                    imageVector = Icons.Default.Book,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
                 )
-                QuickAction(
-                    icon = Icons.Default.RecordVoiceOver,
-                    label = stringResource(if (settings.isAiVoice) R.string.tts_voice_ai else R.string.profile_voice_system),
-                    onClick = onOpenSetup,
-                    // Tên giọng nhường chỗ trước khi màn hẹp hoặc chữ lớn.
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                SleepTimerButton(state = sleepTimer, onSelect = onSelectSleepTimer)
+                if (!coverPath.isNullOrBlank()) {
+                    AsyncImage(
+                        model = coverPath,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
+    }
+}
+
+/**
+ * Hàng nút câu trước, phát hoặc tạm dừng, câu sau.
+ *
+ * @param isPlaying `true` thì nút giữa là tạm dừng, ngược lại là phát.
+ * @param onSkipPrevious Về câu trước.
+ * @param onPlayPause Phát hoặc tạm dừng.
+ * @param onSkipNext Sang câu sau.
+ */
+@Composable
+private fun PlaybackButtons(
+    isPlaying: Boolean,
+    onSkipPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSkipNext: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onSkipPrevious) {
+            Icon(
+                imageVector = Icons.Default.SkipPrevious,
+                contentDescription = stringResource(R.string.tts_action_prev),
+                modifier = Modifier.size(36.dp),
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+                .clickable { onPlayPause() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = if (isPlaying) stringResource(R.string.tts_action_pause) else stringResource(R.string.tts_action_play),
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(36.dp)
+            )
+        }
+
+        IconButton(onClick = onSkipNext) {
+            Icon(
+                imageVector = Icons.Default.SkipNext,
+                contentDescription = stringResource(R.string.tts_action_next),
+                modifier = Modifier.size(36.dp),
+                tint = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+/**
+ * Hàng dưới cùng: tốc độ đọc, loại giọng và hẹn giờ tắt.
+ *
+ * @param speed Tốc độ đọc.
+ * @param isAiVoice `true` khi đang dùng giọng AI.
+ * @param sleepTimer Hẹn giờ đang chạy.
+ * @param onOpenSetup Mở phần thiết lập giọng đọc.
+ * @param onSelectSleepTimer Đặt hẹn giờ.
+ */
+@Composable
+private fun QuickActions(
+    speed: Float,
+    isAiVoice: Boolean,
+    sleepTimer: SleepTimerState,
+    onOpenSetup: () -> Unit,
+    onSelectSleepTimer: (SleepTimerOption) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        QuickAction(
+            icon = Icons.Default.Speed,
+            label = String.format("%.1fx", speed),
+            onClick = onOpenSetup
+        )
+        QuickAction(
+            icon = Icons.Default.RecordVoiceOver,
+            label = stringResource(if (isAiVoice) R.string.tts_voice_ai else R.string.profile_voice_system),
+            onClick = onOpenSetup,
+            // Tên giọng nhường chỗ trước khi màn hẹp hoặc chữ lớn.
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        SleepTimerButton(state = sleepTimer, onSelect = onSelectSleepTimer)
     }
 }
 
@@ -438,7 +502,8 @@ private fun ChapterProgress(
     val clock by produceState(initialValue = timeline(), playerState) {
         value = currentTimeline()
         while (playerState is TtsPlayerState.Playing) {
-            delay(CLOCK_TICK_MS)
+            // Thức đúng lúc số giây đổi, nên mỗi giây chỉ vẽ lại một lần.
+            delay((1_000L - value.positionMs % 1_000L).coerceAtLeast(MIN_CLOCK_TICK_MS))
             value = currentTimeline()
         }
     }
@@ -593,8 +658,8 @@ private fun sleepTimerLabel(option: SleepTimerOption): String = when (option) {
 /** Thẻ câu phải cao từng này, ở cỡ chữ gốc, mới đủ chỗ cho dải sóng. */
 private val MIN_HEIGHT_FOR_VISUALIZER = 160.dp
 
-/** Nhịp đọc lại vị trí khi đang phát. */
-private const val CLOCK_TICK_MS = 500L
+/** Khoảng chờ ngắn nhất giữa hai lần đọc lại vị trí, phòng khi vị trí đứng yên sát mốc tròn giây. */
+private const val MIN_CLOCK_TICK_MS = 200L
 
 /**
  * Nội dung thẻ khi giọng đọc hỏng: nói lý do và cho thử lại hoặc đổi giọng ngay tại chỗ.

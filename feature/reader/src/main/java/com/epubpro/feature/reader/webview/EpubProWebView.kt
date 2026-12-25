@@ -26,12 +26,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -80,6 +82,15 @@ private data class ChapterTransitionCover(
     val direction: ChapterTransitionDirection,
     val image: ImageBitmap
 )
+
+/**
+ * Chỗ cần mở khi nạp chương vào WebView.
+ *
+ * @property page Trang bắt đầu, tính từ 1.
+ * @property paragraphIndex Chỉ số đoạn nằm ở đầu trang.
+ * @property paragraphFraction Phần của đoạn đó đã nằm ở trang trước (`0f..1f`), để mở đúng trang.
+ */
+data class ReaderOpeningPosition(val page: Int, val paragraphIndex: Int, val paragraphFraction: Float)
 
 /**
  * Cầu nối để UI bên ngoài WebView (nút chuyển chương ở thanh dưới) yêu cầu chuyển chương qua cùng luồng
@@ -279,16 +290,14 @@ private fun WebView.captureTransitionFrame(
  * @param preSanitizedNextChapterHtml HTML chương kế tiếp đã sanitize, nếu có.
  * @param hasPreviousChapter Cho biết danh sách còn chương trước hay không.
  * @param hasNextChapter Cho biết danh sách còn chương kế tiếp hay không.
- * @param initialPage Trang bắt đầu hiển thị khi mở chương.
- * @param initialVisibleParagraphIndex Chỉ số đoạn văn bắt đầu hiển thị khi mở chương.
- * @param initialVisibleParagraphFraction Phần của đoạn đó đã nằm ở trang trước (`0f..1f`), để mở đúng trang.
+ * @param openingPosition Đọc chỗ cần mở; chỉ gọi lúc nạp trang, nên vị trí đổi khi lật trang không làm vẽ lại.
  * @param chapterReloadToken Bộ đếm tăng khi yêu cầu nạp lại chương từ bên ngoài (TOC, nút chương, fallback),
  *        đảm bảo WebView vẫn nạp lại kể cả khi quay về đúng HTML đang hiển thị.
  * @param settings Cấu hình cài đặt đọc sách [ReaderSettings].
  * @param pageBackgroundColor Màu nền trang đọc (ARGB), vẽ trước khi HTML hiện ra để không chớp màu khác.
  * @param accentColor Màu nhấn của giao diện (ARGB), dùng tô đoạn TTS đang đọc.
  * @param filterPreferences Cấu hình bộ lọc từ ngữ nhạy cảm.
- * @param activeTtsChunk Câu TTS đang đọc để tô sáng và lật trang theo, `null` khi không nghe.
+ * @param activeTtsChunk Đọc câu TTS đang phát để tô sáng và lật trang theo, trả về `null` khi không nghe.
  * @param onPageTapped Callback gọi khi người dùng nhấp chạm vào vùng giữa màn hình để ẩn/hiện thanh công cụ.
  * @param onPageChanged Callback báo chỉ số trang hiện tại, tổng số trang, index đoạn văn hiển thị đầu tiên và
  *        `chapterReloadToken` của nội dung mà trang đang giữ.
@@ -320,15 +329,13 @@ fun EpubProWebView(
     preSanitizedNextChapterHtml: SanitizedEpubHtml? = null,
     hasPreviousChapter: Boolean = true,
     hasNextChapter: Boolean = true,
-    initialPage: Int,
-    initialVisibleParagraphIndex: Int,
-    initialVisibleParagraphFraction: Float = 0f,
+    openingPosition: () -> ReaderOpeningPosition,
     chapterReloadToken: Int = 0,
     settings: ReaderSettings,
     pageBackgroundColor: Int,
     accentColor: Int,
     filterPreferences: ContentFilterPreferences = ContentFilterPreferences(),
-    activeTtsChunk: TtsChunk? = null,
+    activeTtsChunk: () -> TtsChunk? = { null },
     onPageTapped: () -> Unit,
     onPageChanged: (currentPage: Int, totalPages: Int, firstVisibleChunkIndex: Int, reloadToken: Int) -> Unit,
     canOpenNextChapter: () -> Boolean = { true },
@@ -653,22 +660,13 @@ fun EpubProWebView(
         )
     }
 
-    // Câu đã đưa lên trang. Khởi tạo bằng câu đang đọc lúc mở Reader để việc mở sách không bị kéo khỏi chỗ đọc.
-    var shownTtsChunk by remember { mutableStateOf(activeTtsChunk) }
-    LaunchedEffect(activeTtsChunk, layoutReadyGeneration) {
-        val webView = webViewRef ?: return@LaunchedEffect
-        // Trang chưa dựng xong thì chờ; khi xong layoutReadyGeneration đổi và effect chạy lại.
-        if (layoutReadyGeneration == 0 || layoutReadyGeneration != currentLoadedGeneration) return@LaunchedEffect
-        val isNewChunk = activeTtsChunk != shownTtsChunk
-        shownTtsChunk = activeTtsChunk
-        val arguments = activeTtsChunk
-            ?.let { "${it.paragraphIndex}, ${it.startFraction}, ${it.endFraction}, $isNewChunk" }
-            ?: "-1"
-        webView.evaluateJavascript(
-            "if (typeof epubproHighlightTtsParagraph === 'function') { epubproHighlightTtsParagraph($arguments); }",
-            null
-        )
-    }
+    TtsHighlightEffect(
+        currentTtsChunk = activeTtsChunk,
+        layoutReadyGeneration = layoutReadyGeneration,
+        readyWebView = {
+            webViewRef?.takeIf { layoutReadyGeneration != 0 && layoutReadyGeneration == currentLoadedGeneration }
+        }
+    )
 
     DisposableEffect(Unit) {
         onDispose {
@@ -847,11 +845,13 @@ fun EpubProWebView(
                     val cleanHtml = sanitized.rawHtml
                     val statusFooterHeightDp = if (settings.showStatusBar) 20 else 0
                     val css = CssInjector.generateCss(settings, accentColor, statusFooterHeightDp)
+                    // Đọc không theo dõi: lật trang làm vị trí đổi nhưng không được chạy lại khối update này.
+                    val opening = Snapshot.withoutReadObservation { openingPosition() }
                     val jsScript = CssInjector.generateJsBridgeScript(
                         isHorizontalPagination = settings.isHorizontalPagination,
-                        initialPage = initialPage,
-                        initialVisibleParagraphIndex = initialVisibleParagraphIndex,
-                        initialVisibleParagraphFraction = initialVisibleParagraphFraction,
+                        initialPage = opening.page,
+                        initialVisibleParagraphIndex = opening.paragraphIndex,
+                        initialVisibleParagraphFraction = opening.paragraphFraction,
                         settings = settings,
                         statusFooterHeightDp = statusFooterHeightDp,
                         previousChapterHtml = preSanitizedPreviousChapterHtml?.rawHtml,
@@ -930,5 +930,37 @@ fun EpubProWebView(
                     }
             )
         }
+    }
+}
+
+/**
+ * Tô câu đang đọc trên trang và lật trang theo. Tách khỏi [EpubProWebView] để mỗi câu mới chỉ chạy lại phần này.
+ *
+ * @param currentTtsChunk Đọc câu đang phát, trả về `null` khi không nghe.
+ * @param layoutReadyGeneration Lần nạp đã dựng xong trang; đổi thì tô lại câu trên trang mới.
+ * @param readyWebView WebView đang hiện, trả về `null` khi trang chưa dựng xong.
+ */
+@Composable
+private fun TtsHighlightEffect(
+    currentTtsChunk: () -> TtsChunk?,
+    layoutReadyGeneration: Int,
+    readyWebView: () -> WebView?
+) {
+    val readTtsChunk by rememberUpdatedState(currentTtsChunk)
+    val activeTtsChunk by remember { derivedStateOf { readTtsChunk() } }
+    // Câu đã đưa lên trang. Khởi tạo bằng câu đang đọc lúc mở Reader để việc mở sách không bị kéo khỏi chỗ đọc.
+    var shownTtsChunk by remember { mutableStateOf(activeTtsChunk) }
+    LaunchedEffect(activeTtsChunk, layoutReadyGeneration) {
+        // Trang chưa dựng xong thì chờ; khi xong layoutReadyGeneration đổi và effect chạy lại.
+        val webView = readyWebView() ?: return@LaunchedEffect
+        val isNewChunk = activeTtsChunk != shownTtsChunk
+        shownTtsChunk = activeTtsChunk
+        val arguments = activeTtsChunk
+            ?.let { "${it.paragraphIndex}, ${it.startFraction}, ${it.endFraction}, $isNewChunk" }
+            ?: "-1"
+        webView.evaluateJavascript(
+            "if (typeof epubproHighlightTtsParagraph === 'function') { epubproHighlightTtsParagraph($arguments); }",
+            null
+        )
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -152,31 +153,27 @@ fun AppNavHost(
     val isTopLevelDestination = topLevelDestinations.any { it.route == currentDestination?.route }
 
     val nowListeningViewModel: NowListeningViewModel = hiltViewModel()
-    val nowListening by nowListeningViewModel.nowListening.collectAsState()
+    // Chỉ thanh đang nghe đọc giá trị này: nó đổi theo từng câu, đọc ở đây thì cả khung app vẽ lại theo.
+    val nowListening = nowListeningViewModel.nowListening.collectAsState()
 
     Scaffold(
         bottomBar = {
             if (isTopLevelDestination) Column(
                 modifier = Modifier.background(MaterialTheme.colorScheme.background)
             ) {
-                nowListening?.let { listening ->
-                    val bookTitle by nowListeningViewModel.bookTitle.collectAsState()
-                    TtsMiniPlayerBar(
-                        playerState = listening.playerState,
-                        title = bookTitle,
-                        onExpand = {
-                            navController.navigate(
-                                Screen.Reader.createRoute(
-                                    bookId = listening.bookId,
-                                    chapterIndex = listening.chapterIndex,
-                                    openTtsPlayer = true
-                                )
-                            ) { launchSingleTop = true }
-                        },
-                        onPlayPause = nowListeningViewModel::togglePlayback,
-                        onClose = nowListeningViewModel::stop
-                    )
-                }
+                NowListeningBar(
+                    nowListening = nowListening,
+                    viewModel = nowListeningViewModel,
+                    onExpand = { listening ->
+                        navController.navigate(
+                            Screen.Reader.createRoute(
+                                bookId = listening.bookId,
+                                chapterIndex = listening.chapterIndex,
+                                openTtsPlayer = true
+                            )
+                        ) { launchSingleTop = true }
+                    }
+                )
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 4.dp
@@ -304,7 +301,7 @@ fun AppNavHost(
                             Screen.Reader.createRoute(
                                 bookId = bookId,
                                 // Đang nghe dở chính sách này thì mở đúng chương đang nghe.
-                                chapterIndex = nowListening?.takeIf { it.bookId == bookId }?.chapterIndex,
+                                chapterIndex = nowListening.value?.takeIf { it.bookId == bookId }?.chapterIndex,
                                 startListening = true
                             )
                         )
@@ -565,6 +562,30 @@ fun AppNavHost(
             }
         }
     }
+}
+
+/**
+ * Thanh đang nghe ở các tab chính. Tự đọc phiên nghe để mỗi câu mới chỉ vẽ lại thanh này, không vẽ lại thanh điều hướng.
+ *
+ * @param nowListening Phiên nghe đang mở, giá trị `null` thì không hiện gì.
+ * @param viewModel Nơi điều khiển phiên nghe và cho biết tên sách.
+ * @param onExpand Mở màn nghe đầy đủ của phiên được chọn.
+ */
+@Composable
+private fun NowListeningBar(
+    nowListening: State<NowListening?>,
+    viewModel: NowListeningViewModel,
+    onExpand: (NowListening) -> Unit
+) {
+    val listening = nowListening.value ?: return
+    val bookTitle by viewModel.bookTitle.collectAsState()
+    TtsMiniPlayerBar(
+        playerState = listening.playerState,
+        title = bookTitle,
+        onExpand = { nowListening.value?.let(onExpand) },
+        onPlayPause = viewModel::togglePlayback,
+        onClose = viewModel::stop
+    )
 }
 
 /**

@@ -1,9 +1,11 @@
 package com.epubpro.app.navigation
 
 import android.content.Context
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.reader.tts.TtsService
+import com.epubpro.domain.model.withoutClock
 import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.stateIn
  * @param context Context của ứng dụng để gửi lệnh tới dịch vụ đọc.
  * @param bookRepository Kho sách, dùng để lấy tên sách đang nghe.
  */
+// @Stable: phần công khai chỉ có StateFlow và lệnh, nên thanh đang nghe chỉ vẽ lại khi câu hoặc nút của nó đổi.
+@Stable
 @HiltViewModel
 class NowListeningViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -30,7 +34,7 @@ class NowListeningViewModel @Inject constructor(
 
     /** Phiên nghe đang mở, `null` khi không nghe gì. */
     val nowListening: StateFlow<NowListening?> = TtsService.playerState
-        .runningFold(null as NowListening?) { previous, state -> previous.next(state) }
+        .runningFold(null as NowListening?) { previous, state -> previous.next(state.withoutClock()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     /** Tên sách đang nghe; rỗng khi không nghe gì hoặc sách không còn trong thư viện. */
