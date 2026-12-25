@@ -226,3 +226,10 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Tốc độ đọc chỉ lưu trong máy (và đi theo cài đặt đọc trong bản sao lưu của bạn), không gửi đi đâu.
 - Sửa kèm: dòng "Đang nạp EPUB: ..." trên kệ đổi thành "Đang nạp sách: ...", vì giờ nhập được cả TXT, MOBI, CBZ.
 - Kiểm tra: 4 unit test mới; trên máy xem ở lật ngang, cuộn dọc, cỡ chữ 1.0 và 1.3; lật chậm thì tốc độ được cập nhật, lướt nhanh thì không. Chưa so với thời gian đọc thật của một người.
+
+### 33. Sửa từ giọng đọc phát âm sai mà không đổi chữ trên trang
+- Quy tắc "Thay thế từ ngữ" có thêm lựa chọn "Chỉ đổi khi đọc thành tiếng". Ví dụ đặt "HP" → "hát pê": giọng đọc nói "hát pê", trang sách và câu đang đọc vẫn hiện "HP". Để trống ô thay thế thì giọng đọc bỏ qua từ đó.
+- Dùng được ở cả hai chỗ: bôi đen chữ trong sách → "Thay thế", và Cá nhân → "Lọc nội dung". Trong danh sách, quy tắc loại này có dòng "Chỉ khi đọc thành tiếng".
+- Quy tắc cũ giữ nguyên cách hoạt động. Một từ có thể có cả hai loại quy tắc: đổi chữ trước, đổi cách đọc sau. Bản sao lưu có lưu lựa chọn này.
+- Sửa kèm: bảng "Sửa quy tắc thay thế" mở lên bị che mất nút Lưu, giờ mở đủ và cuộn được.
+- Kiểm tra: 2 unit test mới, mở rộng 2 test sao lưu; trên máy (giọng câm) đặt "xa" → "XYZ": giọng đọc nhận "XYZ", chữ trên trang và tên chương vẫn là "xa"; sửa và tắt lựa chọn trong Cài đặt lưu đúng. Chưa nghe bằng giọng thật.

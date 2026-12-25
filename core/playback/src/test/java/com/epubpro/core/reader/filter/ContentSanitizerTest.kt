@@ -197,4 +197,21 @@ class ContentSanitizerTest {
         )
         assertEquals("aⅣ 4 𠀀b X", ContentSanitizer.sanitize("aⅣ Ⅳ 𠀀b 𠀀", prefs))
     }
+
+    /** Quy tắc chỉ dành cho giọng đọc không đụng tới chữ trên trang và áp dụng sau quy tắc đổi chữ. */
+    @Test
+    fun speechOnlyRules_changeSpokenTextButNotShownText() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(
+                ContentFilterRule(pattern = "HP", replacement = "hát pê", isSpeechOnly = true),
+                ContentFilterRule(pattern = "máu", replacement = "HP")
+            )
+        )
+
+        val shown = ContentSanitizer.sanitize("Hắn mất nửa máu.", prefs.forDisplay())
+
+        assertEquals("Hắn mất nửa HP.", shown)
+        assertEquals("Hắn mất nửa hát pê.", ContentSanitizer.sanitize(shown, prefs.forSpeech()))
+    }
 }

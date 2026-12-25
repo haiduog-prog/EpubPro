@@ -5,7 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -22,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,10 +161,15 @@ fun ContentFilterSettingsScreen(
                             value = uiState.newReplacementInput,
                             onValueChange = viewModel::onReplacementInputChanged,
                             label = { Text(stringResource(R.string.replace_text_replacement_label)) },
-                            placeholder = { Text(stringResource(R.string.replace_text_placeholder)) },
+                            placeholder = { ReplacementPlaceholder(uiState.isSpeechOnly) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp)
+                        )
+
+                        SpeechOnlySwitchRow(
+                            checked = uiState.isSpeechOnly,
+                            onCheckedChange = viewModel::onSpeechOnlyChanged
                         )
 
                         Row(
@@ -249,10 +258,55 @@ fun ContentFilterSettingsScreen(
         EditFilterRuleBottomSheet(
             rule = ruleToEdit,
             onDismiss = viewModel::onDismissEditRule,
-            onSaveRule = { pattern, replacement, isRegex ->
-                viewModel.onSaveEditedRule(ruleToEdit.id, pattern, replacement, isRegex)
+            onSaveRule = { pattern, replacement, isRegex, isSpeechOnly ->
+                viewModel.onSaveEditedRule(ruleToEdit.id, pattern, replacement, isRegex, isSpeechOnly)
             }
         )
+    }
+}
+
+/**
+ * Lời nhắc trong ô "Thay thế bằng" khi còn trống.
+ *
+ * @param isSpeechOnly `true` khi quy tắc chỉ đổi cách phát âm.
+ */
+@Composable
+private fun ReplacementPlaceholder(isSpeechOnly: Boolean) {
+    Text(
+        text = stringResource(
+            if (isSpeechOnly) R.string.replace_text_speech_placeholder else R.string.replace_text_placeholder
+        ),
+        fontSize = 14.sp
+    )
+}
+
+/**
+ * Dòng chọn quy tắc chỉ đổi cách giọng đọc phát âm.
+ *
+ * @param checked Trạng thái hiện tại.
+ * @param onCheckedChange Gọi khi người dùng đổi.
+ */
+@Composable
+private fun SpeechOnlySwitchRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.replace_text_speech_only_label),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = stringResource(R.string.replace_text_speech_only_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -333,6 +387,15 @@ private fun RuleItemRow(
                     }
                 }
 
+                if (rule.isSpeechOnly) {
+                    Text(
+                        text = stringResource(R.string.content_filter_speech_only_badge),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
                 if (rule.isRegex) {
                     Text(
                         text = stringResource(R.string.content_filter_regex_badge),
@@ -382,11 +445,12 @@ private fun RuleItemRow(
 private fun EditFilterRuleBottomSheet(
     rule: ContentFilterRule,
     onDismiss: () -> Unit,
-    onSaveRule: (pattern: String, replacement: String, isRegex: Boolean) -> Unit
+    onSaveRule: (pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean) -> Unit
 ) {
     var pattern by remember(rule.pattern) { mutableStateOf(rule.pattern) }
     var replacement by remember(rule.replacement) { mutableStateOf(rule.replacement) }
     var isRegex by remember(rule.isRegex) { mutableStateOf(rule.isRegex) }
+    var isSpeechOnly by remember(rule.isSpeechOnly) { mutableStateOf(rule.isSpeechOnly) }
 
     val invalidRegexMessage = stringResource(R.string.content_filter_invalid_regex)
     val errorMessage = remember(pattern, isRegex) {
@@ -400,12 +464,14 @@ private fun EditFilterRuleBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -444,17 +510,14 @@ private fun EditFilterRuleBottomSheet(
                 OutlinedTextField(
                     value = replacement,
                     onValueChange = { replacement = it },
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.replace_text_placeholder),
-                            fontSize = 14.sp
-                        )
-                    },
+                    placeholder = { ReplacementPlaceholder(isSpeechOnly) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+
+            SpeechOnlySwitchRow(checked = isSpeechOnly, onCheckedChange = { isSpeechOnly = it })
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -474,7 +537,7 @@ private fun EditFilterRuleBottomSheet(
             Button(
                 onClick = {
                     if (isInputValid) {
-                        onSaveRule(pattern.trim(), replacement, isRegex)
+                        onSaveRule(pattern.trim(), replacement, isRegex, isSpeechOnly)
                     }
                 },
                 enabled = isInputValid,

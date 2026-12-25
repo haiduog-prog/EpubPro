@@ -269,6 +269,7 @@ class ReaderPreferencesManager @Inject constructor(
                 put("replacement", rule.replacement)
                 put("isRegex", rule.isRegex)
                 put("isEnabled", rule.isEnabled)
+                put("isSpeechOnly", rule.isSpeechOnly)
             }
             rulesArray.put(obj)
         }
@@ -343,7 +344,8 @@ class ReaderPreferencesManager @Inject constructor(
                         pattern = obj.optString("pattern"),
                         replacement = obj.optString("replacement", ""),
                         isRegex = obj.optBoolean("isRegex", false),
-                        isEnabled = obj.optBoolean("isEnabled", true)
+                        isEnabled = obj.optBoolean("isEnabled", true),
+                        isSpeechOnly = obj.optBoolean("isSpeechOnly", false)
                     )
                 )
             }

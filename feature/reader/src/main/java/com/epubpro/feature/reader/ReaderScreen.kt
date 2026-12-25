@@ -988,8 +988,8 @@ fun ReaderScreen(
             ReplaceTextBottomSheet(
                 initialPattern = pattern,
                 onDismiss = viewModel::dismissReplaceTextBottomSheet,
-                onSaveRule = { targetPattern, replacement, isRegex ->
-                    viewModel.saveReplaceRule(targetPattern, replacement, isRegex)
+                onSaveRule = { targetPattern, replacement, isRegex, isSpeechOnly ->
+                    viewModel.saveReplaceRule(targetPattern, replacement, isRegex, isSpeechOnly)
                     Toast.makeText(
                         context,
                         context.getString(R.string.replace_text_saved_toast),

@@ -360,6 +360,10 @@
     <string name="replace_text_original_label">Từ gốc</string>
     <string name="replace_text_replacement_label">Thay thế bằng</string>
     <string name="replace_text_placeholder">Để trống để xóa từ khỏi sách</string>
+    <string name="replace_text_speech_only_label">Chỉ đổi khi đọc thành tiếng</string>
+    <string name="replace_text_speech_only_desc">Chữ trên trang giữ nguyên. Dùng để sửa từ giọng đọc phát âm sai.</string>
+    <string name="replace_text_speech_placeholder">Để trống để giọng đọc bỏ qua từ này</string>
+    <string name="content_filter_speech_only_badge">Chỉ khi đọc thành tiếng</string>
     <string name="replace_text_regex_label">Biểu thức chính quy (Regex)</string>
     <string name="replace_text_saved_toast">Đã lưu quy tắc thay thế</string>
     <string name="replace_text_save_button">Lưu quy tắc</string>

@@ -22,6 +22,7 @@ data class ContentFilterSettingsUiState(
     val newPatternInput: String = "",
     val newReplacementInput: String = "",
     val isRegexMode: Boolean = false,
+    val isSpeechOnly: Boolean = false,
     val errorMessage: String? = null,
     val editingRule: ContentFilterRule? = null
 )
@@ -104,6 +105,15 @@ class ContentFilterSettingsViewModel @Inject constructor(
     }
 
     /**
+     * Chọn quy tắc sắp thêm chỉ đổi cách phát âm hay đổi cả chữ trên trang.
+     *
+     * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm.
+     */
+    fun onSpeechOnlyChanged(isSpeechOnly: Boolean) {
+        _uiState.update { it.copy(isSpeechOnly = isSpeechOnly) }
+    }
+
+    /**
      * Bắt đầu chỉnh sửa một quy tắc lọc/thay thế bằng cách mở BottomSheet.
      *
      * @param rule Quy tắc được chọn để chỉnh sửa.
@@ -126,12 +136,14 @@ class ContentFilterSettingsViewModel @Inject constructor(
      * @param pattern Chuỗi từ gốc hoặc mẫu Regex mới.
      * @param replacement Chuỗi mới thay thế (để trống để xóa).
      * @param isRegex `true` nếu quy tắc sử dụng Regex.
+     * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm.
      */
     fun onSaveEditedRule(
         ruleId: String,
         pattern: String,
         replacement: String,
-        isRegex: Boolean
+        isRegex: Boolean,
+        isSpeechOnly: Boolean
     ) {
         val trimmedPattern = pattern.trim()
         val error = validatePattern(trimmedPattern, isRegex)
@@ -143,7 +155,8 @@ class ContentFilterSettingsViewModel @Inject constructor(
                     rule.copy(
                         pattern = trimmedPattern,
                         replacement = replacement,
-                        isRegex = isRegex
+                        isRegex = isRegex,
+                        isSpeechOnly = isSpeechOnly
                     )
                 } else rule
             }
@@ -171,7 +184,8 @@ class ContentFilterSettingsViewModel @Inject constructor(
             pattern = pattern,
             replacement = replacement,
             isRegex = currentState.isRegexMode,
-            isEnabled = true
+            isEnabled = true,
+            isSpeechOnly = currentState.isSpeechOnly
         )
 
         // Thêm quy tắc là người dùng muốn lọc ngay: bật luôn công tắc tổng, giống luồng "Thay thế"
@@ -185,6 +199,7 @@ class ContentFilterSettingsViewModel @Inject constructor(
                 newPatternInput = "",
                 newReplacementInput = "",
                 isRegexMode = false,
+                isSpeechOnly = false,
                 errorMessage = null
             )
         }

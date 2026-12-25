@@ -3,6 +3,7 @@ package com.epubpro.core.storage.backup
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
@@ -100,6 +101,10 @@ private fun highlightKey(highlight: Highlight): Triple<Int, String, String> =
 /** Giữ mã cũ khi vẫn là cuốn sách đó; đổi mã khi gắn sang bản sách khác để không đè dữ liệu của bản kia. */
 private fun restoredId(id: String, isSameBook: Boolean): String = if (isSameBook) id else UUID.randomUUID().toString()
 
+/** Hai quy tắc trùng khóa này là cùng một quy tắc, dù chữ thay thế khác nhau. */
+private fun filterKey(rule: ContentFilterRule) =
+    Triple(rule.isRegex, rule.isSpeechOnly, rule.pattern.lowercase(Locale.ROOT))
+
 /**
  * Thêm các quy tắc lọc chưa có, giữ nguyên quy tắc đang dùng.
  *
@@ -108,11 +113,11 @@ private fun restoredId(id: String, isSameBook: Boolean): String = if (isSameBook
  * @return Quy tắc sau khi gộp.
  */
 internal fun mergeFilters(current: ContentFilterPreferences, backedUp: ContentFilterPreferences): ContentFilterPreferences {
-    val known = current.rules.mapTo(mutableSetOf()) { it.isRegex to it.pattern.lowercase(Locale.ROOT) }
+    val known = current.rules.mapTo(mutableSetOf(), ::filterKey)
     val added = backedUp.rules.filter { rule ->
         rule.pattern.isNotBlank() &&
             (!rule.isRegex || isJavaScriptCompatibleRegex(rule.pattern)) &&
-            known.add(rule.isRegex to rule.pattern.lowercase(Locale.ROOT))
+            known.add(filterKey(rule))
     }
     return if (added.isEmpty()) {
         current

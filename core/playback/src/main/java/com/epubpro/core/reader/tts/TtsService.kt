@@ -1579,7 +1579,7 @@ class TtsService : Service() {
      *
      * @property index Vị trí trong danh sách đoạn của chương.
      * @property shown Đoạn đã áp bộ lọc của người dùng, để hiển thị.
-     * @property spoken Đoạn đã bỏ ký hiệu trang trí, để đưa cho máy đọc.
+     * @property spoken Đoạn đã đổi cách phát âm và bỏ ký hiệu trang trí, để đưa cho máy đọc.
      */
     private class Speech(val index: Int, val shown: TtsChunk, val spoken: TtsChunk)
 
@@ -1592,9 +1592,11 @@ class TtsService : Service() {
      */
     private fun nextSpeech(chunks: List<TtsChunk>, fromIndex: Int): Speech? {
         val filterPrefs = readerPreferencesManager.getFilterPreferences()
+        val displayRules = filterPrefs.forDisplay()
+        val speechRules = filterPrefs.forSpeech()
         for (index in fromIndex..chunks.lastIndex) {
-            val shown = chunks[index].run { copy(text = ContentSanitizer.sanitize(text, filterPrefs)) }
-            val spoken = SpokenTextCleaner.clean(shown.text)
+            val shown = chunks[index].run { copy(text = ContentSanitizer.sanitize(text, displayRules)) }
+            val spoken = SpokenTextCleaner.clean(ContentSanitizer.sanitize(shown.text, speechRules))
             if (spoken.isNotEmpty()) return Speech(index, shown, shown.copy(text = spoken))
         }
         return null

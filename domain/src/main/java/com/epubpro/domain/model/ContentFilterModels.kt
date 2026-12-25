@@ -29,13 +29,15 @@ fun isJavaScriptCompatibleRegex(pattern: String): Boolean {
  * @param replacement Chuỗi văn bản mới thay thế. Nếu để trống ("") tương đương với xóa bỏ.
  * @param isRegex `true` nếu mẫu tìm kiếm là biểu thức chính quy (Regex).
  * @param isEnabled `true` nếu quy tắc đang được kích hoạt sử dụng.
+ * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm, chữ trên trang giữ nguyên.
  */
 data class ContentFilterRule(
     val id: String = UUID.randomUUID().toString(),
     val pattern: String,
     val replacement: String = "",
     val isRegex: Boolean = false,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val isSpeechOnly: Boolean = false
 )
 
 /**
@@ -44,4 +46,18 @@ data class ContentFilterRule(
 data class ContentFilterPreferences(
     val isFilterEnabled: Boolean = false,
     val rules: List<ContentFilterRule> = emptyList()
-)
+) {
+    /**
+     * Lấy phần áp dụng cho chữ trên trang.
+     *
+     * @return Cấu hình chỉ còn các quy tắc đổi chữ hiển thị.
+     */
+    fun forDisplay(): ContentFilterPreferences = copy(rules = rules.filterNot { it.isSpeechOnly })
+
+    /**
+     * Lấy phần chỉ áp dụng cho giọng đọc, dùng tiếp trên chữ đã qua [forDisplay].
+     *
+     * @return Cấu hình chỉ còn các quy tắc đổi cách phát âm.
+     */
+    fun forSpeech(): ContentFilterPreferences = copy(rules = rules.filter { it.isSpeechOnly })
+}

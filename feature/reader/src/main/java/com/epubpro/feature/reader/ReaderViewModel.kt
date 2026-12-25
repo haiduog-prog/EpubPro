@@ -406,19 +406,22 @@ internal fun shouldPersistReadingProgress(state: ReaderUiState, isFlush: Boolean
  * @param pattern Chuỗi từ gốc hoặc mẫu Regex cần tìm kiếm.
  * @param replacement Chuỗi mới thay thế (để trống nếu muốn xóa).
  * @param isRegex `true` nếu mẫu tìm kiếm là biểu thức chính quy.
+ * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm.
  * @return Cấu hình bộ lọc mới sau khi đã cập nhật.
  */
 internal fun ContentFilterPreferences.withEnabledReplaceRule(
     pattern: String,
     replacement: String = "",
-    isRegex: Boolean = false
+    isRegex: Boolean = false,
+    isSpeechOnly: Boolean = false
 ): ContentFilterPreferences {
     val normalizedPattern = pattern.trim()
     if (normalizedPattern.isEmpty()) return this
     if (isRegex && !isJavaScriptCompatibleRegex(normalizedPattern)) return this
 
     val matchingRule = rules.firstOrNull { rule ->
-        rule.isRegex == isRegex && rule.pattern.equals(normalizedPattern, ignoreCase = true)
+        rule.isRegex == isRegex && rule.isSpeechOnly == isSpeechOnly &&
+            rule.pattern.equals(normalizedPattern, ignoreCase = true)
     }
     if (matchingRule != null) {
         return copy(
@@ -441,7 +444,8 @@ internal fun ContentFilterPreferences.withEnabledReplaceRule(
             pattern = normalizedPattern,
             replacement = replacement,
             isRegex = isRegex,
-            isEnabled = true
+            isEnabled = true,
+            isSpeechOnly = isSpeechOnly
         )
     )
 }
@@ -553,7 +557,7 @@ class ReaderViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         ReaderUiState(
             settings = preferencesManager.getSettings(),
-            filterPreferences = preferencesManager.getFilterPreferences(),
+            filterPreferences = preferencesManager.getFilterPreferences().forDisplay(),
             showTtsPlayerScreen = savedStateHandle.get<Boolean>(STATE_SHOW_TTS_PLAYER) == true
         )
     )
@@ -655,8 +659,9 @@ class ReaderViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            // Quy tắc chỉ đổi cách phát âm không đụng tới trang, nên không làm trang phải nạp lại.
             preferencesManager.filterPreferences.collect { filterPrefs ->
-                _uiState.update { it.copy(filterPreferences = filterPrefs) }
+                _uiState.update { it.copy(filterPreferences = filterPrefs.forDisplay()) }
             }
         }
 
@@ -2362,10 +2367,11 @@ class ReaderViewModel @Inject constructor(
      * @param pattern Chuỗi từ/câu gốc cần tìm kiếm.
      * @param replacement Chuỗi mới thay thế (để trống nếu muốn xóa).
      * @param isRegex `true` nếu mẫu tìm kiếm là biểu thức chính quy.
+     * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm, chữ trên trang giữ nguyên.
      */
-    fun saveReplaceRule(pattern: String, replacement: String, isRegex: Boolean) {
+    fun saveReplaceRule(pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean) {
         preferencesManager.updateFilterPreferences { preferences ->
-            preferences.withEnabledReplaceRule(pattern, replacement, isRegex)
+            preferences.withEnabledReplaceRule(pattern, replacement, isRegex, isSpeechOnly)
         }
         dismissReplaceTextBottomSheet()
     }

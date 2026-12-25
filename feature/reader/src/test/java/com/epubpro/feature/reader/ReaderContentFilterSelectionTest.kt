@@ -106,6 +106,22 @@ class ReaderContentFilterSelectionTest {
         assertTrue(rule.isEnabled)
     }
 
+    /** Sửa cách phát âm của một từ không được ghi đè quy tắc đang đổi chữ của từ đó. */
+    @Test
+    fun speechOnlyRule_isKeptApartFromTextRule() {
+        val original = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(ContentFilterRule(id = "text", pattern = "HP", replacement = "máu"))
+        )
+
+        val added = original.withEnabledReplaceRule("HP", "hát pê", isSpeechOnly = true)
+        val updated = added.withEnabledReplaceRule("hp", "hát pi", isSpeechOnly = true)
+
+        assertEquals(listOf("máu", "hát pi"), updated.rules.map { it.replacement })
+        assertEquals(original.rules, updated.forDisplay().rules)
+        assertEquals("hát pi", updated.forSpeech().rules.single().replacement)
+    }
+
     /** Kiểm tra quy tắc Regex sai cú pháp không làm thay đổi preferences. */
     @Test
     fun invalidRegexReplaceRule_keepsPreferencesUnchanged() {

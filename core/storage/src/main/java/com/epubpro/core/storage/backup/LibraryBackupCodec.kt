@@ -333,6 +333,7 @@ internal object LibraryBackupCodec {
                 .put("replacement", it.replacement)
                 .put("regex", it.isRegex)
                 .put("enabled", it.isEnabled)
+                .put("speechOnly", it.isSpeechOnly)
         })
 
     /** Đọc quy tắc lọc nội dung; mỗi quy tắc nhận mã mới. */
@@ -343,7 +344,8 @@ internal object LibraryBackupCodec {
                 pattern = it.getString("pattern"),
                 replacement = it.optString("replacement"),
                 isRegex = it.optBoolean("regex"),
-                isEnabled = it.optBoolean("enabled", true)
+                isEnabled = it.optBoolean("enabled", true),
+                isSpeechOnly = it.optBoolean("speechOnly")
             )
         }
     )

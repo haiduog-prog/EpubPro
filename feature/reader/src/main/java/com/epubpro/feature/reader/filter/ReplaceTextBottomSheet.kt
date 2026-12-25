@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,7 +44,7 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
  *
  * @param initialPattern Chuỗi văn bản gốc được lấy từ đoạn chọn (selection).
  * @param onDismiss Callback khi đóng BottomSheet.
- * @param onSaveRule Callback lưu quy tắc với từ gốc, từ thay thế và cờ Regex.
+ * @param onSaveRule Callback lưu quy tắc với từ gốc, từ thay thế, cờ Regex và cờ chỉ đổi cách phát âm.
  * @param modifier Modifier tùy chỉnh cho Composable.
  * @param sheetState State điều khiển BottomSheet của Material3.
  */
@@ -49,13 +53,14 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 fun ReplaceTextBottomSheet(
     initialPattern: String,
     onDismiss: () -> Unit,
-    onSaveRule: (pattern: String, replacement: String, isRegex: Boolean) -> Unit,
+    onSaveRule: (pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     var pattern by remember(initialPattern) { mutableStateOf(initialPattern) }
     var replacement by remember { mutableStateOf("") }
     var isRegex by remember { mutableStateOf(false) }
+    var isSpeechOnly by remember { mutableStateOf(false) }
 
     val invalidRegexMessage = stringResource(R.string.content_filter_invalid_regex)
     val errorMessage = remember(pattern, isRegex) {
@@ -77,6 +82,7 @@ fun ReplaceTextBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -134,7 +140,10 @@ fun ReplaceTextBottomSheet(
                     onValueChange = { replacement = it },
                     placeholder = {
                         Text(
-                            text = stringResource(R.string.replace_text_placeholder),
+                            text = stringResource(
+                                if (isSpeechOnly) R.string.replace_text_speech_placeholder
+                                else R.string.replace_text_placeholder
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                             fontSize = 14.sp
                         )
@@ -147,6 +156,29 @@ fun ReplaceTextBottomSheet(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = isSpeechOnly, role = Role.Switch, onValueChange = { isSpeechOnly = it })
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.replace_text_speech_only_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.replace_text_speech_only_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = isSpeechOnly, onCheckedChange = null)
             }
 
             // Switch Regex
@@ -176,7 +208,7 @@ fun ReplaceTextBottomSheet(
             Button(
                 onClick = {
                     if (isInputValid) {
-                        onSaveRule(pattern.trim(), replacement, isRegex)
+                        onSaveRule(pattern.trim(), replacement, isRegex, isSpeechOnly)
                         onDismiss()
                     }
                 },

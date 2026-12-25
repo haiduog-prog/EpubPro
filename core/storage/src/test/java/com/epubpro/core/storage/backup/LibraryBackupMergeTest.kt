@@ -42,7 +42,14 @@ class LibraryBackupMergeTest {
             createdAt = 77L,
             books = listOf(item),
             globalRules = listOf(AiRule("g1", AiRuleScope.GLOBAL, null, "y", AiRuleAction.entries.last(), null, false, 1L)),
-            readerSettings = JSONObject().put("font_size_sp", 21.5)
+            readerSettings = JSONObject().put("font_size_sp", 21.5),
+            contentFilter = ContentFilterPreferences(
+                true,
+                listOf(
+                    ContentFilterRule(pattern = "HP", replacement = "hát pê", isSpeechOnly = true),
+                    ContentFilterRule(pattern = "www", isRegex = true, isEnabled = false)
+                )
+            )
         )
 
         val decoded = LibraryBackupCodec.decode(LibraryBackupCodec.encode(backup))
@@ -51,6 +58,11 @@ class LibraryBackupMergeTest {
         assertEquals(backup.globalRules, decoded.globalRules)
         assertEquals(77L, decoded.createdAt)
         assertEquals(21.5, decoded.readerSettings!!.getDouble("font_size_sp"), 0.0)
+        // Mã quy tắc không nằm trong file sao lưu nên so sánh phần còn lại.
+        assertEquals(
+            backup.contentFilter.rules.map { it.copy(id = "") },
+            decoded.contentFilter.rules.map { it.copy(id = "") }
+        )
     }
 
     /** Đường dẫn trong máy và User-Agent không được lọt vào file sao lưu. */
@@ -177,6 +189,13 @@ class LibraryBackupMergeTest {
         assertEquals(true, merged.isFilterEnabled)
         assertEquals(false, mergeFilters(ContentFilterPreferences(), backedUp).isFilterEnabled)
         assertEquals(current, mergeFilters(current, ContentFilterPreferences(true)))
+
+        // Cùng một từ nhưng một bên đổi chữ, một bên chỉ đổi cách đọc: là hai quy tắc khác nhau.
+        val speech = ContentFilterRule(pattern = "quảng cáo", replacement = "đọc", isSpeechOnly = true)
+        assertEquals(
+            listOf(false, true),
+            mergeFilters(current, ContentFilterPreferences(true, listOf(speech))).rules.map { it.isSpeechOnly }
+        )
     }
 }
 
