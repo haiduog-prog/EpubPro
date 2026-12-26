@@ -117,6 +117,8 @@ import com.epubpro.feature.reader.brightness.BrightnessWindowEffect
 import com.epubpro.feature.reader.brightness.ExtraDimOverlay
 import com.epubpro.feature.reader.brightness.findActivity
 import com.epubpro.feature.reader.highlight.HighlightBottomSheet
+import com.epubpro.feature.reader.recap.ComeBackCard
+import com.epubpro.feature.reader.recap.StoryRecapSheet
 import com.epubpro.feature.reader.toc.TocBottomSheet
 import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.ListeningHistorySheet
@@ -203,6 +205,7 @@ fun ReaderScreen(
                     Lifecycle.Event.ON_STOP -> {
                         stoppedSinceStart = true
                         viewModel.onReaderHidden()
+                        viewModel.stopRecapSpeech(ttsService)
                     }
                     Lifecycle.Event.ON_START -> if (stoppedSinceStart) {
                         stoppedSinceStart = false
@@ -246,6 +249,12 @@ fun ReaderScreen(
                 e.printStackTrace()
             }
         }
+    }
+
+    // Khai báo sau phần bind service để khi rời Reader thì dừng đọc trước lúc nhả service.
+    DisposableEffect(ttsService) {
+        val service = ttsService
+        onDispose { viewModel.stopRecapSpeech(service) }
     }
 
     val chapterBookmarks = remember(uiState.bookBookmarks, uiState.currentChapterIndex) {
@@ -473,6 +482,7 @@ fun ReaderScreen(
                 onBookmarkClick = { viewModel.toggleBookmark(bookmarksOnPage) },
                 onTocClick = { showTocDrawer = true },
                 onSearchClick = { uiState.book?.let { onOpenSearch(it.id, null) } },
+                onRecapClick = viewModel::openStoryRecap,
                 onBookBibleClick = {
                     onOpenBookBible(uiState.book?.id.orEmpty(), uiState.currentChapterIndex + 1)
                 },
@@ -796,6 +806,36 @@ fun ReaderScreen(
                     onClose = { viewModel.stopTtsPlayback(ttsService) }
                 )
             }
+        }
+
+        // Thẻ nhắc khi quay lại sách sau vài ngày; nhường chỗ cho mọi thanh và hộp thoại đồng bộ.
+        val daysSinceLastRead = uiState.daysSinceLastRead
+        if (daysSinceLastRead != null && !uiState.showControls && !uiState.isLoading &&
+            uiState.loadError == null && !autoScroll.value.isOn && !hasListeningSession &&
+            uiState.remoteSyncPrompt == null
+        ) {
+            ComeBackCard(
+                days = daysSinceLastRead,
+                containerColor = readerBarBgColor,
+                contentColor = readerContentColor,
+                accentColor = readerAccentColor,
+                onReview = viewModel::openStoryRecap,
+                onDismiss = viewModel::dismissComeBackCard,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    // Chừa dòng tiến độ ở đáy trang.
+                    .padding(start = 16.dp, end = 16.dp, bottom = 28.dp)
+            )
+        }
+
+        uiState.storyRecap?.let { recapState ->
+            StoryRecapSheet(
+                state = recapState,
+                isSpeaking = uiState.isRecapSpeaking,
+                onListenClick = ttsService?.let { service -> { viewModel.toggleRecapSpeech(service) } },
+                onDismiss = { viewModel.closeStoryRecap(ttsService) }
+            )
         }
 
         // Tts Setup Bottom Sheet

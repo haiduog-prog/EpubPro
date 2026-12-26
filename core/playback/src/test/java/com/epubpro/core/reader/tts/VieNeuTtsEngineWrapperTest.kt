@@ -11,6 +11,7 @@ import com.epubpro.core.tts.VieNeuRuntimeManager
 import com.epubpro.core.tts.VoiceCatalog
 import com.epubpro.domain.model.AiTtsBackend
 import com.epubpro.domain.model.TtsChunk
+import com.epubpro.domain.model.TtsSpeechPart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -52,6 +53,7 @@ class VieNeuTtsEngineWrapperTest {
         @Volatile
         var lastConfig: String = ""
         var customChunksProvider: ((String) -> List<PreparedChunk>)? = null
+        val synthesized = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
 
         private val sampleVoice = VieNeuNanoVoice(
             name = "Minh Quân",
@@ -68,7 +70,8 @@ class VieNeuTtsEngineWrapperTest {
         override suspend fun loadVoiceCatalog(): VoiceCatalog =
             VoiceCatalog(defaultVoiceName = "Minh Quân", voices = listOf(sampleVoice))
 
-        override suspend fun resolveVoice(voiceIdOrName: String?): VieNeuNanoVoice = sampleVoice
+        override suspend fun resolveVoice(voiceIdOrName: String?): VieNeuNanoVoice =
+            sampleVoice.copy(name = voiceIdOrName.orEmpty())
 
         override suspend fun ensureLoaded(threads: Int) {
             ensureLoadedCount.incrementAndGet()
@@ -103,6 +106,7 @@ class VieNeuTtsEngineWrapperTest {
             isCancelled: () -> Boolean,
         ): FloatArray {
             val attempt = synthCount.incrementAndGet()
+            synthesized += voice.name to phonemes
             if (failFirstSynth && attempt == 1) {
                 throw IllegalStateException("Transient prefetch ONNX failure")
             }
@@ -398,6 +402,59 @@ class VieNeuTtsEngineWrapperTest {
             onChunkDone = { doneLatch.countDown() },
         )
         assertTrue(doneLatch.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `sentence with two parts is synthesized with each part voice in order`() {
+        val runtime = FakeRuntimeManager()
+        val wrapper = readyWrapper(runtime)
+        val chunk = twoVoiceChunk("vieneu:other")
+
+        wrapper.prefetch(chunk)
+        awaitDispatcherIdle()
+        speakAndAwait(wrapper, chunk)
+
+        assertEquals(
+            listOf("vieneu:other" to "ipa(Đi.)", TtsVoiceCatalog.DEFAULT_VIENEU_VOICE_ID to "ipa(Hắn nói.)"),
+            runtime.synthesized.toList(),
+        )
+    }
+
+    @Test
+    fun `prefetch of the same text with different parts is not reused`() {
+        val runtime = FakeRuntimeManager()
+        val wrapper = readyWrapper(runtime)
+
+        wrapper.prefetch(twoVoiceChunk("vieneu:other"))
+        awaitDispatcherIdle()
+        runtime.synthesized.clear()
+        speakAndAwait(wrapper, twoVoiceChunk("vieneu:third"))
+
+        assertEquals(
+            listOf("vieneu:third", TtsVoiceCatalog.DEFAULT_VIENEU_VOICE_ID),
+            runtime.synthesized.map { it.first },
+        )
+    }
+
+    private fun twoVoiceChunk(dialogueVoiceId: String) = TtsChunk(
+        id = 1,
+        paragraphIndex = 0,
+        text = "Đi. Hắn nói.",
+        parts = listOf(TtsSpeechPart("Đi.", dialogueVoiceId), TtsSpeechPart("Hắn nói.")),
+    )
+
+    private fun readyWrapper(runtime: FakeRuntimeManager): VieNeuTtsEngineWrapper {
+        val wrapper = VieNeuTtsEngineWrapper(runtime, FakePcmPlayer(), testDispatcher, TestTtsMessages)
+        val ready = CountDownLatch(1)
+        wrapper.initialize(onReady = { ready.countDown() }, onError = {})
+        assertTrue(ready.await(5, TimeUnit.SECONDS))
+        return wrapper
+    }
+
+    private fun speakAndAwait(wrapper: VieNeuTtsEngineWrapper, chunk: TtsChunk) {
+        val done = CountDownLatch(1)
+        wrapper.speak(chunk, onChunkStart = {}, onChunkDone = { done.countDown() })
+        assertTrue(done.await(5, TimeUnit.SECONDS))
     }
 
     private fun awaitDispatcherIdle() = runBlocking(testDispatcher) {}

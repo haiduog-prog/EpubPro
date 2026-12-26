@@ -49,6 +49,32 @@ class TtsSettingsTest {
     }
 
     @Test
+    fun `dialogue voice is playable only with a narrator voice of the same VieNeu kind`() {
+        val nano = TtsSettings(isAiVoice = true, voiceId = "vieneu:a")
+        val turbo = TtsSettings(isAiVoice = true, voiceId = "vieneu-turbo:a")
+
+        assertEquals("vieneu:b", nano.playableDialogueVoice("vieneu:b"))
+        assertEquals("vieneu-turbo:b", turbo.playableDialogueVoice("vieneu-turbo:b"))
+        assertNull(nano.playableDialogueVoice("vieneu-turbo:b"))
+        assertNull(turbo.playableDialogueVoice("vieneu:b"))
+        assertNull(nano.playableDialogueVoice(null))
+        assertNull(nano.copy(isAiVoice = false).playableDialogueVoice("vieneu:b"))
+        assertNull(nano.copy(voiceId = "sherpa").playableDialogueVoice("vieneu:b"))
+    }
+
+    @Test
+    fun `dialogue voice ids are trimmed and blanks dropped`() {
+        val normalized = TtsSettings(
+            dialogueVoiceId = "  vieneu:b  ",
+            femaleDialogueVoiceId = "   "
+        ).normalizedForPlayback()
+
+        assertEquals("vieneu:b", normalized.dialogueVoiceId)
+        assertNull(normalized.femaleDialogueVoiceId)
+        assertEquals(false, normalized.readsWithEmotion)
+    }
+
+    @Test
     fun `default settings use S25 Ultra fast VieNeu preset with 4 threads`() {
         val settings = TtsSettings()
 

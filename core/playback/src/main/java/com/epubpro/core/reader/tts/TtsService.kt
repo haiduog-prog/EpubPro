@@ -36,12 +36,14 @@ import com.epubpro.core.storage.TtsWidgetPlaybackStatus
 import com.epubpro.core.storage.TtsWidgetState
 import com.epubpro.core.storage.TtsWidgetStateStore
 import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
 import com.epubpro.domain.model.SleepTimerOption
 import com.epubpro.domain.model.SleepTimerState
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
+import com.epubpro.domain.model.TtsSpeechPart
 import com.epubpro.domain.model.normalizedForPlayback
 import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -106,6 +108,13 @@ class TtsService : Service() {
 
     private lateinit var nativeTtsEngine: AndroidNativeTtsEngine
     private lateinit var currentEngine: TtsEngine
+    /** Engine đang đọc thử; `null` khi không đọc thử. */
+    private var previewEngine: TtsEngine? = null
+    private var previewGeneration = 0
+    /** Chữ đã lọc của các đoạn trong chương đang nghe, chỉ đúng với [filteredParagraphsSource]. */
+    private val filteredParagraphs = HashMap<IntRange, List<String>>()
+    private var filteredParagraphsSource: Any? = null
+    private var previewOnFinished: (() -> Unit)? = null
     private lateinit var mediaSessionManager: TtsMediaSessionManager
     private lateinit var playbackNotificationManager: TtsPlaybackNotificationManager
     private lateinit var audioFocusController: TtsAudioFocusController
@@ -173,6 +182,7 @@ class TtsService : Service() {
 
     private val chunkFailurePolicy = TtsChunkFailurePolicy()
     private var chunkWatchdogJob: Job? = null
+    private var previewWatchdogJob: Job? = null
     private var nativeFallbackForSession: Boolean = false
     private var nativeFallbackChunkKey: ChunkKey? = null
 
@@ -200,6 +210,7 @@ class TtsService : Service() {
         audioFocusController = TtsAudioFocusController(
             context = applicationContext,
             onFocusLost = { shouldAutoResume ->
+                stopPreview()
                 pauseFromSystem(autoResumeOnFocusGain = shouldAutoResume)
             },
             onFocusGained = {
@@ -209,6 +220,7 @@ class TtsService : Service() {
                 }
             },
             onBecomingNoisy = {
+                stopPreview()
                 pauseFromSystem(autoResumeOnFocusGain = false)
                 audioFocusController.abandonFocus()
             }
@@ -431,6 +443,7 @@ class TtsService : Service() {
         preferAiContent: Boolean = false,
         isResuming: Boolean = false
     ) {
+        stopPreview()
         // Chuyển sang nghe sách khác: giữ lại chỗ đang nghe của sách cũ trước khi thay nội dung.
         if (bookId != id) saveListeningPosition()
         ensureStartedSession()
@@ -497,6 +510,7 @@ class TtsService : Service() {
      */
     fun playCurrentChunk() {
         if (chunks.isEmpty() || currentIndex !in chunks.indices) return
+        stopPreview()
         ensureStartedSession()
 
         val speech = nextSpeech(chunks, currentIndex)
@@ -789,6 +803,7 @@ class TtsService : Service() {
     }
 
     fun pause() {
+        stopPreview()
         if (isRestoringSnapshot) {
             cancelSnapshotRestoreToIdle()
             return
@@ -951,6 +966,7 @@ class TtsService : Service() {
     }
 
     private fun stopSession() {
+        stopPreview()
         sleepTimer.reset()
         if (_playerState.value is TtsPlayerState.Idle && !isRestoringSnapshot) {
             mediaSessionManager.updateStoppedState(currentTimelinePositionMs)
@@ -1490,12 +1506,45 @@ class TtsService : Service() {
         null -> currentEngine.getAvailableVoices(language)
     }
 
+    /**
+     * Đọc thử một đoạn chữ bằng cấu hình cho trước; đang nghe sách thì tạm dừng sách.
+     *
+     * @param sampleText Đoạn chữ cần đọc.
+     * @param settings Cấu hình giọng dùng để đọc.
+     */
     fun speakPreview(
         sampleText: String = getString(R.string.tts_preview_sample_text),
         settings: TtsSettings
     ) {
-        if (isPlaybackRunning()) {
-            pause()
+        speakPreview(listOf(sampleText), settings)
+    }
+
+    /**
+     * Đọc thử lần lượt từng câu; lần đọc thử trước, nếu còn, bị dừng. Đang nghe sách thì tạm dừng sách.
+     *
+     * @param sentences Các câu cần đọc. Đưa từng câu để có tiếng sớm và dừng được ngay.
+     * @param settings Cấu hình giọng dùng để đọc.
+     * @param onFinished Gọi trên main thread khi đọc xong, lỗi, hoặc bị dừng.
+     */
+    fun speakPreview(
+        sentences: List<String>,
+        settings: TtsSettings,
+        onFinished: () -> Unit = {}
+    ) {
+        stopPreview()
+        if (isPlaybackRunning()) pause()
+        // Người dùng đã chuyển sang nghe thử nên sách không tự phát lại khi có lại audio focus.
+        pausedBySystem = false
+        detachPausedNotificationIfNeeded()
+        val spoken = sentences.map(SpokenTextCleaner::clean).filter { it.isNotEmpty() }
+        if (spoken.isEmpty()) {
+            onFinished()
+            return
+        }
+        if (!audioFocusController.requestFocus()) {
+            Toast.makeText(applicationContext, R.string.tts_audio_focus_error, Toast.LENGTH_SHORT).show()
+            onFinished()
+            return
         }
         val normalized = settings.normalizedForPlayback()
         val testEngine = engineFor(normalized)
@@ -1511,12 +1560,91 @@ class TtsService : Service() {
                 threads = normalized.vieNeuThreads
             )
         }
-        testEngine.speak(
-            chunk = TtsChunk(id = PREVIEW_CHUNK_ID, paragraphIndex = 0, text = sampleText),
-            onChunkStart = {},
-            onChunkDone = { applySettingsToEngines(activeSettings) },
-            onError = { applySettingsToEngines(activeSettings) }
+        previewEngine = testEngine
+        previewOnFinished = onFinished
+        speakPreviewSentence(testEngine, spoken, index = 0, generation = ++previewGeneration)
+    }
+
+    /**
+     * Đọc một câu của lần đọc thử rồi chuyển sang câu kế tiếp.
+     *
+     * @param engine Engine đang đọc thử.
+     * @param sentences Các câu của lần đọc thử.
+     * @param index Câu cần đọc.
+     * @param generation Số thứ tự của lần đọc thử; lời gọi lại của lần cũ bị bỏ qua.
+     */
+    private fun speakPreviewSentence(engine: TtsEngine, sentences: List<String>, index: Int, generation: Int) {
+        val chunkAt = { position: Int ->
+            TtsChunk(id = PREVIEW_CHUNK_ID + position, paragraphIndex = position, text = sentences[position])
+        }
+        // Engine gọi lại từ luồng nền.
+        val onMain = { action: () -> Unit ->
+            serviceScope.launch { if (generation == previewGeneration) action() }
+        }
+        startPreviewWatchdog(engine, sentences[index], generation)
+        engine.speak(
+            chunk = chunkAt(index),
+            onChunkStart = { onMain { if (index < sentences.lastIndex) engine.prefetch(chunkAt(index + 1)) } },
+            onChunkDone = {
+                onMain {
+                    if (index < sentences.lastIndex) {
+                        speakPreviewSentence(engine, sentences, index + 1, generation)
+                    } else {
+                        // VieNeu giữ track mở để chờ câu sau; không đóng thì hệ thống vẫn coi app đang phát.
+                        if (engine is VieNeuTtsEngineWrapper || engine is VieNeuTurboTtsEngineWrapper) engine.stop()
+                        finishPreview()
+                    }
+                }
+            },
+            onError = { message ->
+                onMain {
+                    Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+                    stopPreview()
+                }
+            }
         )
+    }
+
+    /**
+     * Hẹn giờ cho câu đang đọc thử. Engine có thể im lặng mà không báo xong lẫn báo lỗi; khi đó phải dừng để
+     * trả audio focus và không để nút kẹt ở trạng thái đang đọc.
+     *
+     * @param engine Engine đang đọc thử.
+     * @param text Câu đang đọc.
+     * @param generation Số thứ tự của lần đọc thử.
+     */
+    private fun startPreviewWatchdog(engine: TtsEngine, text: String, generation: Int) {
+        previewWatchdogJob?.cancel()
+        val timeoutMs = TtsChunkFailurePolicy.timeoutMs(
+            estimatedChunkDurationMs = estimateChunkDurationMs(text, 1f),
+            engineIsAi = engine !== nativeTtsEngine
+        )
+        previewWatchdogJob = serviceScope.launch {
+            delay(timeoutMs)
+            if (generation != previewGeneration) return@launch
+            Toast.makeText(applicationContext, R.string.tts_chunk_timeout_error, Toast.LENGTH_SHORT).show()
+            stopPreview()
+        }
+    }
+
+    /** Dừng đọc thử. Không làm gì nếu không còn đang đọc thử, nên không đụng tới phiên nghe sách. */
+    fun stopPreview() {
+        val engine = previewEngine ?: return
+        engine.stop()
+        finishPreview()
+    }
+
+    /** Kết thúc lần đọc thử: trả audio focus, đặt lại cấu hình nghe sách và báo cho bên đã yêu cầu. */
+    private fun finishPreview() {
+        previewGeneration++
+        previewWatchdogJob?.cancel()
+        previewWatchdogJob = null
+        previewEngine = null
+        val onFinished = previewOnFinished
+        previewOnFinished = null
+        audioFocusController.abandonFocus()
+        applySettingsToEngines(activeSettings)
+        onFinished?.invoke()
     }
 
     fun updateSettings(settings: TtsSettings) {
@@ -1597,9 +1725,62 @@ class TtsService : Service() {
         for (index in fromIndex..chunks.lastIndex) {
             val shown = chunks[index].run { copy(text = ContentSanitizer.sanitize(text, displayRules)) }
             val spoken = SpokenTextCleaner.clean(ContentSanitizer.sanitize(shown.text, speechRules))
-            if (spoken.isNotEmpty()) return Speech(index, shown, shown.copy(text = spoken))
+            if (spoken.isNotEmpty()) {
+                val parts = if (SpeechPlanner.isNeeded(activeSettings)) {
+                    speechParts(chunks, index, displayRules, speechRules)
+                } else {
+                    emptyList()
+                }
+                return Speech(index, shown, shown.copy(text = spoken, parts = parts))
+            }
         }
         return null
+    }
+
+    /**
+     * Chia câu đang xét thành các phần theo giọng lời thoại và cảm xúc; chỉ lọc chữ của đoạn chứa câu và đoạn liền
+     * trước, không quét cả chương.
+     *
+     * @param chunks Các câu của chương.
+     * @param index Câu đang xét.
+     * @param displayRules Quy tắc lọc chữ hiển thị.
+     * @param speechRules Quy tắc đổi cách phát âm.
+     * @return Các phần của câu, rỗng khi đọc như thường.
+     */
+    private fun speechParts(
+        chunks: List<TtsChunk>,
+        index: Int,
+        displayRules: ContentFilterPreferences,
+        speechRules: ContentFilterPreferences
+    ): List<TtsSpeechPart> {
+        val paragraph = chunks[index].paragraphIndex
+        var start = index
+        while (start > 0 && chunks[start - 1].paragraphIndex == paragraph) start--
+        var end = index
+        while (end < chunks.lastIndex && chunks[end + 1].paragraphIndex == paragraph) end++
+        var previousStart = start
+        while (previousStart > 0 && chunks[previousStart - 1].paragraphIndex == chunks[start - 1].paragraphIndex) {
+            previousStart--
+        }
+        // Mỗi câu của đoạn đều cần chữ của cả đoạn nên nhớ lại, khỏi lọc lại từ đầu cho từng câu.
+        val source = Triple(chunks, displayRules, speechRules)
+        if (source != filteredParagraphsSource) {
+            filteredParagraphsSource = source
+            filteredParagraphs.clear()
+        }
+        val filtered = { from: Int, until: Int ->
+            filteredParagraphs.getOrPut(from until until) {
+                chunks.subList(from, until).map {
+                    ContentSanitizer.sanitize(ContentSanitizer.sanitize(it.text, displayRules), speechRules)
+                }
+            }
+        }
+        return SpeechPlanner.plan(
+            sentences = filtered(start, end + 1),
+            index = index - start,
+            previousParagraph = filtered(previousStart, start),
+            settings = activeSettings
+        )
     }
 
     private fun advancePastCurrentSentence() {
@@ -2670,6 +2851,7 @@ class TtsService : Service() {
             callbackChunkId == expectedChunkId
 
     private fun invalidatePlayback() {
+        stopPreview()
         playbackGeneration++
         chunkWatchdogJob?.cancel()
         chunkWatchdogJob = null
@@ -2815,6 +2997,7 @@ class TtsService : Service() {
     }
 
     override fun onDestroy() {
+        stopPreview()
         saveListeningPosition()
         sleepTimer.reset()
         idleTimeoutJob?.cancel()

@@ -294,7 +294,7 @@ class AudioSettingsViewModelTest {
         withTurbo: Boolean = false,
         isTurboReady: Boolean = false,
     ): TestHarness {
-        val modelDir = tempFolder.newFolder("vieneu-model")
+        val modelDir = tempFolder.newFolder()
         val downloader = VieNeuModelDownloader { modelDir }
         val supportChecker = FakeSupportChecker(isVieNeuSupported)
         val coordinator = FakeDownloadCoordinator(
@@ -394,6 +394,31 @@ class AudioSettingsViewModelTest {
         val ready = harness.viewModel.uiState.value
         assertFalse(ready.isSystemTtsUnavailable)
         assertTrue(ready.isSystemTtsReady)
+    }
+
+    @Test
+    fun `dialogue voices and emotion are persisted and restored`() = runTest {
+        val narrator = TtsSettings(isAiVoice = true, voiceId = "vieneu:Minh Quân")
+        val harness = buildHarness(initialSettings = narrator, isVieNeuReady = true)
+        advanceUntilIdle()
+        val voices = harness.viewModel.uiState.value.filteredAiVoices
+
+        harness.viewModel.onDialogueVoiceSelected(voices[1].id)
+        harness.viewModel.onFemaleDialogueVoiceSelected(voices[2].id)
+        harness.viewModel.onReadsWithEmotionChanged(true)
+        advanceUntilIdle()
+
+        val saved = harness.settingsFlow.value
+        assertEquals(voices[1].id, saved.dialogueVoiceId)
+        assertEquals(voices[2].id, saved.femaleDialogueVoiceId)
+        assertTrue(saved.readsWithEmotion)
+
+        val reopened = buildHarness(initialSettings = saved, isVieNeuReady = true)
+        advanceUntilIdle()
+        val state = reopened.viewModel.uiState.value
+        assertEquals(voices[1].id, state.dialogueVoiceId)
+        assertEquals(voices[2].id, state.femaleDialogueVoiceId)
+        assertTrue(state.readsWithEmotion)
     }
 
     @Test

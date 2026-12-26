@@ -70,13 +70,27 @@ enum class VieNeuQualityPreset(
  * @property text Nội dung cần đọc.
  * @property startFraction Phần của đoạn đứng trước câu này (`0f..1f`).
  * @property endFraction Phần của đoạn tính tới hết câu này; `0f..1f` nghĩa là câu chiếm cả đoạn.
+ * @property parts Các phần của câu mang giọng hoặc thẻ cảm xúc riêng; rỗng thì đọc [text] như thường.
+ *   Máy đọc không hỗ trợ nhiều giọng bỏ qua trường này và đọc [text].
  */
 data class TtsChunk(
     val id: Int,
     val paragraphIndex: Int,
     val text: String,
     val startFraction: Float = 0f,
-    val endFraction: Float = 1f
+    val endFraction: Float = 1f,
+    val parts: List<TtsSpeechPart> = emptyList()
+)
+
+/**
+ * Một phần của câu khi lời dẫn và lời thoại được đọc khác nhau.
+ *
+ * @property text Chữ để đọc, có thể mở đầu bằng thẻ cảm xúc như `[cười]`.
+ * @property voiceId Giọng đọc riêng của phần này; `null` là giọng đang chọn.
+ */
+data class TtsSpeechPart(
+    val text: String,
+    val voiceId: String? = null
 )
 
 data class TtsVoice(
@@ -100,13 +114,30 @@ data class TtsSettings(
     val vieNeuSteps: Int = DEFAULT_VIENEU_STEPS,
     val vieNeuCfg: Float = DEFAULT_VIENEU_CFG,
     val vieNeuSway: Float = DEFAULT_VIENEU_SWAY,
-    val vieNeuThreads: Int = DEFAULT_VIENEU_THREADS
+    val vieNeuThreads: Int = DEFAULT_VIENEU_THREADS,
+    val dialogueVoiceId: String? = null,
+    val femaleDialogueVoiceId: String? = null,
+    val readsWithEmotion: Boolean = false
 ) {
     /**
      * Cho biết [voiceId] hiện tại có phải một giọng thuộc VieNeu-TTS v3-Nano hay không.
      */
     val isVieNeuVoiceSelected: Boolean
         get() = isAiVoice && isVieNeuVoiceId(voiceId)
+
+    /**
+     * Giọng lời thoại dùng được cùng giọng đang chọn. Lựa chọn thuộc loại giọng khác vẫn được lưu nhưng không áp dụng.
+     *
+     * @param id Mã giọng lời thoại cần xét.
+     * @return [id] khi đang dùng giọng AI và hai giọng cùng loại VieNeu (Nano với Nano, Turbo với Turbo),
+     *   ngược lại `null`.
+     */
+    fun playableDialogueVoice(id: String?): String? = id?.trim()?.takeIf {
+        isAiVoice && (
+            (isVieNeuVoiceId(voiceId) && isVieNeuVoiceId(it)) ||
+                (isVieNeuTurboVoiceId(voiceId) && isVieNeuTurboVoiceId(it))
+            )
+    }
 
     /**
      * Trả về bản sao cài đặt đã áp dụng một [VieNeuQualityPreset] cụ thể.
@@ -199,7 +230,9 @@ fun TtsSettings.normalizedForPlayback(): TtsSettings {
         vieNeuSteps = vieNeuSteps.coerceIn(TtsSettings.MIN_VIENEU_STEPS, TtsSettings.MAX_VIENEU_STEPS),
         vieNeuCfg = vieNeuCfg.coerceIn(TtsSettings.MIN_VIENEU_CFG, TtsSettings.MAX_VIENEU_CFG),
         vieNeuSway = vieNeuSway.coerceIn(TtsSettings.MIN_VIENEU_SWAY, TtsSettings.MAX_VIENEU_SWAY),
-        vieNeuThreads = if (vieNeuThreads <= 2) 2 else 4
+        vieNeuThreads = if (vieNeuThreads <= 2) 2 else 4,
+        dialogueVoiceId = dialogueVoiceId?.trim()?.takeIf { it.isNotEmpty() },
+        femaleDialogueVoiceId = femaleDialogueVoiceId?.trim()?.takeIf { it.isNotEmpty() }
     )
 }
 

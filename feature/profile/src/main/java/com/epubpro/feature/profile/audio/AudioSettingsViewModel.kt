@@ -6,11 +6,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.reader.tts.AndroidNativeTtsEngine
+import com.epubpro.core.reader.tts.SpeechPlanner
 import com.epubpro.core.reader.tts.TtsEngine
+import com.epubpro.core.reader.tts.TtsSentenceSegmenter
 import com.epubpro.core.reader.tts.describe
 import com.epubpro.core.storage.TtsBubblePowerMode
 import com.epubpro.core.storage.TtsBubblePreferencesManager
 import com.epubpro.core.storage.TtsPreferencesManager
+import com.epubpro.core.tts.ChunkGap
 import com.epubpro.core.tts.PreparedChunk
 import com.epubpro.core.tts.SherpaTtsEngine
 import com.epubpro.core.tts.TtsVoiceCatalog
@@ -31,6 +34,7 @@ import com.epubpro.core.tts.VoiceModelDownloader
 import com.epubpro.domain.model.AiTtsBackend
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsSettings
+import com.epubpro.domain.model.TtsSpeechPart
 import com.epubpro.domain.model.TtsVoice
 import com.epubpro.domain.model.VieNeuQualityPreset
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -113,6 +117,9 @@ data class AudioSettingsUiState(
     val bubblePowerMode: TtsBubblePowerMode = TtsBubblePowerMode.ALWAYS_ON,
     val mediaButtonsSkipChapter: Boolean = false,
     val rewindsAfterBreak: Boolean = true,
+    val dialogueVoiceId: String? = null,
+    val femaleDialogueVoiceId: String? = null,
+    val readsWithEmotion: Boolean = false,
 ) {
     /**
      * Danh sách giọng AI thuộc riêng backend đang chọn ([selectedAiBackend]).
@@ -280,6 +287,9 @@ class AudioSettingsViewModel internal constructor(
                     vieNeuCfg = settings.vieNeuCfg,
                     vieNeuSway = settings.vieNeuSway,
                     vieNeuThreads = settings.vieNeuThreads,
+                    dialogueVoiceId = settings.dialogueVoiceId,
+                    femaleDialogueVoiceId = settings.femaleDialogueVoiceId,
+                    readsWithEmotion = settings.readsWithEmotion,
                     downloadError = null,
                 )
                 refreshAiVoices()
@@ -476,6 +486,9 @@ class AudioSettingsViewModel internal constructor(
                 vieNeuCfg = state.vieNeuCfg,
                 vieNeuSway = state.vieNeuSway,
                 vieNeuThreads = state.vieNeuThreads,
+                dialogueVoiceId = state.dialogueVoiceId,
+                femaleDialogueVoiceId = state.femaleDialogueVoiceId,
+                readsWithEmotion = state.readsWithEmotion,
             ),
         )
     }
@@ -670,6 +683,83 @@ class AudioSettingsViewModel internal constructor(
         )
         if (state.isAiVoice) refreshAiVoices() else applyNativeSettings()
         saveSettings()
+    }
+
+    /**
+     * Chọn giọng đọc lời thoại; lưu ngay nên có hiệu lực cả khi đang nghe.
+     *
+     * @param voiceId Mã giọng VieNeu, hoặc `null` để đọc bằng giọng người dẫn.
+     */
+    fun onDialogueVoiceSelected(voiceId: String?) {
+        stopActivePreview()
+        _uiState.update { it.copy(dialogueVoiceId = voiceId) }
+        saveSettings()
+    }
+
+    /**
+     * Chọn giọng đọc lời thoại của nhân vật nữ.
+     *
+     * @param voiceId Mã giọng VieNeu, hoặc `null` để đọc bằng giọng lời thoại.
+     */
+    fun onFemaleDialogueVoiceSelected(voiceId: String?) {
+        stopActivePreview()
+        _uiState.update { it.copy(femaleDialogueVoiceId = voiceId) }
+        saveSettings()
+    }
+
+    /**
+     * Bật hoặc tắt việc thể hiện tiếng cười, thở dài, hắng giọng mà truyện nhắc tới.
+     *
+     * @param enabled `true` để đọc có cảm xúc.
+     */
+    fun onReadsWithEmotionChanged(enabled: Boolean) {
+        stopActivePreview()
+        _uiState.update { it.copy(readsWithEmotion = enabled) }
+        saveSettings()
+    }
+
+    /**
+     * Nghe thử đoạn hội thoại mẫu bằng giọng người dẫn và giọng lời thoại đang chọn, theo đúng quy tắc lúc nghe sách.
+     * Không làm gì khi giọng đang chọn không phải VieNeu hoặc model chưa tải.
+     */
+    fun testDialogueVoices() {
+        val state = _uiState.value
+        val voiceId = state.selectedVoiceId?.takeIf { state.isAiVoice } ?: return
+        val parts = dialogueSampleParts(state)
+        if (TtsSettings.isVieNeuTurboVoiceId(voiceId)) {
+            if (state.isVieNeuTurboAvailable && isVieNeuTurboReady()) playVieNeuTurboPreview(voiceId, parts)
+        } else if (TtsSettings.isVieNeuVoiceId(voiceId)) {
+            if (state.isVieNeuSupported && state.isVieNeuModelReady) playVieNeuPreview(voiceId, parts)
+        }
+    }
+
+    /**
+     * Chia đoạn hội thoại mẫu thành các phần có giọng như `TtsService` làm với chữ trong sách.
+     *
+     * @param state Lựa chọn giọng đang hiển thị.
+     * @return Các phần theo thứ tự đọc; phần không có giọng riêng dùng giọng người dẫn.
+     */
+    private fun dialogueSampleParts(state: AudioSettingsUiState): List<TtsSpeechPart> {
+        val settings = TtsSettings(
+            isAiVoice = state.isAiVoice,
+            voiceId = state.selectedVoiceId,
+            dialogueVoiceId = state.dialogueVoiceId,
+            femaleDialogueVoiceId = state.femaleDialogueVoiceId,
+            readsWithEmotion = state.readsWithEmotion,
+        )
+        val paragraphs = resolveString(R.string.audio_dialogue_preview_sample, emptyArray())
+            .lines()
+            .filter { it.isNotBlank() }
+            .mapIndexed { index, line ->
+                TtsSentenceSegmenter.segment(listOf(TtsChunk(id = index, paragraphIndex = index, text = line)))
+                    .map { it.text }
+            }
+        return paragraphs.flatMapIndexed { paragraph, sentences ->
+            sentences.indices.flatMap { index ->
+                SpeechPlanner.plan(sentences, index, paragraphs.getOrElse(paragraph - 1) { emptyList() }, settings)
+                    .ifEmpty { listOf(TtsSpeechPart(sentences[index])) }
+            }
+        }
     }
 
     /**
@@ -962,12 +1052,12 @@ class AudioSettingsViewModel internal constructor(
         val voiceId = state.selectedVoiceId ?: return
         if (TtsSettings.isVieNeuTurboVoiceId(voiceId)) {
             if (!state.isVieNeuTurboAvailable || !isVieNeuTurboReady()) return
-            playVieNeuTurboPreview(voiceId, sampleText)
+            playVieNeuTurboPreview(voiceId, listOf(TtsSpeechPart(sampleText)))
             return
         }
         if (TtsSettings.isVieNeuVoiceId(voiceId)) {
             if (!state.isVieNeuSupported || !state.isVieNeuModelReady) return
-            playVieNeuPreview(voiceId, sampleText)
+            playVieNeuPreview(voiceId, listOf(TtsSpeechPart(sampleText)))
             return
         }
 
@@ -1010,28 +1100,28 @@ class AudioSettingsViewModel internal constructor(
      * Chạy nghe thử trực tiếp bằng `VieNeuRuntimeManager` theo đúng cấu hình `steps/cfg/sway/threads` đang hiển thị.
      *
      * @param voiceId Mã giọng preset VieNeu (`"vieneu:..."`).
-     * @param sampleText Câu mẫu cần tổng hợp và phát qua [vieNeuPcmPlayer].
+     * @param parts Các phần cần tổng hợp và phát qua [vieNeuPcmPlayer]; phần không có giọng riêng dùng [voiceId].
      */
-    private fun playVieNeuPreview(voiceId: String, sampleText: String) {
+    private fun playVieNeuPreview(voiceId: String, parts: List<TtsSpeechPart>) {
         stopActivePreview()
         val generation = previewGeneration.incrementAndGet()
         val snapshot = _uiState.value
         _uiState.update { it.copy(isPlaying = true, vieNeuDownloadError = null) }
         previewJob = viewModelScope.launch(previewAudioDispatcher) {
             try {
-                val voice = vieNeuRuntimeManager.resolveVoice(voiceId)
-                val chunks = vieNeuRuntimeManager.prepareChunks(
-                    text = sampleText,
-                    threads = snapshot.vieNeuThreads,
-                ).filter { it.phonemes.isNotBlank() }
-
-                if (chunks.isEmpty()) return@launch
+                val prepared = preparePreviewChunks(voiceId, parts) {
+                    vieNeuRuntimeManager.prepareChunks(text = it, threads = snapshot.vieNeuThreads)
+                }
+                if (prepared.isEmpty()) return@launch
+                val chunks = prepared.map { it.first }
+                val voices = prepared.map { it.second }.distinct()
+                    .associateWith { vieNeuRuntimeManager.resolveVoice(it) }
                 val wavParts = ArrayList<FloatArray>(chunks.size)
-                for (chunk in chunks) {
+                for ((chunk, chunkVoiceId) in prepared) {
                     if (!isActive) throw CancellationException()
                     wavParts += vieNeuRuntimeManager.synthesizeChunk(
                         phonemes = chunk.phonemes,
-                        voice = voice,
+                        voice = voices.getValue(chunkVoiceId),
                         steps = snapshot.vieNeuSteps,
                         cfg = snapshot.vieNeuCfg,
                         sway = snapshot.vieNeuSway,
@@ -1066,9 +1156,9 @@ class AudioSettingsViewModel internal constructor(
      * Nghe thử giọng VieNeu Turbo: tổng hợp streaming và phát từng mảnh PCM 48 kHz ngay khi có.
      *
      * @param voiceId Mã giọng Turbo (`"vieneu-turbo:..."`).
-     * @param sampleText Câu mẫu cần đọc.
+     * @param parts Các phần cần đọc; phần không có giọng riêng dùng [voiceId].
      */
-    private fun playVieNeuTurboPreview(voiceId: String, sampleText: String) {
+    private fun playVieNeuTurboPreview(voiceId: String, parts: List<TtsSpeechPart>) {
         val runtime = vieNeuTurboRuntimeManager ?: return
         val player = vieNeuTurboPcmPlayer ?: return
         stopActivePreview()
@@ -1077,18 +1167,20 @@ class AudioSettingsViewModel internal constructor(
         _uiState.update { it.copy(isPlaying = true, vieNeuTurboDownloadError = null) }
         previewJob = viewModelScope.launch(previewAudioDispatcher) {
             try {
-                val voice = runtime.resolveVoice(voiceId)
-                val chunks = runtime.prepareChunks(text = sampleText, threads = snapshot.vieNeuThreads)
-                    .filter { it.phonemes.isNotBlank() }
-                if (chunks.isEmpty()) return@launch
+                val prepared = preparePreviewChunks(voiceId, parts) {
+                    runtime.prepareChunks(text = it, threads = snapshot.vieNeuThreads)
+                }
+                if (prepared.isEmpty()) return@launch
+                val voices = prepared.map { it.second }.distinct().associateWith { runtime.resolveVoice(it) }
                 val isCancelled = { !isActive }
                 player.setPlaybackSpeed(snapshot.speechSpeed)
                 val epoch = player.ensureStarted()
                 var lastFrame = 0L
                 var previous: FloatArray? = null
-                for (chunk in chunks) {
+                for ((chunk, chunkVoiceId) in prepared) {
                     if (!isActive) throw CancellationException()
                     var firstPiece = true
+                    val voice = voices.getValue(chunkVoiceId)
                     runtime.synthesizeChunk(chunk.phonemes, voice, VieNeuTurboParams(), snapshot.vieNeuThreads, isCancelled) { pcm ->
                         if (pcm.isEmpty()) return@synthesizeChunk
                         val prev = previous
@@ -1103,6 +1195,8 @@ class AudioSettingsViewModel internal constructor(
                     }
                 }
                 if (isActive) player.awaitFramePlayed(targetFrame = lastFrame, expectedEpoch = epoch, isCancelled = isCancelled)
+                // Không đóng track thì hệ thống vẫn coi app đang phát sau khi nghe thử xong.
+                if (isActive) player.pauseAndFlush()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
@@ -1113,6 +1207,30 @@ class AudioSettingsViewModel internal constructor(
                 if (previewGeneration.get() == generation) _uiState.update { it.copy(isPlaying = false) }
             }
         }
+    }
+
+    /**
+     * Tách các phần nghe thử thành chunk con kèm giọng; phần thứ hai trở đi nghỉ như giữa hai câu.
+     *
+     * @param voiceId Giọng người dẫn.
+     * @param parts Các phần theo thứ tự đọc.
+     * @param prepare Hàm tách và chuyển âm vị của runtime đang nghe thử.
+     * @return Các cặp chunk con và mã giọng.
+     */
+    private suspend fun preparePreviewChunks(
+        voiceId: String,
+        parts: List<TtsSpeechPart>,
+        prepare: suspend (String) -> List<PreparedChunk>,
+    ): List<Pair<PreparedChunk, String>> {
+        val result = ArrayList<Pair<PreparedChunk, String>>()
+        parts.forEach { part ->
+            prepare(part.text).filter { it.phonemes.isNotBlank() }.forEachIndexed { index, chunk ->
+                val startsNewPart = index == 0 && result.isNotEmpty() && chunk.gapBefore == ChunkGap.FIRST
+                val adjusted = if (startsNewPart) chunk.copy(gapBefore = ChunkGap.SENTENCE) else chunk
+                result += adjusted to (part.voiceId ?: voiceId)
+            }
+        }
+        return result
     }
 
     /**

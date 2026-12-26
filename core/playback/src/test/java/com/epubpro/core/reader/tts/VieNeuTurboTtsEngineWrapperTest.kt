@@ -2,6 +2,7 @@ package com.epubpro.core.reader.tts
 
 import com.epubpro.core.tts.ChunkGap
 import com.epubpro.core.tts.PreparedChunk
+import com.epubpro.core.tts.TtsVoiceCatalog
 import com.epubpro.core.tts.VieNeuDeviceSupportChecker
 import com.epubpro.core.tts.VieNeuModelDownloader
 import com.epubpro.core.tts.VieNeuPcmPlayer
@@ -11,6 +12,7 @@ import com.epubpro.core.tts.VieNeuTurboParams
 import com.epubpro.core.tts.VieNeuTurboRuntimeManager
 import com.epubpro.core.tts.VieNeuTurboVoice
 import com.epubpro.domain.model.TtsChunk
+import com.epubpro.domain.model.TtsSpeechPart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -52,6 +54,7 @@ class VieNeuTurboTtsEngineWrapperTest {
         nanoRuntime = FakeNanoRuntime(),
     ) {
         val synthCount = AtomicInteger(0)
+        val synthesized = CopyOnWriteArrayList<Pair<String, String>>()
 
         @Volatile
         var script: suspend (call: Int, onAudio: (FloatArray) -> Unit) -> Unit = { _, onAudio -> onAudio(FloatArray(100)) }
@@ -73,7 +76,8 @@ class VieNeuTurboTtsEngineWrapperTest {
 
         override suspend fun loadVoices(): List<VieNeuTurboVoice> = listOf(voice)
 
-        override suspend fun resolveVoice(voiceIdOrName: String?): VieNeuTurboVoice = voice
+        override suspend fun resolveVoice(voiceIdOrName: String?): VieNeuTurboVoice =
+            voice.copy(name = voiceIdOrName.orEmpty())
 
         override suspend fun ensureLoaded(threads: Int) = Unit
 
@@ -93,6 +97,7 @@ class VieNeuTurboTtsEngineWrapperTest {
             onAudio: (FloatArray) -> Unit,
         ): Int {
             val call = synthCount.incrementAndGet()
+            synthesized += voice.name to phonemes
             script(call, onAudio)
             return 0
         }
@@ -224,5 +229,51 @@ class VieNeuTurboTtsEngineWrapperTest {
         assertNull(error)
         assertEquals(2, runtime.synthCount.get())
         assertTrue(player.writtenSizes.contains(100))
+    }
+
+    @Test
+    fun `sentence with two parts is synthesized with each part voice in order`() {
+        val runtime = FakeTurboRuntime()
+        val wrapper = readyWrapper(runtime, FakePcmPlayer())
+        val chunk = twoVoiceChunk("vieneu-turbo:other")
+
+        wrapper.prefetch(chunk)
+        runBlocking(testDispatcher) {}
+        speakAndAwait(wrapper, chunk)
+
+        assertEquals(
+            listOf("vieneu-turbo:other" to "ipa(Đi.)", DEFAULT_VOICE to "ipa(Hắn nói.)"),
+            runtime.synthesized.toList(),
+        )
+    }
+
+    @Test
+    fun `prefetch of the same text with different parts is not reused`() {
+        val runtime = FakeTurboRuntime()
+        val wrapper = readyWrapper(runtime, FakePcmPlayer())
+
+        wrapper.prefetch(twoVoiceChunk("vieneu-turbo:other"))
+        runBlocking(testDispatcher) {}
+        runtime.synthesized.clear()
+        speakAndAwait(wrapper, twoVoiceChunk("vieneu-turbo:third"))
+
+        assertEquals(listOf("vieneu-turbo:third", DEFAULT_VOICE), runtime.synthesized.map { it.first })
+    }
+
+    private fun twoVoiceChunk(dialogueVoiceId: String) = TtsChunk(
+        id = 1,
+        paragraphIndex = 0,
+        text = "Đi. Hắn nói.",
+        parts = listOf(TtsSpeechPart("Đi.", dialogueVoiceId), TtsSpeechPart("Hắn nói.")),
+    )
+
+    private fun speakAndAwait(wrapper: VieNeuTurboTtsEngineWrapper, chunk: TtsChunk) {
+        val done = CountDownLatch(1)
+        wrapper.speak(chunk, onChunkStart = {}, onChunkDone = { done.countDown() })
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+    }
+
+    private companion object {
+        val DEFAULT_VOICE = TtsVoiceCatalog.DEFAULT_VIENEU_TURBO_VOICE_ID
     }
 }

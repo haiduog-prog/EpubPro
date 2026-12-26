@@ -1,7 +1,6 @@
 package com.epubpro.core.reader.tts
 
 import com.epubpro.core.designsystem.R
-import com.epubpro.core.tts.PreparedChunk
 import com.epubpro.core.tts.TtsVoiceCatalog
 import com.epubpro.core.tts.VieNeuNanoEngine
 import com.epubpro.core.tts.VieNeuPcmPlayer
@@ -89,7 +88,7 @@ class VieNeuTtsEngineWrapper internal constructor(
     )
 
     private data class PrefetchedData(
-        val chunks: List<PreparedChunk>,
+        val chunks: List<VoicedChunk>,
         val firstAudio: FloatArray?,
     )
 
@@ -196,7 +195,7 @@ class VieNeuTtsEngineWrapper internal constructor(
         val swaySnapshot = currentSway
         val threadsSnapshot = currentThreads
         val key = buildCacheKey(
-            text = chunk.text,
+            chunk = chunk,
             voiceId = voiceIdSnapshot,
             steps = stepsSnapshot,
             cfg = cfgSnapshot,
@@ -210,7 +209,7 @@ class VieNeuTtsEngineWrapper internal constructor(
             var completedNormally = false
             try {
                 val isCancelled = { cancelFlag.get() || !isActive }
-                val voice = runtimeManager.resolveVoice(voiceIdSnapshot)
+                val voices = hashMapOf(voiceIdSnapshot to runtimeManager.resolveVoice(voiceIdSnapshot))
                 val cachedData = if (cachedEntry != null) {
                     try {
                         cachedEntry.result.await()
@@ -227,8 +226,9 @@ class VieNeuTtsEngineWrapper internal constructor(
                 val preparedChunks = if (cachedData != null) {
                     cachedData.chunks
                 } else {
-                    runtimeManager.prepareChunks(text = chunk.text, threads = threadsSnapshot)
-                        .filter { it.phonemes.isNotBlank() }
+                    chunk.toVoicedChunks(voiceIdSnapshot) {
+                        runtimeManager.prepareChunks(text = it, threads = threadsSnapshot)
+                    }
                 }
 
                 if (preparedChunks.isEmpty()) {
@@ -247,14 +247,15 @@ class VieNeuTtsEngineWrapper internal constructor(
 
                 for (index in preparedChunks.indices) {
                     if (isCancelled()) throw CancellationException()
-                    val currentChunk = preparedChunks[index]
+                    val currentChunk = preparedChunks[index].chunk
+                    val currentVoice = preparedChunks[index].voiceId
 
                     val wav = when {
                         index == 0 && cachedData?.firstAudio != null -> cachedData.firstAudio
                         nextSynthDeferred != null -> nextSynthDeferred.await()
                         else -> runtimeManager.synthesizeChunk(
                             phonemes = currentChunk.phonemes,
-                            voice = voice,
+                            voice = voices.getOrPut(currentVoice) { runtimeManager.resolveVoice(currentVoice) },
                             steps = stepsSnapshot,
                             cfg = cfgSnapshot,
                             sway = swaySnapshot,
@@ -269,10 +270,13 @@ class VieNeuTtsEngineWrapper internal constructor(
 
                     if (index + 1 < preparedChunks.size) {
                         val upcoming = preparedChunks[index + 1]
+                        val upcomingVoice = voices.getOrPut(upcoming.voiceId) {
+                            runtimeManager.resolveVoice(upcoming.voiceId)
+                        }
                         nextSynthDeferred = async {
                             runtimeManager.synthesizeChunk(
-                                phonemes = upcoming.phonemes,
-                                voice = voice,
+                                phonemes = upcoming.chunk.phonemes,
+                                voice = upcomingVoice,
                                 steps = stepsSnapshot,
                                 cfg = cfgSnapshot,
                                 sway = swaySnapshot,
@@ -354,7 +358,7 @@ class VieNeuTtsEngineWrapper internal constructor(
         val swaySnapshot = currentSway
         val threadsSnapshot = currentThreads
         val key = buildCacheKey(
-            text = chunk.text,
+            chunk = chunk,
             voiceId = voiceIdSnapshot,
             steps = stepsSnapshot,
             cfg = cfgSnapshot,
@@ -378,15 +382,18 @@ class VieNeuTtsEngineWrapper internal constructor(
                         deferred.cancel()
                         return@launch
                     }
-                    val voice = runtimeManager.resolveVoice(voiceIdSnapshot)
-                    val prepared = runtimeManager.prepareChunks(text = chunk.text, threads = threadsSnapshot)
-                        .filter { it.phonemes.isNotBlank() }
+                    var voice = runtimeManager.resolveVoice(voiceIdSnapshot)
+                    val prepared = chunk.toVoicedChunks(voiceIdSnapshot) {
+                        runtimeManager.prepareChunks(text = it, threads = threadsSnapshot)
+                    }
                     if (prepared.isEmpty()) {
                         deferred.complete(PrefetchedData(emptyList(), null))
                         return@launch
                     }
+                    val first = prepared.first()
+                    if (first.voiceId != voiceIdSnapshot) voice = runtimeManager.resolveVoice(first.voiceId)
                     val firstAudio = runtimeManager.synthesizeChunk(
-                        phonemes = prepared.first().phonemes,
+                        phonemes = first.chunk.phonemes,
                         voice = voice,
                         steps = stepsSnapshot,
                         cfg = cfgSnapshot,
@@ -628,17 +635,27 @@ class VieNeuTtsEngineWrapper internal constructor(
     }
 
     /**
-     * Tạo khóa cache duy nhất gắn đủ văn bản + giọng + tham số để tránh phát nhầm audio cũ khi đổi cấu hình.
+     * Tạo khóa cache duy nhất gắn đủ văn bản, các phần có giọng riêng, giọng và tham số để tránh phát nhầm audio cũ
+     * khi đổi cấu hình.
+     *
+     * @param chunk Câu cần đọc.
+     * @param voiceId Giọng đang chọn.
+     * @param steps Số bước Euler.
+     * @param cfg Hệ số CFG.
+     * @param sway Hệ số sway.
+     * @param speed Tốc độ đọc.
+     * @param threads Số luồng ONNX Runtime.
+     * @return Khoá so khớp kết quả prefetch.
      */
     private fun buildCacheKey(
-        text: String,
+        chunk: TtsChunk,
         voiceId: String?,
         steps: Int,
         cfg: Float,
         sway: Float,
         speed: Float,
         threads: Int,
-    ): String = "$voiceId|$steps|$cfg|$sway|$speed|$threads|$text"
+    ): String = "$voiceId|$steps|$cfg|$sway|$speed|$threads|${chunk.parts}|${chunk.text}"
 
     companion object {
         // Đệm 160ms im lặng cuối câu để hardware AudioTrack không underrun khi TtsService xếp câu kế tiếp.

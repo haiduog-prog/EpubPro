@@ -109,12 +109,20 @@ import java.util.UUID
 import javax.inject.Inject
 import org.jsoup.Jsoup
 import kotlin.math.abs
+import com.epubpro.feature.reader.recap.RecapChapter
+import com.epubpro.feature.reader.recap.StoryRecap
+import com.epubpro.feature.reader.recap.StoryRecapBuilder
+import com.epubpro.feature.reader.recap.StoryRecapState
+import com.epubpro.feature.reader.recap.daysAwayForComeBack
 import com.epubpro.feature.reader.webview.ReaderTextPosition
 import com.epubpro.feature.reader.webview.ReaderTextSelection
 
 private const val WIDGET_TEXT_MAX_CHARS = 800
 private const val SANITIZED_CHAPTER_CACHE_MAX_BYTES = 4 * 1024 * 1024
 private const val CONVERT_DETECTION_SAMPLE = 8000
+
+/** Phần nhắc lại lấy thêm tối đa chừng này chương trước chương đang đọc. */
+private const val RECAP_PREVIOUS_CHAPTERS = 2
 
 /** Còn từng này chương chưa đọc thì tự tải thêm chương cho truyện lưu từ web. */
 private const val AUTO_APPEND_REMAINING_CHAPTERS = 2
@@ -240,7 +248,12 @@ data class ReaderUiState(
     val bookHighlights: List<Highlight> = emptyList(),
     val bookBookmarks: List<Bookmark> = emptyList(),
     val bookmarkExcerpts: Map<String, String> = emptyMap(),
-    val openedHighlightId: String? = null
+    val openedHighlightId: String? = null,
+    /** Số ngày đã nghỉ khi quay lại sách; `null` thì không hiện thẻ nhắc. */
+    val daysSinceLastRead: Int? = null,
+    /** Bảng "Trước đó có gì?"; `null` khi đang đóng. */
+    val storyRecap: StoryRecapState? = null,
+    val isRecapSpeaking: Boolean = false
 ) {
     /** Đoạn đã tô mà người đọc vừa chạm vào để xem hoặc sửa ghi chú; `null` khi không mở đoạn nào. */
     val openedHighlight: Highlight?
@@ -548,6 +561,11 @@ class ReaderViewModel @Inject constructor(
     private var pendingChapterIndex: Int? = null
     private var cachedTtsChunks: Pair<String, List<TtsChunk>>? = null
 
+    private var recapJob: Job? = null
+    /** Số thứ tự lần nghe phần nhắc lại, để lời gọi lại của lần cũ không đổi nút của lần mới. */
+    private var recapSpeechGeneration = 0
+    private var isComeBackChecked = false
+
     /** Điểm người đọc chọn để nghe, giữ lại trong lúc họ thiết lập giọng đọc lần đầu. */
     private var pendingListenPosition: ReaderTextPosition? = null
     /** Bảng ánh xạ đoạn EPUB ↔ mốc đoạn web của HTML chương đang hiển thị (khóa là HTML). */
@@ -745,7 +763,11 @@ class ReaderViewModel @Inject constructor(
                     // Giọng đọc tự lật trang theo câu, không thể cùng lúc với tự cuộn.
                     if (isSpeaking && !_uiState.value.isTtsSpeaking) stopAutoScroll()
                     _uiState.update {
-                        it.copy(ttsPlayerState = stateToEmit.withoutClock(), isTtsSpeaking = isSpeaking)
+                        it.copy(
+                            ttsPlayerState = stateToEmit.withoutClock(),
+                            isTtsSpeaking = isSpeaking,
+                            daysSinceLastRead = it.daysSinceLastRead.takeUnless { _ -> isSpeaking }
+                        )
                     }
                 }
             }
@@ -836,6 +858,21 @@ class ReaderViewModel @Inject constructor(
                 val suggestConvert = convertedHtml == null && !_uiState.value.convertEnabled &&
                     withContext(Dispatchers.Default) { looksChinese(currentHtml) }
 
+                // Chỉ xét một lần; book được đọc trước updateLastRead nên lastReadAt là mốc của lần trước.
+                val daysAway = if (isComeBackChecked) {
+                    null
+                } else {
+                    daysAwayForComeBack(
+                        lastReadAt = book.lastReadAt,
+                        progressUpdatedAt = savedProgress?.updatedAt ?: 0L,
+                        now = System.currentTimeMillis(),
+                        openedAtRequestedPlace = requestedChapterIndex != null,
+                        isAtBookStart = initialIndex == 0 && initialPage <= 1 &&
+                            parseParagraphLocator(initialCfi) == 0 && parseParagraphFraction(initialCfi) == 0f
+                    )
+                }
+                isComeBackChecked = true
+
                 // EMIT CURRENT CHAPTER IMMEDIATELY
                 _uiState.update {
                     it.copy(
@@ -863,6 +900,7 @@ class ReaderViewModel @Inject constructor(
                         currentCfi = initialCfi,
                         settings = savedSettings,
                         showTtsPlayerScreen = it.showTtsPlayerScreen || shouldOpenTtsPlayer,
+                        daysSinceLastRead = daysAway.takeUnless { _ -> it.isTtsSpeaking },
                         isLoading = false,
                         loadError = null
                     )
@@ -1157,6 +1195,7 @@ class ReaderViewModel @Inject constructor(
                 _uiState.update {
                     val reset = it.copy(
                         currentChapterIndex = index,
+                        daysSinceLastRead = null,
                         currentChapterHtml = currentHtml,
                         sanitizedCurrentChapterHtml = preSanitizedHtml,
                         previousChapterHtml = null,
@@ -1473,7 +1512,144 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun toggleControls() {
-        _uiState.update { it.copy(showControls = !it.showControls) }
+        _uiState.update {
+            // Người đọc bật thanh điều khiển thì bỏ thẻ nhắc.
+            it.copy(
+                showControls = !it.showControls,
+                daysSinceLastRead = it.daysSinceLastRead.takeIf { _ -> it.showControls }
+            )
+        }
+    }
+
+    /** Đóng thẻ nhắc quay lại. */
+    fun dismissComeBackCard() {
+        _uiState.update { it.copy(daysSinceLastRead = null) }
+    }
+
+    /** Mở bảng "Trước đó có gì?" và dựng nội dung từ chữ đứng trước trang đang xem. */
+    fun openStoryRecap() {
+        val stateAtClick = _uiState.value
+        if (stateAtClick.chapters.isEmpty()) return
+        // Đang nạp chương thì chỉ số chương và HTML chưa khớp nhau, phải đợi để không lấy nhầm chữ chưa đọc.
+        val pendingLoad = chapterLoadJob?.takeIf { it.isActive }
+        recapJob?.cancel()
+        _uiState.update { it.copy(storyRecap = StoryRecapState.Loading, daysSinceLastRead = null) }
+        recapJob = viewModelScope.launch {
+            val recap = try {
+                pendingLoad?.join()
+                buildStoryRecap(if (pendingLoad == null) stateAtClick else _uiState.value)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("EpubPro_VM", "Failed to build story recap", error)
+                null
+            }
+            _uiState.update {
+                it.copy(storyRecap = recap?.let(StoryRecapState::Ready) ?: StoryRecapState.NotEnough)
+            }
+        }
+    }
+
+    /**
+     * Đóng bảng nhắc lại, hủy việc đang dựng và dừng đọc nếu đang đọc.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun closeStoryRecap(ttsService: TtsService?) {
+        recapJob?.cancel()
+        stopRecapSpeech(ttsService)
+        _uiState.update { it.copy(storyRecap = null) }
+    }
+
+    /**
+     * Nghe phần nhắc lại bằng giọng đang chọn, đang nghe thì dừng.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun toggleRecapSpeech(ttsService: TtsService) {
+        if (_uiState.value.isRecapSpeaking) {
+            stopRecapSpeech(ttsService)
+            return
+        }
+        val recap = (_uiState.value.storyRecap as? StoryRecapState.Ready)?.recap ?: return
+        val generation = ++recapSpeechGeneration
+        _uiState.update { it.copy(isRecapSpeaking = true) }
+        val sentences = recap.spokenSentences(_uiState.value.filterPreferences.forSpeech())
+        ttsService.speakPreview(sentences, ttsPreferencesManager.getSettings()) {
+            if (generation == recapSpeechGeneration) _uiState.update { it.copy(isRecapSpeaking = false) }
+        }
+    }
+
+    /**
+     * Dừng đọc phần nhắc lại nếu đang đọc.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun stopRecapSpeech(ttsService: TtsService?) {
+        if (!_uiState.value.isRecapSpeaking) return
+        recapSpeechGeneration++
+        ttsService?.stopPreview()
+        _uiState.update { it.copy(isRecapSpeaking = false) }
+    }
+
+    /**
+     * Gom chữ đã đọc của chương đang xem và vài chương trước rồi chọn câu trích.
+     *
+     * @param state Vị trí đọc dùng làm mốc cắt.
+     * @return Phần nhắc lại, hoặc `null` khi chưa đủ chữ.
+     */
+    private suspend fun buildStoryRecap(state: ReaderUiState): StoryRecap? {
+        val file = bookFile ?: return null
+        val current = state.currentChapterIndex
+        val chapters = (maxOf(0, current - RECAP_PREVIOUS_CHAPTERS)..current).mapNotNull { index ->
+            val header = state.chapters.getOrNull(index) ?: return@mapNotNull null
+            val html = if (index == current) {
+                state.displayedChapterHtml
+            } else {
+                loadRecapChapterHtml(file, header.entryName, index, state.contentVersion)
+            }
+            val sentences = withContext(Dispatchers.Default) {
+                val all = StoryRecapBuilder.sentences(html, state.filterPreferences)
+                if (index != current) {
+                    all
+                } else {
+                    StoryRecapBuilder.sentencesBeforePage(
+                        all,
+                        state.firstVisibleParagraphIndex,
+                        state.firstVisibleParagraphFraction
+                    )
+                }
+            }
+            val title = header.title.ifBlank {
+                context.getString(R.string.reader_chapter_number_format, index + 1)
+            }
+            RecapChapter(title, sentences)
+        }
+        return withContext(Dispatchers.Default) { StoryRecapBuilder.build(chapters) }
+    }
+
+    /**
+     * Nạp một chương trước theo đúng bản đang đọc: AI đã lưu, Convert, hoặc gốc.
+     *
+     * @param file File sách.
+     * @param entryName Tên mục của chương trong file sách.
+     * @param index Vị trí chương trong sách.
+     * @param version Bản nội dung đang đọc.
+     * @return HTML của chương.
+     */
+    private suspend fun loadRecapChapterHtml(
+        file: File,
+        entryName: String,
+        index: Int,
+        version: ReaderContentVersion
+    ): String {
+        val original = epubEngine.loadChapterHtml(file, entryName)
+        val polished = if (version == ReaderContentVersion.AI) {
+            withContext(Dispatchers.IO) { aiVietnameseService.loadCachedChapter(bookId, index, original)?.html }
+        } else {
+            null
+        }
+        return polished ?: convertChapterHtml(original)?.html ?: original
     }
 
     /**

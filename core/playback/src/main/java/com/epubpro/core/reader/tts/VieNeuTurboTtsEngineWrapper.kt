@@ -104,7 +104,7 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
         val key: String,
         val cancelFlag: AtomicBoolean,
         val job: Job,
-        val chunks: CompletableDeferred<List<PreparedChunk>>,
+        val chunks: CompletableDeferred<List<VoicedChunk>>,
         val pieces: Channel<FloatArray>,
     ) {
         /** Huỷ toàn bộ prefetch: bật cờ huỷ, huỷ job và đóng các kênh kết quả. */
@@ -198,13 +198,14 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
 
         val voiceId = currentVoiceId
         val threads = currentThreads
-        val cached = consumePrefetchedIfMatch(buildKey(chunk.text, voiceId, threads))
+        val cached = consumePrefetchedIfMatch(buildKey(chunk, voiceId, threads))
 
         speakJob = ensureScope().launch {
             var completedNormally = false
             try {
                 val isCancelled = { cancelFlag.get() || !isActive }
                 val voice = runtimeManager.resolveVoice(voiceId)
+                val voices = hashMapOf(voiceId to voice)
                 val cachedChunks = cached?.let {
                     try {
                         it.chunks.await()
@@ -217,7 +218,7 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                 }
                 val streamEntry = cached.takeIf { cachedChunks != null }
                 val prepared = cachedChunks
-                    ?: runtimeManager.prepareChunks(text = chunk.text, threads = threads).filter { it.phonemes.isNotBlank() }
+                    ?: chunk.toVoicedChunks(voiceId) { runtimeManager.prepareChunks(text = it, threads = threads) }
                 if (prepared.isEmpty()) {
                     synthGate.complete(Unit)
                     if (!isCancelled()) {
@@ -251,11 +252,11 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                 }
 
                 /** Tổng hợp một chunk con và ghi từng mảnh ngay khi có. */
-                suspend fun synthesizeAndWrite(part: PreparedChunk) {
+                suspend fun synthesizeAndWrite(part: PreparedChunk, partVoiceId: String?) {
                     var first = true
                     runtimeManager.synthesizeChunk(
                         phonemes = part.phonemes,
-                        voice = voice,
+                        voice = voices.getOrPut(partVoiceId) { runtimeManager.resolveVoice(partVoiceId) },
                         params = VieNeuTurboParams(),
                         threads = threads,
                         isCancelled = isCancelled,
@@ -285,10 +286,11 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                     }
                 }
 
-                for ((index, part) in prepared.withIndex()) {
+                for ((index, voiced) in prepared.withIndex()) {
                     if (isCancelled()) throw CancellationException()
+                    val part = voiced.chunk
                     if (index == 0 && streamEntry != null && drainPrefetched(streamEntry, part.gapBefore)) continue
-                    synthesizeAndWrite(part)
+                    synthesizeAndWrite(part, voiced.voiceId)
                 }
                 synthGate.complete(Unit)
                 if (pcmPlayer.writeSilence(TRAILING_SILENCE_SAMPLES, epoch, isCancelled) < 0L) throw CancellationException()
@@ -325,13 +327,13 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
         if (!currentLanguage.equals("vi", ignoreCase = true)) return
         val voiceId = currentVoiceId
         val threads = currentThreads
-        val key = buildKey(chunk.text, voiceId, threads)
+        val key = buildKey(chunk, voiceId, threads)
         synchronized(prefetchLock) {
             if (prefetched?.key == key) return
             cancelPrefetchLocked()
             val cancelFlag = AtomicBoolean(false)
             val gate = currentSynthesisGate
-            val chunksDeferred = CompletableDeferred<List<PreparedChunk>>()
+            val chunksDeferred = CompletableDeferred<List<VoicedChunk>>()
             val pieces = Channel<FloatArray>(Channel.UNLIMITED)
             val job = ensureScope().launch {
                 try {
@@ -342,16 +344,19 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                         pieces.close(CancellationException("Prefetch bị huỷ"))
                         return@launch
                     }
-                    val voice = runtimeManager.resolveVoice(voiceId)
-                    val prepared = runtimeManager.prepareChunks(text = chunk.text, threads = threads)
-                        .filter { it.phonemes.isNotBlank() }
+                    var voice = runtimeManager.resolveVoice(voiceId)
+                    val prepared = chunk.toVoicedChunks(voiceId) {
+                        runtimeManager.prepareChunks(text = it, threads = threads)
+                    }
                     chunksDeferred.complete(prepared)
                     if (prepared.isEmpty()) {
                         pieces.close()
                         return@launch
                     }
+                    val first = prepared.first()
+                    if (first.voiceId != voiceId) voice = runtimeManager.resolveVoice(first.voiceId)
                     // Callback chạy khi đang giữ khoá runtime nên chỉ trySend, không chặn.
-                    runtimeManager.synthesizeChunk(prepared.first().phonemes, voice, VieNeuTurboParams(), threads, isCancelled) {
+                    runtimeManager.synthesizeChunk(first.chunk.phonemes, voice, VieNeuTurboParams(), threads, isCancelled) {
                         pieces.trySend(it)
                     }
                     if (isCancelled()) pieces.close(CancellationException("Prefetch bị huỷ")) else pieces.close()
@@ -520,8 +525,16 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
         return engineScope
     }
 
-    /** Khoá prefetch theo văn bản + giọng + số luồng (tốc độ áp lúc phát nên không vào khoá). */
-    private fun buildKey(text: String, voiceId: String?, threads: Int): String = "$voiceId|$threads|$text"
+    /**
+     * Khoá prefetch theo văn bản, các phần có giọng riêng, giọng và số luồng (tốc độ áp lúc phát nên không vào khoá).
+     *
+     * @param chunk Câu cần đọc.
+     * @param voiceId Giọng đang chọn.
+     * @param threads Số luồng ONNX Runtime.
+     * @return Khoá so khớp kết quả prefetch.
+     */
+    private fun buildKey(chunk: TtsChunk, voiceId: String?, threads: Int): String =
+        "$voiceId|$threads|${chunk.parts}|${chunk.text}"
 
     companion object {
         // Đệm AudioTrack 2 giây: thêm lead time để câu kế tiếp kịp tổng hợp; pause/tua vẫn tức thì vì pauseAndFlush xả đệm.

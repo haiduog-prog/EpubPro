@@ -562,6 +562,31 @@ fun AudioSettingsScreen(
                 }
             }
 
+            val isVieNeuBackend = uiState.selectedAiBackend != AiTtsBackend.SHERPA_VITS
+            if (uiState.isAiVoice && isVieNeuBackend) {
+                val isModelReady = if (uiState.selectedAiBackend == AiTtsBackend.VIENEU_TURBO) {
+                    uiState.isVieNeuTurboAvailable && uiState.isVieNeuTurboModelReady
+                } else {
+                    uiState.isVieNeuSupported && uiState.isVieNeuModelReady
+                }
+                DialogueVoiceCard(
+                    state = DialogueVoiceCardState(
+                        voices = uiState.filteredAiVoices,
+                        dialogueVoiceId = uiState.dialogueVoiceId,
+                        femaleDialogueVoiceId = uiState.femaleDialogueVoiceId,
+                        readsWithEmotion = uiState.readsWithEmotion,
+                        isPlaying = uiState.isPlaying,
+                        canPreview = isModelReady && uiState.selectedVoiceId != null
+                    ),
+                    onDialogueVoiceSelected = viewModel::onDialogueVoiceSelected,
+                    onFemaleVoiceSelected = viewModel::onFemaleDialogueVoiceSelected,
+                    onReadsWithEmotionChange = viewModel::onReadsWithEmotionChanged,
+                    onPreviewClick = {
+                        if (uiState.isPlaying) viewModel.stopActivePreview() else viewModel.testDialogueVoices()
+                    }
+                )
+            }
+
             AudioBubbleSettingsCard(
                 isEnabled = uiState.isBubbleEnabled,
                 isEnablePending = uiState.isBubbleEnablePending,
@@ -628,7 +653,7 @@ fun AudioSettingsScreen(
  * @param onCheckedChange Gọi khi người dùng đổi.
  */
 @Composable
-private fun AudioSwitchRow(
+internal fun AudioSwitchRow(
     title: String,
     description: String,
     checked: Boolean,
@@ -825,8 +850,15 @@ private fun BubblePowerModeCard(
     }
 }
 
+/**
+ * Ô hiện lựa chọn đang dùng, chạm để mở danh sách.
+ *
+ * @param text Tên lựa chọn đang dùng.
+ * @param enabled `false` khi không được đổi.
+ * @param onClick Gọi khi người dùng chạm.
+ */
 @Composable
-private fun SettingSelector(text: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun SettingSelector(text: String, enabled: Boolean, onClick: () -> Unit) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
         shape = RoundedCornerShape(12.dp),

@@ -1400,6 +1400,17 @@
     <string name="audio_vieneu_threads_value">%1$d luồng</string>
     <string name="audio_vieneu_reset_default">Khôi phục mặc định</string>
     <string name="audio_vieneu_preview_sample">Xin chào, đây là giọng đọc thử VieNeu v3-Nano của ứng dụng EpubPro.</string>
+    <string name="audio_dialogue_title">Giọng cho lời thoại</string>
+    <string name="audio_dialogue_desc">Lời nhân vật nói nghe khác lời dẫn, dễ theo dõi ai đang nói.</string>
+    <string name="audio_dialogue_voice_label">Giọng lời thoại</string>
+    <string name="audio_dialogue_female_voice_label">Giọng lời thoại nữ</string>
+    <string name="audio_dialogue_female_voice_hint">Dùng khi truyện cho biết rõ người nói là nữ.</string>
+    <string name="audio_dialogue_same_as_narrator">Giống giọng người dẫn</string>
+    <string name="audio_dialogue_same_as_dialogue">Giống giọng lời thoại</string>
+    <string name="audio_emotion_title">Đọc có cảm xúc</string>
+    <string name="audio_emotion_desc">Nghe tiếng cười, thở dài, hắng giọng khi truyện nhắc tới.</string>
+    <string name="audio_dialogue_preview_button">Nghe thử đoạn hội thoại</string>
+    <string name="audio_dialogue_preview_sample">Hắn cười nói: “Cuối cùng nàng cũng tới.”\nNàng thở dài đáp: “Ta chỉ đi ngang qua thôi.”</string>
     <string name="audio_vieneu_preview_error">Lỗi khi phát thử VieNeu: %1$s</string>
     <string name="tts_setup_select_voice_prompt">Chưa chọn giọng</string>
     <string name="tts_setup_subtitle">Chọn cách EpubPro đọc nội dung. Giọng AI cần được tải trước khi sử dụng.</string>
@@ -1409,4 +1420,12 @@
     <string name="tts_setup_hint_download_in_settings">Chưa tải · vào Cài đặt âm thanh để tải</string>
     <string name="tts_setup_vieneu_missing_hint">Gói VieNeu v3-Nano (~345 MB) chưa tải. Hãy vào Cài đặt âm thanh để tải 1 lần cho cả 11 giọng.</string>
     <string name="tts_setup_vieneu_preset_title">Chất lượng VieNeu</string>
+    <string name="reader_recap_title">Trước đó có gì?</string>
+    <string name="reader_recap_note">Các câu trích nguyên văn từ truyện</string>
+    <string name="reader_recap_latest">Ngay trước chỗ bạn đang đọc</string>
+    <string name="reader_recap_loading">Đang chuẩn bị phần nhắc lại…</string>
+    <string name="reader_recap_not_enough">Phần đã đọc chưa đủ để nhắc lại. Đọc thêm một đoạn rồi mở lại nhé.</string>
+    <string name="reader_recap_listen">Nghe</string>
+    <string name="reader_comeback_message">Bạn đọc lần trước cách đây %1$d&#160;ngày</string>
+    <string name="reader_comeback_review">Xem lại</string>
 </resources>
