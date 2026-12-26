@@ -5,6 +5,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -79,6 +80,8 @@ open class VieNeuPcmPlayer(
     open fun ensureStarted(): Long = synchronized(trackLock) {
         val current = track
         if (current != null && current.state == AudioTrack.STATE_INITIALIZED) {
+            // Câu mới lại chờ đầy đệm nếu bị hụt tiếng, để máy tổng hợp chậm không phát vụn.
+            setStartThresholdLocked(current, current.bufferSizeInFrames)
             if (current.playState != AudioTrack.PLAYSTATE_PLAYING) {
                 current.play()
             }
@@ -213,6 +216,7 @@ open class VieNeuPcmPlayer(
         isCancelled: () -> Boolean = { false },
     ): Long {
         if (sampleCount <= 0) return currentFramesWritten()
+        lowerStartThreshold(expectedEpoch)
         val reusableZeroChunk = FloatArray(min(sampleCount, WRITE_SLICE_SAMPLES))
         var remaining = sampleCount
         while (remaining > 0 && !isCancelled() && epoch.get() == expectedEpoch) {
@@ -223,6 +227,52 @@ open class VieNeuPcmPlayer(
             remaining -= count
         }
         return if (epoch.get() == expectedEpoch && !isCancelled()) currentFramesWritten() else -1L
+    }
+
+    /**
+     * Cho phép phát ngay phần đã ghi mà không chờ đầy đệm.
+     *
+     * Mặc định [AudioTrack] chỉ phát khi đệm đã đầy, nên câu đầu ngắn hơn đệm (thường là tên chương) sẽ nằm im
+     * và câu không bao giờ báo xong. Gọi khi lời đã ghi xong và sắp chèn im lặng; Android dưới 12 không có API này nên
+     * [awaitFramePlayed] lấp đầy đệm thay thế.
+     *
+     * @param expectedEpoch Epoch của phiên phát đang ghi.
+     */
+    private fun lowerStartThreshold(expectedEpoch: Long) {
+        synchronized(trackLock) {
+            if (epoch.get() != expectedEpoch) return
+            track?.let { setStartThresholdLocked(it, sampleRate / START_THRESHOLD_DIVISOR) }
+        }
+    }
+
+    /**
+     * Đặt số frame phải có trong đệm trước khi [target] bắt đầu phát; bỏ qua trên Android dưới 12.
+     *
+     * @param target Track đang mở.
+     * @param frames Số frame cần có.
+     */
+    private fun setStartThresholdLocked(target: AudioTrack, frames: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        runCatching { target.setStartThresholdInFrames(frames) }
+    }
+
+    /**
+     * Lấp phần đệm còn trống bằng im lặng để track chịu phát câu ngắn trên Android dưới 12.
+     * Chỉ ghi vừa đúng chỗ trống nên không chặn; câu kế tiếp có thể chậm thêm tối đa bằng độ dài đệm.
+     *
+     * @param target Track đang chờ phát.
+     * @param playedFrames Số frame đã phát.
+     * @param expectedEpoch Epoch của phiên phát.
+     * @param isCancelled Hàm kiểm tra yêu cầu hủy.
+     */
+    private fun fillBufferWithSilence(
+        target: AudioTrack,
+        playedFrames: Long,
+        expectedEpoch: Long,
+        isCancelled: () -> Boolean,
+    ) {
+        val free = target.bufferSizeInFrames - (currentFramesWritten() - playedFrames)
+        if (free > 0) writeSilence(free.toInt(), expectedEpoch, isCancelled)
     }
 
     /**
@@ -242,6 +292,7 @@ open class VieNeuPcmPlayer(
         var lastPlayedFrames = -1L
         var lastProgressAtMs = System.currentTimeMillis()
         var absoluteDeadlineMs = -1L
+        var needsFilledBuffer = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
 
         while (!isCancelled() && epoch.get() == expectedEpoch && currentCoroutineContext().isActive) {
             val activeTrack = synchronized(trackLock) {
@@ -269,6 +320,9 @@ open class VieNeuPcmPlayer(
                 lastProgressAtMs = now
             } else if (now - lastProgressAtMs >= MAX_STALL_WAIT_MS) {
                 return false
+            } else if (needsFilledBuffer && now - lastProgressAtMs >= FILL_BUFFER_WAIT_MS) {
+                needsFilledBuffer = false
+                runCatching { fillBufferWithSilence(activeTrack, playedFrames, expectedEpoch, isCancelled) }
             }
             if (now >= absoluteDeadlineMs) return true
 
@@ -415,8 +469,11 @@ open class VieNeuPcmPlayer(
 
     companion object {
         private const val WRITE_SLICE_SAMPLES = 4_096
+        /** Ngưỡng bắt đầu phát khi câu đã ghi xong: 1/20 giây. */
+        private const val START_THRESHOLD_DIVISOR = 20
         private const val DRAIN_POLL_INTERVAL_MS = 15L
         private const val DRAIN_SAFETY_MARGIN_MS = 3_000L
+        private const val FILL_BUFFER_WAIT_MS = 300L
         private const val MAX_STALL_WAIT_MS = 2_500L
         private const val MIN_SPEED_FOR_DEADLINE = 0.25f
     }
