@@ -1,7 +1,5 @@
 package com.epubpro.core.reader.tts.scene
 
-import com.epubpro.core.reader.filter.ContentSanitizer
-import com.epubpro.core.reader.filter.WholeParagraphFilter
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.SceneMood
 import com.epubpro.domain.model.SceneMusicSettings
@@ -122,28 +120,10 @@ internal class SceneMusicController(
         if (!settings.isEnabled || source.isEmpty() || moods != null || moodJob != null) return
         val rules = filters().forDisplay()
         moodJob = scope.launch {
-            moods = withContext(computeDispatcher) { score(source, rules) }
+            moods = withContext(computeDispatcher) { paragraphMoods(source, rules) }
             moodJob = null
             apply()
         }
-    }
-
-    /**
-     * Ghép chữ hiển thị theo đoạn rồi chấm cảnh.
-     *
-     * @param source Các câu của chương.
-     * @param rules Quy tắc lọc chữ hiển thị.
-     * @return Loại cảnh theo `paragraphIndex`.
-     */
-    private fun score(source: List<TtsChunk>, rules: ContentFilterPreferences): Map<Int, SceneMood> {
-        val whole = WholeParagraphFilter(source, rules)
-        val paragraphs = LinkedHashMap<Int, StringBuilder>()
-        source.forEachIndexed { index, chunk ->
-            val text = whole.textFor(index) ?: ContentSanitizer.sanitize(chunk.text, rules)
-            paragraphs.getOrPut(chunk.paragraphIndex) { StringBuilder() }.append(text).append(' ')
-        }
-        val detected = SceneMoodDetector.detect(paragraphs.values.map { it.toString() })
-        return paragraphs.keys.zip(detected).toMap()
     }
 
     /** Hỏi [director] rồi làm theo, và hẹn hỏi lại khi đang chờ tiếng đọc. */

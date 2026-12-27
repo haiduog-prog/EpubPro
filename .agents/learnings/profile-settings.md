@@ -80,3 +80,9 @@
   )
   ```
 - **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/ProfileScreen.kt`, `app/src/main/java/com/epubpro/app/navigation/AppNavigation.kt`
+
+### Màn Dung lượng
+- **Ngày**: 2026-12-28
+- Thư mục dữ liệu mới của app phải được khai báo trong `StorageLayout`, nếu không nó nằm ở nhóm "khác" và người dùng không dọn được.
+- Mở một `WebView` chỉ để xóa cache web lại sinh ra khoảng 4 MB, nên chỉ xóa khi cache web từ 5 MB.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/space/`

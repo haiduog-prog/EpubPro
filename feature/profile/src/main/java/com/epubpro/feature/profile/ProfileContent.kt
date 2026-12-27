@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TouchApp
@@ -94,6 +95,7 @@ internal data class ProfileContentState(
  * @param onAppearanceClick Mở bảng chọn màu và sáng/tối.
  * @param onContentFilterClick Mở lọc nội dung.
  * @param onConvertDictionariesClick Mở từ điển Convert.
+ * @param onStorageClick Mở màn dung lượng.
  * @param onServerClick Mở cấu hình máy chủ.
  * @param onUpdateClick Kiểm tra bản mới, hoặc mở lại hộp thoại của bản mới đang chờ.
  * @param onLogoutClick Mở xác nhận đăng xuất.
@@ -113,6 +115,7 @@ internal fun ProfileContent(
     onAppearanceClick: () -> Unit,
     onContentFilterClick: () -> Unit,
     onConvertDictionariesClick: () -> Unit,
+    onStorageClick: () -> Unit,
     onServerClick: () -> Unit,
     onUpdateClick: () -> Unit,
     onLogoutClick: () -> Unit,
@@ -225,6 +228,12 @@ internal fun ProfileContent(
                 subtitle = stringResource(R.string.convert_dictionaries_subtitle),
                 icon = Icons.Outlined.Translate,
                 onClick = onConvertDictionariesClick
+            )
+            ProfileNavRow(
+                title = stringResource(R.string.profile_storage_title),
+                subtitle = stringResource(R.string.profile_storage_subtitle),
+                icon = Icons.Outlined.Storage,
+                onClick = onStorageClick
             )
             ProfileNavRow(
                 title = stringResource(R.string.server_settings_title),
@@ -443,6 +452,7 @@ private fun ProfilePreviewHost(authState: AuthState) {
                 onAppearanceClick = {},
                 onContentFilterClick = {},
                 onConvertDictionariesClick = {},
+                onStorageClick = {},
                 onServerClick = {},
                 onUpdateClick = {},
                 onLogoutClick = {},

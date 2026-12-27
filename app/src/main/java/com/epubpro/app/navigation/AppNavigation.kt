@@ -405,6 +405,7 @@ fun AppNavHost(
                     onNavigateToPageTurnControl = { navController.navigate(Screen.PageTurnControl.route) },
                     onNavigateToContentFilter = { navController.navigate(Screen.ContentFilter.route) },
                     onNavigateToConvertDictionaries = { navController.navigate(Screen.ConvertDictionaries.route) },
+                    onNavigateToStorage = { navController.navigate(Screen.Storage.route) },
                     onOpenOnlineNovel = { novelId ->
                         navController.navigate(Screen.OnlineNovelDetail.createRoute(novelId))
                     },
@@ -414,6 +415,12 @@ fun AppNavHost(
 
             composable(Screen.ConvertDictionaries.route) {
                 com.epubpro.feature.profile.convert.ConvertDictionaryScreen(
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.Storage.route) {
+                com.epubpro.feature.profile.storage.StorageScreen(
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -825,6 +832,7 @@ sealed class Screen(val route: String) {
     }
     object Profile : Screen("profile")
     object ConvertDictionaries : Screen("convert_dictionaries")
+    object Storage : Screen("storage")
     object Login : Screen("login")
     object AudioSettings : Screen("audio_settings")
     object ReadingDefaults : Screen("reading_defaults")

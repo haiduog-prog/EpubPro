@@ -391,6 +391,7 @@ fun BookListeningHost(
                     settings = draftSettings
                 )
             },
+            onPreviewRhythm = { ttsService?.previewRhythm(it) },
             onStartListening = { newSettings, isBookOnly ->
                 viewModel.saveSettings(bookId, newSettings, isBookOnly)
                 ttsService?.refreshSettings()

@@ -60,6 +60,7 @@ import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.domain.model.AiTtsBackend
+import com.epubpro.domain.model.ReadingRhythm
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.TtsVoice
 import com.epubpro.domain.model.VieNeuQualityPreset
@@ -72,6 +73,7 @@ import com.epubpro.domain.model.VieNeuQualityPreset
  * @param onGetAvailableVoices Lấy các giọng của một loại giọng và ngôn ngữ, gọi ngoài main thread.
  * @param onDismiss Đóng bảng mà không lưu.
  * @param onPreviewVoice Đọc thử bằng cài đặt đang chọn, không lưu.
+ * @param onPreviewRhythm Đọc thử đoạn truyện mẫu bằng cài đặt và nhịp đọc đang chọn, không lưu.
  * @param onStartListening Lưu cài đặt rồi nghe; `isBookOnly` là chỉ lưu cho sách đang mở.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,6 +84,7 @@ fun TtsSetupBottomSheet(
     onGetAvailableVoices: (isAiVoice: Boolean, language: String) -> List<TtsVoice>,
     onDismiss: () -> Unit,
     onPreviewVoice: (settings: TtsSettings) -> Unit,
+    onPreviewRhythm: (settings: TtsSettings) -> Unit,
     onStartListening: (newSettings: TtsSettings, isBookOnly: Boolean) -> Unit
 ) {
     // Phần không có trên bảng (số bước, số luồng…) giữ theo cài đặt làm gốc này.
@@ -90,6 +93,7 @@ fun TtsSetupBottomSheet(
     var dialogueVoiceId by remember { mutableStateOf(currentSettings.dialogueVoiceId) }
     var femaleDialogueVoiceId by remember { mutableStateOf(currentSettings.femaleDialogueVoiceId) }
     var readsWithEmotion by remember { mutableStateOf(currentSettings.readsWithEmotion) }
+    var rhythm by remember { mutableStateOf(currentSettings.rhythm) }
     var isAiVoice by remember { mutableStateOf(currentSettings.isAiVoice) }
     var speed by remember { mutableStateOf(currentSettings.speed) }
     var pitch by remember { mutableStateOf(if (currentSettings.isAiVoice) 1.0f else currentSettings.pitch) }
@@ -112,6 +116,7 @@ fun TtsSetupBottomSheet(
         dialogueVoiceId = settings.dialogueVoiceId
         femaleDialogueVoiceId = settings.femaleDialogueVoiceId
         readsWithEmotion = settings.readsWithEmotion
+        rhythm = settings.rhythm
     }
 
     val currentOnGetAvailableVoices by rememberUpdatedState(onGetAvailableVoices)
@@ -177,7 +182,8 @@ fun TtsSetupBottomSheet(
         pitch = if (isAiVoice) 1.0f else pitch,
         dialogueVoiceId = dialogueVoiceId,
         femaleDialogueVoiceId = femaleDialogueVoiceId,
-        readsWithEmotion = readsWithEmotion
+        readsWithEmotion = readsWithEmotion,
+        rhythm = rhythm
     ).withVieNeuPreset(vieNeuPreset)
     val dialogueVoices = availableVoices.filter { it.isDownloaded && draft.playableDialogueVoice(it.id) != null }
 
@@ -485,6 +491,15 @@ fun TtsSetupBottomSheet(
                 }
             }
 
+            HorizontalDivider()
+            RhythmPicker(
+                rhythm = rhythm,
+                changesTempo = !isAiVoice || selectedBackend != AiTtsBackend.VIENEU_TURBO,
+                canPreview = canUseSelection,
+                onRhythmChange = { rhythm = it },
+                onPreview = { onPreviewRhythm(draft) }
+            )
+
             // Giọng lời thoại dùng chung đã chỉnh trong Cài đặt âm thanh; ở đây chỉ chỉnh riêng cho sách.
             if (isBookOnly && dialogueVoices.isNotEmpty()) {
                 HorizontalDivider()
@@ -542,6 +557,67 @@ private fun TtsSettings.selectedAiBackend(): AiTtsBackend = when {
     isAiVoice && TtsSettings.isVieNeuTurboVoiceId(voiceId) -> AiTtsBackend.VIENEU_TURBO
     !isAiVoice || TtsSettings.isVieNeuVoiceId(voiceId) || voiceId == null -> AiTtsBackend.VIENEU_NANO
     else -> AiTtsBackend.SHERPA_VITS
+}
+
+/**
+ * Chọn nhịp đọc theo cảnh và nghe thử để so các mức.
+ *
+ * @param rhythm Mức đang chọn.
+ * @param changesTempo Giọng đang chọn đổi được tốc độ từng câu.
+ * @param canPreview Giọng đang chọn nghe thử được.
+ * @param onRhythmChange Nhận mức mới.
+ * @param onPreview Nghe thử đoạn mẫu theo mức đang chọn.
+ */
+@Composable
+private fun RhythmPicker(
+    rhythm: ReadingRhythm,
+    changesTempo: Boolean,
+    canPreview: Boolean,
+    onRhythmChange: (ReadingRhythm) -> Unit,
+    onPreview: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.tts_rhythm_title), fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReadingRhythm.entries.forEach { level ->
+                FilterChip(
+                    selected = rhythm == level,
+                    onClick = { onRhythmChange(level) },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (level) {
+                                    ReadingRhythm.OFF -> R.string.tts_rhythm_off
+                                    ReadingRhythm.LIGHT -> R.string.tts_rhythm_light
+                                    ReadingRhythm.CLEAR -> R.string.tts_rhythm_clear
+                                }
+                            ),
+                            maxLines = 1
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = epubProFilterChipColors()
+                )
+            }
+        }
+        Text(
+            text = stringResource(
+                when (rhythm) {
+                    ReadingRhythm.OFF -> R.string.tts_rhythm_off_desc
+                    ReadingRhythm.LIGHT -> R.string.tts_rhythm_light_desc
+                    ReadingRhythm.CLEAR ->
+                        if (changesTempo) R.string.tts_rhythm_clear_desc else R.string.tts_rhythm_clear_turbo_desc
+                }
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        TextButton(onClick = onPreview, enabled = canPreview) {
+            Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.tts_rhythm_preview))
+        }
+    }
 }
 
 /**

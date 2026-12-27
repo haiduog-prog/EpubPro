@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -195,7 +196,7 @@ class PiperTtsEngineWrapper @Inject constructor(
      */
     override fun prefetch(chunk: TtsChunk) {
         if (!isEngineReady || currentVoiceId == null) return
-        val speed = currentSpeed
+        val speed = currentSpeed * chunk.speedFactor
         val key = prefetchKey(chunk, speed)
         synchronized(prefetchLock) {
             if (prefetchedAudio?.key == key) return
@@ -248,7 +249,7 @@ class PiperTtsEngineWrapper @Inject constructor(
         speakJob = engineScope.launch {
             var completedNormally = false
             try {
-                val speed = currentSpeed
+                val speed = currentSpeed * chunk.speedFactor
                 val cached = takePrefetched(prefetchKey(chunk, speed))
                 val pcm = try {
                     cached?.audio?.await() ?: sherpaTtsEngine.synthesize(chunk.text, speed)
@@ -258,6 +259,7 @@ class PiperTtsEngineWrapper @Inject constructor(
                     cached?.audio?.cancel()
                     sherpaTtsEngine.synthesize(chunk.text, speed)
                 }
+                if (chunk.pauseBeforeMs > 0) delay((chunk.pauseBeforeMs / speed).toLong())
                 sherpaTtsEngine.playPcm(
                     pcm = pcm,
                     onAudioStarted = { onChunkStart(chunk.id) }

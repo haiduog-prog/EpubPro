@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
  * @param onNavigateToPageTurnControl Callback mở thẳng màn Điều khiển chuyển trang (cử chỉ vuốt, vùng chạm, nút âm lượng).
  * @param onNavigateToContentFilter Callback mở màn hình lọc nội dung.
  * @param onNavigateToConvertDictionaries Callback mở màn hình từ điển Convert.
+ * @param onNavigateToStorage Callback mở màn dung lượng.
  * @param onOpenOnlineNovel Callback mở trang truyện trên máy chủ theo mã truyện.
  * @param onOpenWebPage Callback mở một trang web trong trình duyệt của app.
  * @param viewModel ViewModel quản lý dữ liệu cấu hình và trạng thái tài khoản.
@@ -60,6 +61,7 @@ fun ProfileScreen(
     onNavigateToPageTurnControl: () -> Unit = {},
     onNavigateToContentFilter: () -> Unit = {},
     onNavigateToConvertDictionaries: () -> Unit = {},
+    onNavigateToStorage: () -> Unit = {},
     onOpenOnlineNovel: (String) -> Unit = {},
     onOpenWebPage: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
@@ -97,6 +99,7 @@ fun ProfileScreen(
         onAppearanceClick = { showAppearanceSheet = true },
         onContentFilterClick = onNavigateToContentFilter,
         onConvertDictionariesClick = onNavigateToConvertDictionaries,
+        onStorageClick = onNavigateToStorage,
         onServerClick = { showServerSettingsDialog = true },
         onUpdateClick = viewModel::onUpdateRowClick,
         onLogoutClick = { showLogoutConfirmDialog = true },

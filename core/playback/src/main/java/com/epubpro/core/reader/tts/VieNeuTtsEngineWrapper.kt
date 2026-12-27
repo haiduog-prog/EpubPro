@@ -189,7 +189,7 @@ class VieNeuTtsEngineWrapper internal constructor(
         currentSynthesisGate = synthGate
 
         val voiceIdSnapshot = currentVoiceId
-        val speedSnapshot = currentSpeed
+        val speedSnapshot = (currentSpeed * chunk.speedFactor).coerceIn(0.5f, 2.0f)
         val stepsSnapshot = currentSteps
         val cfgSnapshot = currentCfg
         val swaySnapshot = currentSway
@@ -303,6 +303,11 @@ class VieNeuTtsEngineWrapper internal constructor(
                     }
 
                     if (index == 0) {
+                        val pauseSamples =
+                            (chunk.pauseBeforeMs / speedSnapshot * VieNeuNanoEngine.SAMPLE_RATE / 1_000).toInt()
+                        if (pauseSamples > 0 && pcmPlayer.writeSilence(pauseSamples, activeEpoch, isCancelled) < 0L) {
+                            throw CancellationException()
+                        }
                         onChunkStart(chunk.id)
                     }
 
@@ -352,7 +357,7 @@ class VieNeuTtsEngineWrapper internal constructor(
         if (!currentLanguage.equals("vi", ignoreCase = true)) return
 
         val voiceIdSnapshot = currentVoiceId
-        val speedSnapshot = currentSpeed
+        val speedSnapshot = (currentSpeed * chunk.speedFactor).coerceIn(0.5f, 2.0f)
         val stepsSnapshot = currentSteps
         val cfgSnapshot = currentCfg
         val swaySnapshot = currentSway

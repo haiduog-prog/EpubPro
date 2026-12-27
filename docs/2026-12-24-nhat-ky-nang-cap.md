@@ -498,3 +498,22 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Kiểm tra: xem trên S25+ và ảnh xem trước nền tối, chữ 1,3 lần.
 
 **Chưa thử** cho cả bản 1.2.0: S25 Ultra, đồng bộ qua máy chủ thật (máy chủ chưa cập nhật).
+
+## Bản 1.2.1 (mã 16)
+
+### 71. Nhịp đọc theo cảnh
+- Bảng chọn giọng có mục "Nhịp đọc theo cảnh": Tắt, Nhẹ, Rõ. **Mặc định tắt**, đặt riêng cho từng sách được và đi theo sao lưu, đồng bộ như các mục giọng khác.
+- Giọng nghỉ thêm khi chuyển cảnh, đổi người nói, sang đoạn mới, sau câu hỏi, câu bỏ lửng. Một chỗ chỉ nghỉ theo lý do mạnh nhất, không cộng dồn. Mức Rõ còn đọc nhanh hơn ở cảnh đánh nhau, chậm hơn ở cảnh buồn (0,93 đến 1,06 lần).
+- Chỉ nghỉ khi đang đọc nối tiếp. Bấm phát, tua câu hay nhảy chương thì đọc ngay.
+- Giọng VieNeu Turbo không đổi tốc độ từng câu được, nên mức Rõ chỉ có khoảng nghỉ; bảng chọn có ghi điều này.
+- Nút "Nghe thử nhịp này" đọc một đoạn truyện mẫu để so các mức.
+- Kiểm tra: test cho quy tắc nhịp, đoạn mẫu, lưu cài đặt. Trên S25+ đọc cùng đoạn mẫu: giọng hệ thống 13,9 / 14,8 / 16,0 giây; VieNeu Turbo 13,3 / 13,6 / 14,5 giây (Tắt / Nhẹ / Rõ). Bật mức Rõ giữa lúc đang nghe vẫn đọc tiếp bình thường.
+
+### 72. Màn Dung lượng
+- Tab Cá nhân có mục "Dung lượng": tổng dung lượng, phần dọn được, phần gỡ được (gói giọng, bộ nhận dạng chữ trong ảnh, file cài cũ, file tải dở), phần luôn giữ và dung lượng từng sách.
+- "Dọn" chỉ xóa dữ liệu app tự tạo lại được (ảnh mạng, trang web, bản dịch từng trang truyện tranh, dữ liệu mở nhanh) và liệt kê trước khi xóa. File đang dùng trong 10 phút gần nhất và file tải dở dưới một ngày được giữ. Đang có việc tải chạy nền thì chưa cho gỡ.
+- Sách, chương AI viết lại, ghi chú, tiến độ, từ điển không bao giờ nằm trong phần dọn. File app không nhận ra thì xếp vào phần giữ.
+- Dữ liệu tạm có mức tối đa (mặc định 1 GB); vượt thì tự bỏ phần lâu không dùng nhất.
+- Kiểm tra: test cho đo, dọn, giữ file đang dùng và giới hạn. Trên S25+ dọn đúng phần đã liệt kê, gỡ xong thì dung lượng giảm đúng, chương AI và giọng còn nguyên. Xem ảnh nền sáng, tối, chữ 1,3 lần.
+
+**Chưa thử** cho cả bản 1.2.1: so các mức nhịp bằng tai, VieNeu Nano với nhịp đọc, S25 Ultra, nghe liền nhiều giờ.

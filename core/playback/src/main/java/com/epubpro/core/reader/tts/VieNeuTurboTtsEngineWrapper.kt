@@ -242,6 +242,9 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
                         if (pause > 0 && pcmPlayer.writeSilence(pause, epoch, isCancelled) < 0L) throw CancellationException()
                     }
                     if (!started) {
+                        // Tốc độ áp lên cả AudioTrack nên khoảng lặng tự co giãn theo.
+                        val pause = chunk.pauseBeforeMs * (VieNeuTurboEngine.SAMPLE_RATE / 1_000)
+                        if (pause > 0 && pcmPlayer.writeSilence(pause, epoch, isCancelled) < 0L) throw CancellationException()
                         started = true
                         onChunkStart(chunk.id)
                     }

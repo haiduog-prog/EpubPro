@@ -4,6 +4,7 @@ import android.content.Context
 import com.epubpro.core.storage.bookbible.InMemorySharedPreferences
 import com.epubpro.domain.model.BookVoiceProfile
 import com.epubpro.domain.model.NarratorVoice
+import com.epubpro.domain.model.ReadingRhythm
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.VieNeuQualityPreset
 import org.json.JSONObject
@@ -75,7 +76,8 @@ class BookVoiceProfileStoreTest {
             vieNeuPreset = VieNeuQualityPreset.TURBO,
             dialogueVoiceId = "",
             femaleDialogueVoiceId = "vieneu:b",
-            readsWithEmotion = false
+            readsWithEmotion = false,
+            rhythm = ReadingRhythm.CLEAR
         )
         listOf(full, BookVoiceProfile()).forEach { profile ->
             val text = BookVoiceProfileStore.encode(profile).toString()

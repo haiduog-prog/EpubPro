@@ -190,17 +190,23 @@ class ComicTranslationStore @Inject constructor(
      * @param bookId ID sách.
      * @return Thư mục cache.
      */
-    private fun bookDirectory(bookId: String): File {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bookId.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-            .take(32)
-        return File(cacheRoot, digest)
-    }
+    private fun bookDirectory(bookId: String): File = File(cacheRoot, folderName(bookId))
 
-    private companion object {
-        const val KEY_LANGUAGE = "language"
-        const val KEY_ENGINE = "engine"
-        const val KEY_AUTO = "auto_translate"
-        const val KEY_OVERLAY = "show_overlay"
+    internal companion object {
+        private const val KEY_LANGUAGE = "language"
+        private const val KEY_ENGINE = "engine"
+        private const val KEY_AUTO = "auto_translate"
+        private const val KEY_OVERLAY = "show_overlay"
+
+        /**
+         * Tên thư mục cache của một sách.
+         *
+         * @param bookId ID sách.
+         * @return Tên băm từ ID.
+         */
+        fun folderName(bookId: String): String =
+            MessageDigest.getInstance("SHA-256").digest(bookId.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(32)
     }
 }

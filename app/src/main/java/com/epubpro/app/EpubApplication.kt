@@ -15,12 +15,14 @@ import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.WebNovelSiteAliasStore
 import com.epubpro.core.storage.network.BackendImageOkHttpClient
 import com.epubpro.core.storage.worker.WebNovelCoverBackfillScheduler
+import com.epubpro.core.storage.space.StorageSpaceManager
 import com.epubpro.domain.repository.LibrarySyncCoordinator
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.io.File
@@ -61,6 +63,9 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject
     lateinit var librarySyncCoordinator: LibrarySyncCoordinator
 
+    @Inject
+    lateinit var storageSpaceManager: StorageSpaceManager
+
     private val applicationScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     override fun onCreate() {
@@ -75,6 +80,11 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
         runCatching { webNovelCoverBackfillScheduler.enqueue() }
         // Gộp các chương truyện web đã tải nhưng tiến trình bị dừng trước khi ghi vào EPUB.
         applicationScope.launch { runCatching { webNovelLibrary.publishLeftovers() } }
+        applicationScope.launch {
+            // Không giành ổ đĩa lúc app đang mở lên.
+            delay(CACHE_TRIM_DELAY_MS)
+            runCatching { storageSpaceManager.trimCache() }
+        }
     }
 
     /**
@@ -132,5 +142,6 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
 
     private companion object {
         const val LEGACY_DRIVE_SYNC_WORK_NAME = "epub-sync"
+        const val CACHE_TRIM_DELAY_MS = 30_000L
     }
 }

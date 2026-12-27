@@ -2,6 +2,7 @@ package com.epubpro.core.storage
 
 import android.content.Context
 import com.epubpro.core.storage.bookbible.InMemorySharedPreferences
+import com.epubpro.domain.model.ReadingRhythm
 import com.epubpro.domain.model.TtsSettings
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -23,7 +24,8 @@ class TtsPreferencesManagerTest {
                 voiceId = "vieneu:a",
                 dialogueVoiceId = " vieneu:b ",
                 femaleDialogueVoiceId = "",
-                readsWithEmotion = true
+                readsWithEmotion = true,
+                rhythm = ReadingRhythm.LIGHT
             )
         )
 
@@ -31,5 +33,6 @@ class TtsPreferencesManagerTest {
         assertEquals("vieneu:b", loaded.dialogueVoiceId)
         assertEquals(null, loaded.femaleDialogueVoiceId)
         assertEquals(true, loaded.readsWithEmotion)
+        assertEquals(ReadingRhythm.LIGHT, loaded.rhythm)
     }
 }

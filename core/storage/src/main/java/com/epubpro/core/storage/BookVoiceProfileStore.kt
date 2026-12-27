@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.epubpro.domain.model.BookVoiceProfile
 import com.epubpro.domain.model.NarratorVoice
+import com.epubpro.domain.model.ReadingRhythm
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.VieNeuQualityPreset
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -157,6 +158,7 @@ class BookVoiceProfileStore @Inject constructor(
             putOpt("dialogueVoice", profile.dialogueVoiceId)
             putOpt("femaleDialogueVoice", profile.femaleDialogueVoiceId)
             putOpt("emotion", profile.readsWithEmotion)
+            profile.rhythm?.let { put("rhythm", it.name) }
         }
 
         /**
@@ -180,7 +182,10 @@ class BookVoiceProfileStore @Inject constructor(
             },
             dialogueVoiceId = json.stringOrNull("dialogueVoice"),
             femaleDialogueVoiceId = json.stringOrNull("femaleDialogueVoice"),
-            readsWithEmotion = if (json.has("emotion")) json.optBoolean("emotion") else null
+            readsWithEmotion = if (json.has("emotion")) json.optBoolean("emotion") else null,
+            rhythm = json.stringOrNull("rhythm")?.let { name ->
+                ReadingRhythm.entries.firstOrNull { it.name == name }
+            }
         )
 
         /**

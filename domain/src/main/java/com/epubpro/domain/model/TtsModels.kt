@@ -73,6 +73,8 @@ enum class VieNeuQualityPreset(
  * @property endFraction Phần của đoạn tính tới hết câu này; `0f..1f` nghĩa là câu chiếm cả đoạn.
  * @property parts Các phần của câu mang giọng hoặc thẻ cảm xúc riêng; rỗng thì đọc [text] như thường.
  *   Máy đọc không hỗ trợ nhiều giọng bỏ qua trường này và đọc [text].
+ * @property pauseBeforeMs Khoảng lặng thêm trước câu, tính ở tốc độ 1.0; `0` là nối tiếp như thường.
+ * @property speedFactor Hệ số nhân với tốc độ đang chọn; máy đọc không đổi được tốc độ từng câu thì bỏ qua.
  */
 data class TtsChunk(
     val id: Int,
@@ -80,8 +82,22 @@ data class TtsChunk(
     val text: String,
     val startFraction: Float = 0f,
     val endFraction: Float = 1f,
-    val parts: List<TtsSpeechPart> = emptyList()
+    val parts: List<TtsSpeechPart> = emptyList(),
+    val pauseBeforeMs: Int = 0,
+    val speedFactor: Float = 1f
 )
+
+/** Mức thay đổi nhịp đọc theo ngữ cảnh: nghỉ khi chuyển cảnh, đổi người nói; nhanh chậm theo loại cảnh. */
+enum class ReadingRhythm {
+    /** Nghỉ đều giữa các câu. */
+    OFF,
+
+    /** Chỉ thêm khoảng nghỉ ngắn. */
+    LIGHT,
+
+    /** Khoảng nghỉ dài hơn và đổi tốc độ từng câu khi máy đọc làm được. */
+    CLEAR
+}
 
 /**
  * Một phần của câu khi lời dẫn và lời thoại được đọc khác nhau.
@@ -146,7 +162,8 @@ data class TtsSettings(
     val vieNeuThreads: Int = DEFAULT_VIENEU_THREADS,
     val dialogueVoiceId: String? = null,
     val femaleDialogueVoiceId: String? = null,
-    val readsWithEmotion: Boolean = false
+    val readsWithEmotion: Boolean = false,
+    val rhythm: ReadingRhythm = ReadingRhythm.OFF
 ) {
     /**
      * Cho biết [voiceId] hiện tại có phải một giọng thuộc VieNeu-TTS v3-Nano hay không.

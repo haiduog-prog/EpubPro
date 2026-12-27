@@ -520,13 +520,8 @@ class EpubStorageManager @Inject constructor(
     private fun aiProgressFile(bookId: String, chapterIndex: Int): File =
         File(aiBookDirectory(bookId), "chapter_$chapterIndex.progress.json")
 
-    private fun aiBookDirectory(bookId: String): File {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(bookId.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-            .take(24)
-        return File(aiCacheDir, digest).apply { if (!exists()) mkdirs() }
-    }
+    private fun aiBookDirectory(bookId: String): File =
+        File(aiCacheDir, aiFolderName(bookId)).apply { if (!exists()) mkdirs() }
 
     private fun writeAtomically(target: File, content: String) {
         val parentDir = target.parentFile?.apply { mkdirs() }
@@ -554,6 +549,17 @@ class EpubStorageManager @Inject constructor(
     }
 
     companion object {
+        /**
+         * Tên thư mục chứa các chương AI viết lại của một sách.
+         *
+         * @param bookId ID sách.
+         * @return Tên băm từ ID.
+         */
+        internal fun aiFolderName(bookId: String): String = MessageDigest.getInstance("SHA-256")
+            .digest(bookId.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(24)
+
         /** Giới hạn kích thước một file EPUB tải online để tránh làm đầy internal storage. */
         const val MAX_ONLINE_DOWNLOAD_BYTES: Long = 500L * 1024 * 1024
 

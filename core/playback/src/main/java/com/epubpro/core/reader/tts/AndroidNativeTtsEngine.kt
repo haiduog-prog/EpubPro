@@ -122,9 +122,12 @@ class AndroidNativeTtsEngine(
         val params = Bundle().apply {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, chunk.id.toString())
         }
+        tts?.setSpeechRate(pendingSpeed * chunk.speedFactor)
+        val pauseMs = (chunk.pauseBeforeMs / pendingSpeed.coerceAtLeast(MIN_SPEED)).toLong()
+        if (pauseMs > 0L) tts?.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_FLUSH, null)
         val result = tts?.speak(
             chunk.text,
-            TextToSpeech.QUEUE_FLUSH,
+            if (pauseMs > 0L) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH,
             params,
             chunk.id.toString()
         ) ?: TextToSpeech.ERROR
@@ -216,4 +219,8 @@ class AndroidNativeTtsEngine(
 
     private fun localeFor(language: String): Locale =
         if (language.equals("en", ignoreCase = true)) Locale.ENGLISH else Locale("vi", "VN")
+
+    private companion object {
+        const val MIN_SPEED = 0.1f
+    }
 }

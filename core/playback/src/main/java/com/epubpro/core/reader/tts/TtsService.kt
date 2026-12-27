@@ -32,6 +32,7 @@ import com.epubpro.core.reader.tts.notification.TtsPlaybackNotificationManager
 import com.epubpro.core.reader.tts.notification.TtsPlaybackNotificationModel
 import com.epubpro.core.reader.tts.scene.SceneMusicController
 import com.epubpro.core.reader.tts.scene.SceneMusicPlayer
+import com.epubpro.core.reader.tts.scene.paragraphMoods
 import com.epubpro.core.reader.tts.scene.sceneVoiceOf
 import com.epubpro.core.storage.SceneMusicStore
 import com.epubpro.core.storage.ReaderPreferencesManager
@@ -50,6 +51,8 @@ import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.SleepTimerOption
 import com.epubpro.domain.model.SleepTimerState
+import com.epubpro.domain.model.ReadingRhythm
+import com.epubpro.domain.model.SceneMood
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
@@ -125,6 +128,14 @@ class TtsService : Service() {
 
     /** Phiên đang đóng không phải do người nghe bấm dừng nên nhạc nền được nhỏ dần thay vì cắt. */
     private var sceneMusicFadesWhenIdle = false
+
+    /** Loại cảnh theo đoạn của [chapterMoodsSource], `null` khi chưa chấm xong; chỉ dùng cho nhịp đọc. */
+    private var chapterMoods: Map<Int, SceneMood>? = null
+    private var chapterMoodsSource: List<TtsChunk>? = null
+    private var chapterMoodsJob: Job? = null
+
+    /** `true` khi câu sắp phát nối ngay sau câu vừa đọc xong, lúc đó mới có khoảng nghỉ theo ngữ cảnh. */
+    private var followsSpokenSentence = false
 
     /** Bảng giọng nhân vật của sách đang nghe, giữ trong bộ nhớ để chia câu ngay trên main thread. */
     private val voiceCast by lazy { TtsVoiceCast(serviceScope, bookVoiceCastStore::observe) }
@@ -583,6 +594,8 @@ class TtsService : Service() {
         if (chunks.isEmpty() || currentIndex !in chunks.indices) return
         stopPreview()
         ensureStartedSession()
+        val pausesFirst = followsSpokenSentence
+        followsSpokenSentence = false
 
         val speech = nextSpeech(chunks, currentIndex)
         if (speech == null) {
@@ -651,7 +664,7 @@ class TtsService : Service() {
             engineIsAi = engineIsAi
         )
         currentEngine.speak(
-            chunk = speech.spoken,
+            chunk = if (pausesFirst) speech.spoken else speech.spoken.copy(pauseBeforeMs = 0),
             onChunkStart = { startedChunkId ->
                 serviceScope.launch {
                     if (!isCurrentPlayback(
@@ -712,6 +725,7 @@ class TtsService : Service() {
                     chunkWatchdogJob?.cancel()
                     chunkWatchdogJob = null
                     chunkFailurePolicy.onChunkSucceeded(engineIsAi)
+                    followsSpokenSentence = currentIndex < chunks.lastIndex && !sleepTimer.stopsAfterSentence
                     currentTimelinePositionMs =
                         estimatedChunkStartPositionsMs.getOrElse(currentIndex) { 0L } +
                             estimatedChunkDurationsMs.getOrElse(currentIndex) { 0L }
@@ -1648,12 +1662,38 @@ class TtsService : Service() {
         settings: TtsSettings,
         onFinished: () -> Unit = {}
     ) {
+        val spoken = sentences.map(SpokenTextCleaner::clean).filter { it.isNotEmpty() }
+            .mapIndexed { index, text -> TtsChunk(PREVIEW_CHUNK_ID + index, paragraphIndex = index, text = text) }
+        startPreview(spoken, settings, onFinished)
+    }
+
+    /**
+     * Đọc thử một đoạn truyện mẫu theo nhịp đọc đang chọn, để so các mức với nhau.
+     *
+     * @param settings Cấu hình giọng và nhịp đọc cần thử.
+     */
+    fun previewRhythm(settings: TtsSettings) {
+        val normalized = settings.normalizedForPlayback()
+        startPreview(
+            RhythmSample.chunks(getString(R.string.tts_rhythm_preview_sample), normalized, PREVIEW_CHUNK_ID),
+            normalized,
+            onFinished = {}
+        )
+    }
+
+    /**
+     * Bắt đầu một lần đọc thử; lần trước, nếu còn, bị dừng. Đang nghe sách thì tạm dừng sách.
+     *
+     * @param spoken Các câu đã sẵn sàng đưa cho máy đọc.
+     * @param settings Cấu hình giọng dùng để đọc.
+     * @param onFinished Gọi trên main thread khi đọc xong, lỗi, hoặc bị dừng.
+     */
+    private fun startPreview(spoken: List<TtsChunk>, settings: TtsSettings, onFinished: () -> Unit) {
         stopPreview()
         if (isPlaybackRunning()) pause()
         // Người dùng đã chuyển sang nghe thử nên sách không tự phát lại khi có lại audio focus.
         pausedBySystem = false
         detachPausedNotificationIfNeeded()
-        val spoken = sentences.map(SpokenTextCleaner::clean).filter { it.isNotEmpty() }
         if (spoken.isEmpty()) {
             onFinished()
             return
@@ -1691,18 +1731,15 @@ class TtsService : Service() {
      * @param index Câu cần đọc.
      * @param generation Số thứ tự của lần đọc thử; lời gọi lại của lần cũ bị bỏ qua.
      */
-    private fun speakPreviewSentence(engine: TtsEngine, sentences: List<String>, index: Int, generation: Int) {
-        val chunkAt = { position: Int ->
-            TtsChunk(id = PREVIEW_CHUNK_ID + position, paragraphIndex = position, text = sentences[position])
-        }
+    private fun speakPreviewSentence(engine: TtsEngine, sentences: List<TtsChunk>, index: Int, generation: Int) {
         // Engine gọi lại từ luồng nền.
         val onMain = { action: () -> Unit ->
             serviceScope.launch { if (generation == previewGeneration) action() }
         }
-        startPreviewWatchdog(engine, sentences[index], generation)
+        startPreviewWatchdog(engine, sentences[index].text, generation)
         engine.speak(
-            chunk = chunkAt(index),
-            onChunkStart = { onMain { if (index < sentences.lastIndex) engine.prefetch(chunkAt(index + 1)) } },
+            chunk = sentences[index],
+            onChunkStart = { onMain { if (index < sentences.lastIndex) engine.prefetch(sentences[index + 1]) } },
             onChunkDone = {
                 onMain {
                     if (index < sentences.lastIndex) {
@@ -1911,10 +1948,86 @@ class TtsService : Service() {
                 } else {
                     emptyList()
                 }
-                return Speech(index, shown, shown.copy(text = spoken, parts = parts))
+                val delivery = delivery(chunks, index, displayRules, whole)
+                return Speech(
+                    index,
+                    shown,
+                    shown.copy(
+                        text = spoken,
+                        parts = parts,
+                        pauseBeforeMs = delivery.pauseBeforeMs,
+                        speedFactor = delivery.speedFactor
+                    )
+                )
             }
         }
         return null
+    }
+
+    /**
+     * Chọn nhịp đọc của một câu theo đoạn chứa nó, đoạn đọc trước đó và loại cảnh. Chương chưa chấm cảnh xong thì
+     * coi như cảnh thường để không phải chờ.
+     *
+     * @param chunks Các câu của chương.
+     * @param index Câu đang xét.
+     * @param displayRules Quy tắc lọc chữ hiển thị.
+     * @param whole Bộ lọc của chương.
+     * @return Nhịp của câu, là nhịp thường khi đang tắt.
+     */
+    private fun delivery(
+        chunks: List<TtsChunk>,
+        index: Int,
+        displayRules: ContentFilterPreferences,
+        whole: WholeParagraphs
+    ): SpeechDelivery {
+        if (activeSettings.rhythm == ReadingRhythm.OFF) return SpeechDelivery()
+        scoreChapterMoods(chunks, displayRules)
+        val paragraph = chunks[index].paragraphIndex
+        var start = index
+        while (start > 0 && chunks[start - 1].paragraphIndex == paragraph) start--
+        var end = index
+        while (end < chunks.lastIndex && chunks[end + 1].paragraphIndex == paragraph) end++
+
+        // Lùi qua những dòng không đọc để biết câu nào vừa được nghe.
+        var last = start - 1
+        var crossesSceneBreak = false
+        while (last >= 0 && whole.textsAt(last).second.isEmpty()) {
+            if (SpeechRhythm.isSceneBreak(chunks[last].text)) crossesSceneBreak = true
+            last--
+        }
+        val previousParagraph = chunks.getOrNull(last)?.paragraphIndex
+        var first = last
+        while (first > 0 && chunks[first - 1].paragraphIndex == previousParagraph) first--
+
+        val moods = chapterMoods.takeIf { chapterMoodsSource === chunks }.orEmpty()
+        val mood = moods[paragraph] ?: SceneMood.CALM
+        return SpeechRhythm.deliver(
+            activeSettings.rhythm,
+            SpeechRhythm.Moment(
+                paragraph = (start..end).map { whole.textsAt(it).first.text },
+                index = index - start,
+                previousParagraph = if (last < 0) emptyList() else (first..last).map { whole.textsAt(it).first.text },
+                crossesSceneBreak = crossesSceneBreak,
+                mood = mood,
+                previousMood = previousParagraph?.let { moods[it] } ?: mood
+            )
+        )
+    }
+
+    /**
+     * Chấm loại cảnh của chương ở luồng nền, một lần cho mỗi chương.
+     *
+     * @param chunks Các câu của chương.
+     * @param displayRules Quy tắc lọc chữ hiển thị.
+     */
+    private fun scoreChapterMoods(chunks: List<TtsChunk>, displayRules: ContentFilterPreferences) {
+        if (chapterMoodsSource === chunks) return
+        chapterMoodsSource = chunks
+        chapterMoods = null
+        chapterMoodsJob?.cancel()
+        chapterMoodsJob = serviceScope.launch {
+            chapterMoods = withContext(Dispatchers.Default) { paragraphMoods(chunks, displayRules) }
+        }
     }
 
     /**

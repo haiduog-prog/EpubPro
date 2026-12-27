@@ -2,6 +2,7 @@ package com.epubpro.core.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.epubpro.domain.model.ReadingRhythm
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.VieNeuQualityPreset
 import com.epubpro.domain.model.normalizedForPlayback
@@ -48,7 +49,10 @@ open class TtsPreferencesManager @Inject constructor(
             vieNeuThreads = vieNeuThreads,
             dialogueVoiceId = prefs.getString(KEY_DIALOGUE_VOICE_ID, null),
             femaleDialogueVoiceId = prefs.getString(KEY_FEMALE_DIALOGUE_VOICE_ID, null),
-            readsWithEmotion = prefs.getBoolean(KEY_READS_WITH_EMOTION, false)
+            readsWithEmotion = prefs.getBoolean(KEY_READS_WITH_EMOTION, false),
+            rhythm = prefs.getString(KEY_RHYTHM, null)
+                ?.let { name -> ReadingRhythm.entries.firstOrNull { it.name == name } }
+                ?: ReadingRhythm.OFF
         ).normalizedForPlayback()
     }
 
@@ -69,6 +73,7 @@ open class TtsPreferencesManager @Inject constructor(
                 .putString(KEY_DIALOGUE_VOICE_ID, normalizedSettings.dialogueVoiceId)
                 .putString(KEY_FEMALE_DIALOGUE_VOICE_ID, normalizedSettings.femaleDialogueVoiceId)
                 .putBoolean(KEY_READS_WITH_EMOTION, normalizedSettings.readsWithEmotion)
+                .putString(KEY_RHYTHM, normalizedSettings.rhythm.name)
         }
         _settingsFlow.value = normalizedSettings
     }
@@ -126,6 +131,7 @@ open class TtsPreferencesManager @Inject constructor(
         private const val KEY_DIALOGUE_VOICE_ID = "dialogue_voice_id"
         private const val KEY_FEMALE_DIALOGUE_VOICE_ID = "female_dialogue_voice_id"
         private const val KEY_READS_WITH_EMOTION = "reads_with_emotion"
+        private const val KEY_RHYTHM = "reading_rhythm"
         private const val KEY_MEDIA_BUTTONS_SKIP_CHAPTER = "media_buttons_skip_chapter"
         private const val KEY_REWINDS_AFTER_BREAK = "rewinds_after_break"
         private const val KEY_LAST_HEARD_AT = "last_heard_at"

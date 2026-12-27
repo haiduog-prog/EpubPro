@@ -970,6 +970,7 @@ fun ReaderScreen(
                         settings = draftSettings
                     )
                 },
+                onPreviewRhythm = { ttsService?.previewRhythm(it) },
                 onStartListening = { newSettings, isBookOnly ->
                     viewModel.onStartListeningFromSetup(newSettings, isBookOnly, ttsService)
                 }

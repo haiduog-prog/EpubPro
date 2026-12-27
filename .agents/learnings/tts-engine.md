@@ -603,3 +603,10 @@
 - Hai bản app ký cùng khóa trên một máy có chung `ANDROID_ID`, nên mã máy phải kèm tên package thì mới thử được hai "máy" cạnh nhau.
 - Dấu vết câu chỉ so được khi hai bên cắt câu giống nhau, nên đổi `TtsSentenceSegmenter` sẽ làm chỗ nghe cũ rơi về cách tính theo đoạn.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/`, `core/playback/src/main/java/com/epubpro/core/reader/tts/MediaButtonClaim.kt`
+
+### Nhịp đọc theo cảnh
+- **Ngày**: 2026-12-28
+- Tốc độ của VieNeu Turbo áp lên cả `AudioTrack`, không đổi theo từng câu được: `speedFactor` bị bỏ qua, khoảng lặng ghi thẳng vào track và tự co theo tốc độ.
+- Khoảng nghỉ chỉ dùng khi câu nối ngay sau câu vừa đọc xong (`followsSpokenSentence`), nếu không thì bấm phát sẽ có độ trễ.
+- **Đo khi thử**: thời lượng một lần đọc thử lấy từ cặp `requestAudioFocus`/`abandonAudioFocus` trong `dumpsys audio`.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/SpeechRhythm.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`

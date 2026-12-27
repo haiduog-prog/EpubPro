@@ -24,6 +24,7 @@ data class NarratorVoice(
  * @property dialogueVoiceId Giọng lời thoại; chuỗi rỗng là chủ động tắt dù cài đặt chung đang bật.
  * @property femaleDialogueVoiceId Giọng lời thoại nữ; chuỗi rỗng là chủ động tắt.
  * @property readsWithEmotion Đọc có cảm xúc.
+ * @property rhythm Nhịp đọc theo ngữ cảnh.
  */
 data class BookVoiceProfile(
     val narrator: NarratorVoice? = null,
@@ -32,7 +33,8 @@ data class BookVoiceProfile(
     val vieNeuPreset: VieNeuQualityPreset? = null,
     val dialogueVoiceId: String? = null,
     val femaleDialogueVoiceId: String? = null,
-    val readsWithEmotion: Boolean? = null
+    val readsWithEmotion: Boolean? = null,
+    val rhythm: ReadingRhythm? = null
 ) {
     /**
      * Ghép lựa chọn riêng lên cài đặt chung.
@@ -49,7 +51,8 @@ data class BookVoiceProfile(
             pitch = pitch ?: defaults.pitch,
             dialogueVoiceId = dialogueVoiceId ?: defaults.dialogueVoiceId,
             femaleDialogueVoiceId = femaleDialogueVoiceId ?: defaults.femaleDialogueVoiceId,
-            readsWithEmotion = readsWithEmotion ?: defaults.readsWithEmotion
+            readsWithEmotion = readsWithEmotion ?: defaults.readsWithEmotion,
+            rhythm = rhythm ?: defaults.rhythm
         )
         return if (vieNeuPreset != null) merged.withVieNeuPreset(vieNeuPreset) else merged.normalizedForPlayback()
     }
@@ -73,7 +76,8 @@ data class BookVoiceProfile(
                 dialogueVoiceId = chosen.dialogueVoiceId.orEmpty().takeIf { it != base.dialogueVoiceId.orEmpty() },
                 femaleDialogueVoiceId = chosen.femaleDialogueVoiceId.orEmpty()
                     .takeIf { it != base.femaleDialogueVoiceId.orEmpty() },
-                readsWithEmotion = chosen.readsWithEmotion.takeIf { it != base.readsWithEmotion }
+                readsWithEmotion = chosen.readsWithEmotion.takeIf { it != base.readsWithEmotion },
+                rhythm = chosen.rhythm.takeIf { it != base.rhythm }
             )
         }
 
