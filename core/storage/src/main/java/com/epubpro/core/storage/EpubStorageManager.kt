@@ -557,8 +557,8 @@ class EpubStorageManager @Inject constructor(
         /** Giới hạn kích thước một file EPUB tải online để tránh làm đầy internal storage. */
         const val MAX_ONLINE_DOWNLOAD_BYTES: Long = 500L * 1024 * 1024
 
-        /** Giới hạn kích thước file EPUB người dùng tải lên máy chủ, bằng giới hạn nhập ebook chữ cục bộ. */
-        const val MAX_UPLOAD_EPUB_BYTES: Long = 100L * 1024 * 1024
+        /** Giới hạn kích thước file EPUB tải lên máy chủ, bằng `max_upload_bytes` mặc định của backend. */
+        const val MAX_UPLOAD_EPUB_BYTES: Long = 50L * 1024 * 1024
     }
 }
 

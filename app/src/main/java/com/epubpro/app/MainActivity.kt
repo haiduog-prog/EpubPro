@@ -42,6 +42,7 @@ import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.core.reader.tts.TtsWidgetContract
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.TtsBubblePreferencesManager
+import com.epubpro.core.storage.update.AppUpdateManager
 import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.domain.repository.AuthRepository
@@ -71,6 +72,9 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var appUpdateManager: AppUpdateManager
 
     private val intentViewModel: MainIntentViewModel by viewModels()
     private var bubbleStartupRestored = false
@@ -144,6 +148,7 @@ class MainActivity : FragmentActivity() {
                         sessionExpiredEvents = authRepository.sessionExpiredEvents
                     )
                     PlaybackInterruptionDialog()
+                    AppUpdatePrompt(manager = appUpdateManager, navController = navController)
                 }
             }
         }
@@ -207,6 +212,11 @@ class MainActivity : FragmentActivity() {
             return event.dispatch(this, window.decorView.keyDispatcherState, this)
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        appUpdateManager.checkIfDue()
     }
 
     override fun onPostResume() {

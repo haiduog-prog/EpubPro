@@ -10,6 +10,7 @@ import com.epubpro.core.storage.network.onlineNovelErrorRes
 import com.epubpro.core.storage.worker.OnlineNovelDownloadScheduler
 import com.epubpro.core.storage.worker.OnlineNovelDownloadWorker
 import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.OnlineChapterSummary
 import com.epubpro.domain.model.OnlineNovelDetail
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
@@ -65,6 +66,21 @@ internal fun findDownloadedBook(novelId: String, detail: OnlineNovelDetail?, loc
                     book.author.trim().equals(detail.author.trim(), ignoreCase = true)
             }.maxByOrNull(Book::lastReadAt)
         }
+
+/**
+ * Thay một chương bằng bản vừa dịch và cập nhật số chương đã dịch; dịch lại chương đã có bản dịch không cộng thêm.
+ *
+ * @param translated Chương server trả về sau khi dịch.
+ * @return Chi tiết truyện với danh sách chương và số đếm mới.
+ */
+internal fun OnlineNovelDetail.withTranslatedChapter(translated: OnlineChapterSummary): OnlineNovelDetail {
+    val wasTranslated = chapters.any { it.chapterIndex == translated.chapterIndex && it.isTranslated }
+    val newlyTranslated = if (translated.isTranslated && !wasTranslated) 1 else 0
+    return copy(
+        chapters = chapters.map { if (it.chapterIndex == translated.chapterIndex) translated else it },
+        translatedChapters = (translatedChapters + newlyTranslated).coerceAtMost(totalChapters)
+    )
+}
 
 /**
  * ViewModel quản lý logic và trạng thái màn hình Chi Tiết Truyện Online.
@@ -251,7 +267,8 @@ class OnlineNovelDetailViewModel @Inject constructor(
     }
 
     /**
-     * Yêu cầu máy chủ backend gọi AI dịch một chương cụ thể.
+     * Yêu cầu máy chủ backend gọi AI dịch một chương cụ thể. Mỗi lúc chỉ dịch một chương; bấm thêm khi đang
+     * dịch bị bỏ qua để không tốn hai lượt gọi AI.
      *
      * @param chapterIndex Thứ tự của chương cần dịch (1-indexed).
      * @param provider Nhà cung cấp AI (mặc định: `gemini`).
@@ -262,6 +279,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
         provider: String = "gemini",
         model: String = "gemini-flash-latest"
     ) {
+        if (_uiState.value.translatingChapterIndex != null) return
         val apiKey = aiPreferencesManager.getApiKey() ?: ""
         if (apiKey.isBlank()) {
             _uiState.update {
@@ -270,29 +288,19 @@ class OnlineNovelDetailViewModel @Inject constructor(
             return
         }
 
+        _uiState.update { it.copy(translatingChapterIndex = chapterIndex, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(translatingChapterIndex = chapterIndex, errorMessage = null) }
             onlineNovelRepository.translateChapter(
                 novelId = novelId,
                 chapterIndex = chapterIndex,
                 apiKey = apiKey,
                 provider = provider,
                 model = model
-            ).onSuccess { res ->
+            ).onSuccess { translated ->
                 _uiState.update { state ->
-                    val updatedChapters = state.novelDetail?.chapters?.map { ch ->
-                        if (ch.chapterIndex == chapterIndex) {
-                            res.chapter ?: ch.copy(status = "completed")
-                        } else ch
-                    }
-                    val updatedDetail = state.novelDetail?.copy(
-                        chapters = updatedChapters ?: emptyList(),
-                        translatedChapters = (state.novelDetail.translatedChapters + 1)
-                            .coerceAtMost(state.novelDetail.totalChapters)
-                    )
                     state.copy(
                         translatingChapterIndex = null,
-                        novelDetail = updatedDetail,
+                        novelDetail = state.novelDetail?.withTranslatedChapter(translated),
                         userMessage = appContext.getString(R.string.online_translate_success, chapterIndex)
                     )
                 }

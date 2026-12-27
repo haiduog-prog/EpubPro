@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Mở trình cài đặt của Android cho bản cập nhật đã tải; người dùng vẫn phải xác nhận. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Android 11+ (targetSdk >= 30) ẩn các package khác với app. Thiếu khai báo này thì
          TextToSpeech không thấy và không bind được bộ đọc TTS của máy, nên giọng hệ thống
@@ -44,6 +46,17 @@
                 android:name="androidx.work.WorkManagerInitializer"
                 android:value="androidx.startup"
                 tools:node="remove" />
+        </provider>
+
+        <!-- Chỉ chia sẻ thư mục chứa APK cập nhật, và chỉ cho trình cài đặt được cấp quyền từng lần. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
         </provider>
 
         <service

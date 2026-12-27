@@ -52,11 +52,6 @@ data class OnlineChapterContent(
     val content: String
 )
 
-data class TranslateChapterResult(
-    val message: String,
-    val chapter: OnlineChapterSummary? = null
-)
-
 sealed class DownloadState {
     object Idle : DownloadState()
     data class Downloading(

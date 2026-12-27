@@ -819,6 +819,8 @@
     <string name="online_download_error_server_busy">Máy chủ đang bận xử lý hoặc không thể xuất EPUB (HTTP %1$d).</string>
     <string name="online_download_error_session_expired">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</string>
     <string name="online_download_error_file_not_found">Không tìm thấy file EPUB trên máy chủ (HTTP 404).</string>
+    <string name="online_download_error_building">Máy chủ đang dựng file EPUB của truyện này. Đợi ít phút rồi tải lại.</string>
+    <string name="online_download_error_outdated">File EPUB trên máy chủ chưa có thay đổi mới nhất và cần được dựng lại. Bạn vẫn đọc online được.</string>
     <string name="online_download_error_timeout">Hết thời gian chờ phản hồi từ máy chủ. Vui lòng thử lại sau.</string>
     <string name="online_download_error_network">Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng.</string>
     <string name="online_download_error_invalid_epub">File EPUB không hợp lệ</string>
@@ -1533,4 +1535,38 @@
     <string name="audio_scene_unreadable">Không mở được tệp này. Hãy chọn lại.</string>
     <string name="audio_scene_picker_missing">Máy không có ứng dụng chọn tệp.</string>
     <string name="audio_scene_note">App đoán cảnh theo từ ngữ nên có lúc không khớp.</string>
+
+    <!-- Cập nhật ứng dụng -->
+    <string name="app_update_row_title">Cập nhật ứng dụng</string>
+    <string name="app_update_row_idle">Chạm để kiểm tra bản mới</string>
+    <string name="app_update_row_checking">Đang kiểm tra…</string>
+    <string name="app_update_row_latest">Bạn đang dùng bản mới nhất</string>
+    <string name="app_update_row_available">Có bản %1$s</string>
+    <string name="app_update_row_downloading">Đang tải bản %1$s: %2$d%%</string>
+    <string name="app_update_row_ready">Đã tải xong bản %1$s. Chạm để cài.</string>
+    <string name="app_update_row_download_failed">Chưa tải được bản %1$s. Chạm để thử lại.</string>
+    <string name="app_update_title_available">Có bản %1$s</string>
+    <string name="app_update_title_downloading">Đang tải bản %1$s</string>
+    <string name="app_update_title_ready">Đã tải xong bản %1$s</string>
+    <string name="app_update_title_failed">Chưa tải được bản %1$s</string>
+    <string name="app_update_size">Dung lượng tải: %1$s</string>
+    <string name="app_update_required">Máy chủ không còn hỗ trợ bản bạn đang dùng.</string>
+    <string name="app_update_permission">Android cần bạn cho phép EpubPro cài ứng dụng. Bật xong thì quay lại đây.</string>
+    <string name="app_update_progress">Đã tải %1$d%%</string>
+    <string name="app_update_hide_hint">Ẩn đi thì vẫn tải tiếp. Xem lại ở tab Cá nhân.</string>
+    <string name="app_update_ready_message">Sách và tiến độ đọc được giữ nguyên. Nếu đang nghe, máy sẽ dừng đọc khi cài.</string>
+    <string name="app_update_action_download">Tải và cài</string>
+    <string name="app_update_action_open_settings">Mở cài đặt</string>
+    <string name="app_update_action_install">Cài đặt</string>
+    <string name="app_update_action_later">Để sau</string>
+    <string name="app_update_action_skip">Bỏ qua bản này</string>
+    <string name="app_update_action_hide">Ẩn</string>
+    <string name="app_update_action_cancel">Hủy tải</string>
+    <string name="app_update_action_retry">Thử lại</string>
+    <string name="app_update_error_network">Không kết nối được máy chủ. Hãy kiểm tra mạng.</string>
+    <string name="app_update_error_server">Máy chủ chưa trả lời đúng. Hãy thử lại sau.</string>
+    <string name="app_update_error_no_space">Máy không đủ bộ nhớ trống để lưu bản mới.</string>
+    <string name="app_update_error_corrupted">File tải về bị lỗi nên đã được xóa. Hãy tải lại.</string>
+    <string name="app_update_error_untrusted">File trên máy chủ không cài đè được lên bản này nên đã được xóa.</string>
+    <string name="app_update_installer_missing">Không mở được trình cài đặt của máy.</string>
 </resources>

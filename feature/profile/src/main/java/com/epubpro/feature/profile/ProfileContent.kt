@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Translate
@@ -52,6 +53,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.theme.EpubProTheme
+import com.epubpro.core.storage.update.AppUpdateState
+import com.epubpro.core.storage.update.messageRes
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.TtsSettings
@@ -66,6 +69,7 @@ import com.epubpro.core.security.R as SecurityR
  * @property ttsSettings Cài đặt đọc thành tiếng.
  * @property baseUrl Địa chỉ API đang dùng.
  * @property versionName Phiên bản ứng dụng; `null` nếu không đọc được.
+ * @property updateState Trạng thái cập nhật ứng dụng.
  */
 @Immutable
 internal data class ProfileContentState(
@@ -73,7 +77,8 @@ internal data class ProfileContentState(
     val readerSettings: ReaderSettings,
     val ttsSettings: TtsSettings,
     val baseUrl: String,
-    val versionName: String?
+    val versionName: String?,
+    val updateState: AppUpdateState = AppUpdateState.Idle
 )
 
 /**
@@ -90,6 +95,7 @@ internal data class ProfileContentState(
  * @param onContentFilterClick Mở lọc nội dung.
  * @param onConvertDictionariesClick Mở từ điển Convert.
  * @param onServerClick Mở cấu hình máy chủ.
+ * @param onUpdateClick Kiểm tra bản mới, hoặc mở lại hộp thoại của bản mới đang chờ.
  * @param onLogoutClick Mở xác nhận đăng xuất.
  * @param appLockSection Nhóm cài đặt bảo mật.
  * @param libraryBackupSection Nhóm sao lưu và khôi phục thư viện.
@@ -107,6 +113,7 @@ internal fun ProfileContent(
     onContentFilterClick: () -> Unit,
     onConvertDictionariesClick: () -> Unit,
     onServerClick: () -> Unit,
+    onUpdateClick: () -> Unit,
     onLogoutClick: () -> Unit,
     appLockSection: @Composable () -> Unit,
     libraryBackupSection: @Composable () -> Unit
@@ -223,6 +230,13 @@ internal fun ProfileContent(
                 icon = Icons.Outlined.Dns,
                 onClick = onServerClick
             )
+            ProfileNavRow(
+                title = stringResource(R.string.app_update_row_title),
+                subtitle = updateStateText(state.updateState),
+                icon = Icons.Outlined.SystemUpdate,
+                onClick = onUpdateClick,
+                showChevron = false
+            )
         }
 
         if (state.authState is AuthState.Authenticated) {
@@ -249,6 +263,26 @@ internal fun ProfileContent(
             )
         }
     }
+}
+
+/**
+ * Đổi trạng thái cập nhật thành dòng phụ của hàng "Cập nhật ứng dụng".
+ *
+ * @param state Trạng thái cập nhật.
+ * @return Chuỗi từ `strings.xml`.
+ */
+@Composable
+private fun updateStateText(state: AppUpdateState): String = when (state) {
+    AppUpdateState.Idle -> stringResource(R.string.app_update_row_idle)
+    AppUpdateState.Checking -> stringResource(R.string.app_update_row_checking)
+    AppUpdateState.UpToDate -> stringResource(R.string.app_update_row_latest)
+    is AppUpdateState.CheckFailed -> stringResource(state.reason.messageRes)
+    is AppUpdateState.Available -> stringResource(R.string.app_update_row_available, state.update.versionName)
+    is AppUpdateState.Downloading ->
+        stringResource(R.string.app_update_row_downloading, state.update.versionName, state.percent)
+    is AppUpdateState.Ready -> stringResource(R.string.app_update_row_ready, state.update.versionName)
+    is AppUpdateState.DownloadFailed ->
+        stringResource(R.string.app_update_row_download_failed, state.update.versionName)
 }
 
 /**
@@ -407,6 +441,7 @@ private fun ProfilePreviewHost(authState: AuthState) {
                 onContentFilterClick = {},
                 onConvertDictionariesClick = {},
                 onServerClick = {},
+                onUpdateClick = {},
                 onLogoutClick = {},
                 appLockSection = {
                     ProfileSection(title = stringResource(SecurityR.string.app_lock_section_title)) {

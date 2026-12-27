@@ -399,3 +399,26 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 ### 58. Nhắc lại cho chương toàn lời thoại
 - Phần đã đọc từ 300 ký tự trở lên thì bảng "Trước đó có gì?" luôn mở được, kể cả khi không có câu kể nào để trích; khi đó vẫn có hai câu ngay trước chỗ đọc và nút "Tóm tắt bằng AI".
 - Chương gồm toàn câu thoại ngắn không còn bị coi là trang bìa và bỏ qua.
+
+## Chưa commit
+
+### 59. App tự báo bản mới
+- Mở app hoặc quay lại app thì tự hỏi máy chủ, tối đa một lần mỗi ngày. Có bản mới thì hiện hộp thoại gồm nội dung thay đổi, dung lượng và ba nút: Tải và cài, Để sau (nhắc lại sau một ngày), Bỏ qua bản này.
+- Đang đọc thì không chen vào; hộp thoại đợi tới khi về một trong bốn tab chính.
+- Tab Cá nhân có hàng "Cập nhật ứng dụng" để kiểm tra ngay, xem tiến độ tải hoặc cài bản đã tải.
+- File chỉ được mở để cài khi đúng kích thước, đúng SHA-256, cùng chữ ký, đúng phiên bản và chạy được trên máy. Sai thì xóa.
+- Lần đầu phải bật quyền cài ứng dụng cho EpubPro. Android tắt app khi bật quyền này; mở lại thì hộp thoại hiện lại.
+- Kiểm tra: 17 test mới cho phần hỏi, tải và nhắc. Trên S25+, một bản thử mang mã 10 nhận ra bản 1.0.3 trên máy chủ thật, tải 84 MB và mở trình cài đặt với câu "Cập nhật ứng dụng này?"; mình dừng ở đó. Bản 1.0.4 báo "Bạn đang dùng bản mới nhất".
+- **Chưa thử** trên máy: mất mạng giữa lúc tải, máy hết bộ nhớ, S25 Ultra, và bấm "Cập nhật" tới cùng.
+- Bản 1.0.2 và 1.0.3 chưa có tính năng này, nên 1.0.4 phải cài tay một lần.
+
+### 60. Sửa bốn chỗ gọi máy chủ sai
+- Dịch chương trên máy chủ: dịch xong không còn bị báo thất bại. Bấm liên tiếp không gọi AI hai lần; dịch lại chương cũ không làm tăng số chương đã dịch.
+- Vị trí đọc cũ gửi muộn (máy vừa có mạng lại) không còn đè lên chỗ mới hơn đã đọc ở máy khác.
+- Tải EPUB mà máy chủ chưa có file mới thì nói rõ đang dựng hay cần dựng lại, thay cho "HTTP 409".
+- Tải sách lên: chặn ngay từ 50 MB như máy chủ, thay vì gửi hết rồi mới bị từ chối.
+- Kiểm tra: 4 test mới theo dữ liệu mẫu của backend. **Chưa thử** với máy chủ thật vì dịch tốn lượt AI và cần quyền biên tập.
+
+### 61. Kiểm APK trước khi phát hành
+- `scripts/verify-personal-apk.ps1` chỉ nhận APK arm64 đúng gói, đúng chữ ký, mới hơn bản đang phát hành. Bản 1.0.3 trên máy chủ nặng 84 MB vì là APK gộp mọi loại máy; bản 1.0.4 arm64 nặng 27 MB.
+- Kiểm tra: một APK đúng và sáu trường hợp sai đều cho kết quả đúng. Script chỉ kiểm, **chưa được nối** vào công cụ tải lên.

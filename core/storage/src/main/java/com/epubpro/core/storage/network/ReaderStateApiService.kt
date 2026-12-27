@@ -62,12 +62,15 @@ data class ReaderStateResponseDto(
  * @property scrollTop Vị trí cuộn hiện tại (mặc định 0, >= 0).
  * @property paragraphIndex Mốc đoạn (0..1 000 000). Bỏ trống (`null`, Gson không serialize) thì server xóa mốc cũ.
  * @property paragraphOffset Phần đoạn đã trôi qua dòng đọc (0..1), luôn gửi cùng [paragraphIndex].
+ * @property ageSeconds Vị trí này được ghi cách đây bao nhiêu giây. Nhờ nó server bỏ qua vị trí cũ gửi muộn (máy
+ *   vừa có mạng lại) thay vì đè lên chỗ mới hơn đọc ở máy khác. Dùng khoảng cách nên không phụ thuộc đồng hồ hai bên.
  */
 data class ReaderProgressUpdatePayloadDto(
     @SerializedName("chapter_index") val chapterIndex: Int,
     @SerializedName("scroll_top") val scrollTop: Int = 0,
     @SerializedName("paragraph_index") val paragraphIndex: Int? = null,
-    @SerializedName("paragraph_offset") val paragraphOffset: Double? = null
+    @SerializedName("paragraph_offset") val paragraphOffset: Double? = null,
+    @SerializedName("age_seconds") val ageSeconds: Double? = null
 )
 
 /**

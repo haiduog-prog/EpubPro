@@ -8,6 +8,9 @@ import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.core.storage.TtsPreferencesManager
 import com.epubpro.core.storage.backup.LibraryAutoBackup
 import com.epubpro.core.storage.backup.LibraryBackupManager
+import com.epubpro.core.storage.update.AppUpdateManager
+import com.epubpro.core.storage.update.AppUpdateState
+import com.epubpro.core.storage.update.hasUpdate
 import com.epubpro.domain.model.AppAccentTheme
 import com.epubpro.domain.model.AppThemeMode
 import com.epubpro.domain.model.AuthState
@@ -33,6 +36,7 @@ import javax.inject.Inject
  * @param libraryBackupManager Bộ sao lưu và khôi phục thư viện.
  * @param libraryAutoBackup Bộ tự sao lưu hằng tuần.
  * @param ttsPreferencesManager Trình quản lý cài đặt đọc thành tiếng.
+ * @param appUpdateManager Trạng thái cập nhật ứng dụng.
  */
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
@@ -43,7 +47,8 @@ class ProfileViewModel @Inject constructor(
     val appLockManager: AppLockManager,
     val libraryBackupManager: LibraryBackupManager,
     val libraryAutoBackup: LibraryAutoBackup,
-    ttsPreferencesManager: TtsPreferencesManager
+    ttsPreferencesManager: TtsPreferencesManager,
+    private val appUpdateManager: AppUpdateManager
 ) : ViewModel() {
 
     val readerSettings: StateFlow<ReaderSettings> = readerPreferencesManager.settings
@@ -52,6 +57,8 @@ class ProfileViewModel @Inject constructor(
 
     val baseUrl: StateFlow<String> = serverPreferencesManager.baseUrlFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), serverPreferencesManager.getBaseUrl())
+
+    val updateState: StateFlow<AppUpdateState> = appUpdateManager.state
 
     val authState: StateFlow<AuthState> = authRepository.authState
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AuthState.Loading)
@@ -90,6 +97,11 @@ class ProfileViewModel @Inject constructor(
      */
     fun setAppThemeMode(themeMode: AppThemeMode) {
         readerPreferencesManager.setAppThemeMode(themeMode)
+    }
+
+    /** Mở lại hộp thoại nếu đã biết có bản mới, ngược lại hỏi máy chủ. */
+    fun onUpdateRowClick() {
+        if (updateState.value.hasUpdate) appUpdateManager.showPrompt() else appUpdateManager.checkNow()
     }
 
     /**

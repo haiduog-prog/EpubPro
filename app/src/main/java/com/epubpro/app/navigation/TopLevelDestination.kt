@@ -43,3 +43,11 @@ enum class TopLevelDestination(
         titleTextId = R.string.nav_profile
     )
 }
+
+/**
+ * Xét một route có phải tab chính hay không, để không chen hộp thoại vào lúc đang đọc.
+ *
+ * @param route Route hiện tại, `null` khi điều hướng chưa dựng xong.
+ * @return `true` nếu là một tab ở thanh dưới.
+ */
+internal fun isTopLevelRoute(route: String?): Boolean = TopLevelDestination.values().any { it.route == route }

@@ -59,7 +59,7 @@ interface OnlineNovelRepository {
      * @param apiKey Khóa API của dịch vụ AI do người dùng cung cấp.
      * @param provider Tên nhà cung cấp AI (ví dụ: `gemini`, `claude`, `openai`).
      * @param model Tên mô hình AI sử dụng (ví dụ: `gemini-1.5-flash`).
-     * @return [Result] chứa [TranslateChapterResult] với thông tin chương sau khi dịch.
+     * @return [Result] chứa chương sau khi dịch.
      */
     suspend fun translateChapter(
         novelId: String,
@@ -67,7 +67,7 @@ interface OnlineNovelRepository {
         apiKey: String,
         provider: String,
         model: String
-    ): Result<TranslateChapterResult>
+    ): Result<OnlineChapterSummary>
 
     /**
      * Tải (Upload) trực tiếp file sách bất kỳ từ thiết bị lên máy chủ backend để backend tự xử lý.

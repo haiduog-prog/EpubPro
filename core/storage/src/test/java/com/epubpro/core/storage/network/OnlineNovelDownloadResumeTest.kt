@@ -1,6 +1,7 @@
 package com.epubpro.core.storage.network
 
 import android.content.Context
+import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.domain.model.DownloadState
 import kotlinx.coroutines.flow.toList
@@ -134,6 +135,28 @@ class OnlineNovelDownloadResumeTest {
         assertTrue(download() is DownloadState.Success)
 
         assertEquals("XXXXYYYYZZ", partial())
+    }
+
+    /** Server chưa có file mới thì báo đúng lý do: đang dựng, hoặc cần dựng lại. */
+    @Test
+    fun explainsWhyServerHasNoFreshEpub() {
+        fun messageFor(errorBody: String): String {
+            val api = mock<OnlineNovelApiService>()
+            runBlocking {
+                whenever(api.downloadEpub(any(), anyOrNull())).thenReturn(Response.error(409, errorBody.toResponseBody()))
+            }
+            val context = mock<Context>()
+            whenever(context.getString(R.string.online_download_error_building)).thenReturn("đang dựng")
+            whenever(context.getString(R.string.online_download_error_outdated)).thenReturn("cần dựng lại")
+            val state = runBlocking {
+                OnlineNovelRepositoryImpl(context, api, mock(), storage, mock()).downloadEpub("n2", "a.epub", null).toList().last()
+            }
+            return (state as DownloadState.Error).message
+        }
+
+        assertEquals("đang dựng", messageFor("""{"detail":{"message":"...","job_id":"j1"}}"""))
+        assertEquals("cần dựng lại", messageFor("""{"detail":{"message":"...","job_id":null}}"""))
+        assertEquals("cần dựng lại", messageFor("<html>"))
     }
 
     @Test

@@ -60,14 +60,6 @@ data class ChapterContentDto(
 )
 
 /**
- * Data Transfer Object phản hồi sau khi yêu cầu dịch AI một chương truyện.
- */
-data class TranslateResponseDto(
-    @SerializedName("message") val message: String,
-    @SerializedName("chapter") val chapter: ChapterSummaryDto? = null
-)
-
-/**
  * Data Transfer Object trạng thái tiến trình Import truyện (EPUB).
  */
 data class ImportJobStatusDto(
@@ -150,6 +142,7 @@ interface OnlineNovelApiService {
      * @param apiKey Khóa API AI.
      * @param provider Nhà cung cấp AI.
      * @param model Tên model AI.
+     * @return Chương vừa dịch; server trả thẳng chương, không bọc trong đối tượng khác.
      */
     @POST("library/novels/{novel_id}/chapters/{chapter_index}/translate")
     suspend fun translateChapter(
@@ -158,7 +151,7 @@ interface OnlineNovelApiService {
         @Header("X-API-Key") apiKey: String,
         @Header("X-Provider") provider: String,
         @Header("X-Model") model: String
-    ): TranslateResponseDto
+    ): ChapterSummaryDto
 
     /**
      * Tải lên một file sách bất kỳ từ điện thoại lên server để backend tự xử lý.

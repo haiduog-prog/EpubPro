@@ -30,6 +30,24 @@ class OnlineLibraryNetworkTest {
         )
     }
 
+    /** Server trả thẳng chương vừa dịch; thân phản hồi lạ phải thành lỗi, không được coi là đã dịch. */
+    @Test
+    fun translateReadsChapterReturnedByServer() = runTest {
+        val api = mock<OnlineNovelApiService>()
+        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), mock())
+        fun reply(json: String) = com.google.gson.Gson().fromJson(json, ChapterSummaryDto::class.java)
+
+        whenever(api.translateChapter("n", 3, "k", "gemini", "m")).thenReturn(
+            reply("""{"chapter_index":3,"chapter_id":"ch_0003","chapter_title":"Hồi ba","status":"completed","word_count":900}""")
+        )
+        val chapter = repository.translateChapter("n", 3, "k", "gemini", "m").getOrThrow()
+        assertEquals("Hồi ba", chapter.chapterTitle)
+        assertEquals(true, chapter.isTranslated)
+
+        whenever(api.translateChapter("n", 3, "k", "gemini", "m")).thenReturn(reply("""{"translated_text":"..."}"""))
+        assertEquals(true, repository.translateChapter("n", 3, "k", "gemini", "m").isFailure)
+    }
+
     /**
      * Kiểm tra lỗi HTTP có hướng xử lý riêng, kể cả khi làm mới danh sách đang hiển thị.
      */

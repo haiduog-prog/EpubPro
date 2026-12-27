@@ -33,6 +33,9 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
 
     override val isConfigured: Boolean = true
 
+    /** Đồng hồ của máy (epoch ms), thay được trong test. */
+    internal var clockMs: () -> Long = System::currentTimeMillis
+
     override suspend fun pushProgress(payload: ReadingProgressSyncPayload): Result<Unit> {
         val novelId = payload.onlineNovelId?.trim()?.takeIf { it.isNotEmpty() }
             ?: return Result.failure(
@@ -59,7 +62,8 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
                     chapterIndex = payload.chapterNumber,
                     scrollTop = payload.scrollTop,
                     paragraphIndex = anchor?.index,
-                    paragraphOffset = anchor?.offset?.toDouble()
+                    paragraphOffset = anchor?.offset?.toDouble(),
+                    ageSeconds = ageSeconds(payload.updatedAt, clockMs())
                 )
             )
             // Người dùng đọc tiếp trong lúc chờ server: phản hồi chỉ là vị trí vừa gửi nhưng mang giờ server mới hơn,
@@ -163,6 +167,21 @@ class RemoteReadingProgressDataSourceImpl @Inject constructor(
             if (payload.paragraphOffset == null) return null
             return ReadingParagraphAnchor.fromNullable(payload.paragraphIndex, payload.paragraphOffset)
         }
+
+        /**
+         * Tính tuổi của một vị trí đọc để gửi kèm, kẹp trong khoảng server chấp nhận.
+         *
+         * @param updatedAt Lúc ghi vị trí (epoch ms); `0` hoặc âm nghĩa là không biết.
+         * @param now Giờ hiện tại của máy (epoch ms).
+         * @return Số giây đã trôi qua, hoặc `null` nếu không biết lúc ghi.
+         */
+        internal fun ageSeconds(updatedAt: Long, now: Long): Double? {
+            if (updatedAt <= 0L) return null
+            return ((now - updatedAt) / 1000.0).coerceIn(0.0, MAX_AGE_SECONDS)
+        }
+
+        /** Giới hạn trên của `age_seconds` phía server: 100 năm. */
+        private const val MAX_AGE_SECONDS = 100.0 * 365 * 86_400
 
         /**
          * Phân tích chuỗi thời gian ISO-8601 từ backend (hỗ trợ hậu tố `Z`, offset `+00:00`,

@@ -69,6 +69,7 @@ fun ProfileScreen(
     val readerSettings by viewModel.readerSettings.collectAsStateWithLifecycle()
     val ttsSettings by viewModel.ttsSettings.collectAsStateWithLifecycle()
     val baseUrl by viewModel.baseUrl.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val versionName = remember(context) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
@@ -80,7 +81,8 @@ fun ProfileScreen(
             readerSettings = readerSettings,
             ttsSettings = ttsSettings,
             baseUrl = baseUrl,
-            versionName = versionName
+            versionName = versionName,
+            updateState = updateState
         ),
         onLoginClick = onNavigateToLogin,
         onAccountClick = { showAccountDetailDialog = true },
@@ -92,6 +94,7 @@ fun ProfileScreen(
         onContentFilterClick = onNavigateToContentFilter,
         onConvertDictionariesClick = onNavigateToConvertDictionaries,
         onServerClick = { showServerSettingsDialog = true },
+        onUpdateClick = viewModel::onUpdateRowClick,
         onLogoutClick = { showLogoutConfirmDialog = true },
         appLockSection = { AppLockSettingsSection(manager = viewModel.appLockManager) },
         libraryBackupSection = { LibraryBackupSection(viewModel.libraryBackupManager, viewModel.libraryAutoBackup) }

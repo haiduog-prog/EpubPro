@@ -218,8 +218,8 @@ class OnlineNovelRepositoryImpl @Inject constructor(
             val body = response.body()
             if (!response.isSuccessful || body == null) {
                 body?.close()
-                response.errorBody()?.close()
                 val responseCode = response.code()
+                val errorBody = response.errorBody()?.use { runCatching { it.string() }.getOrNull() }
                 val errorMsg = when (responseCode) {
                     502, 504 -> appContext.getString(
                         R.string.online_download_error_server_busy,
@@ -227,6 +227,13 @@ class OnlineNovelRepositoryImpl @Inject constructor(
                     )
                     401, 403 -> appContext.getString(R.string.online_download_error_session_expired)
                     404 -> appContext.getString(R.string.online_download_error_file_not_found)
+                    409 -> appContext.getString(
+                        if (isEpubBeingBuilt(errorBody)) {
+                            R.string.online_download_error_building
+                        } else {
+                            R.string.online_download_error_outdated
+                        }
+                    )
                     else -> appContext.getString(
                         R.string.online_download_fail_http,
                         responseCode
@@ -319,7 +326,7 @@ class OnlineNovelRepositoryImpl @Inject constructor(
         apiKey: String,
         provider: String,
         model: String
-    ): Result<TranslateChapterResult> = withContext(Dispatchers.IO) {
+    ): Result<OnlineChapterSummary> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val dto = apiService.translateChapter(
                 novelId = novelId,
@@ -328,17 +335,14 @@ class OnlineNovelRepositoryImpl @Inject constructor(
                 provider = provider,
                 model = model
             )
-            TranslateChapterResult(
-                message = dto.message,
-                chapter = dto.chapter?.let { chapterDto ->
-                    OnlineChapterSummary(
-                        chapterIndex = chapterDto.chapterIndex,
-                        chapterTitle = chapterDto.chapterTitle,
-                        status = chapterDto.status ?: "completed",
-                        wordCount = chapterDto.wordCount,
-                        translatedTextPreview = chapterDto.translatedTextPreview
-                    )
-                }
+            // Gson không báo thiếu trường: thân phản hồi lạ sẽ cho chương số 0 và tên null.
+            check(dto.chapterIndex == chapterIndex) { "Phản hồi dịch không khớp chương đã yêu cầu" }
+            OnlineChapterSummary(
+                chapterIndex = dto.chapterIndex,
+                chapterTitle = dto.chapterTitle,
+                status = dto.status ?: "completed",
+                wordCount = dto.wordCount,
+                translatedTextPreview = dto.translatedTextPreview
             )
         }
     }
@@ -461,6 +465,16 @@ class OnlineNovelRepositoryImpl @Inject constructor(
             }
         }
     }
+
+    /**
+     * Phân biệt hai lý do server trả 409 khi tải EPUB: đang dựng file, hoặc file cũ chưa ai yêu cầu dựng lại.
+     *
+     * @param errorBody Thân lỗi dạng `{"detail": {"message", "job_id"}}`; có thể `null` hoặc không phải JSON.
+     * @return `true` nếu server đang có tác vụ dựng file.
+     */
+    private fun isEpubBeingBuilt(errorBody: String?): Boolean = runCatching {
+        !org.json.JSONObject(errorBody.orEmpty()).getJSONObject("detail").isNull("job_id")
+    }.getOrDefault(false)
 
     private companion object {
         const val PROGRESS_UPDATE_BYTES = 64L * 1024L

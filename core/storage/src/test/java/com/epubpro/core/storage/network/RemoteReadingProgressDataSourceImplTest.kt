@@ -24,6 +24,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -107,6 +108,7 @@ class RemoteReadingProgressDataSourceImplTest {
         )
         mockBookRepository = mock()
         dataSource = RemoteReadingProgressDataSourceImpl(mockApiService, onlineStore)
+            .apply { clockMs = { 100_000L } }
     }
 
     @Test
@@ -160,7 +162,7 @@ class RemoteReadingProgressDataSourceImplTest {
         whenever(
             mockApiService.updateReadingProgress(
                 novelId = eq("example-novel-id"),
-                body = eq(ReaderProgressUpdatePayloadDto(chapterIndex = 12, scrollTop = 450))
+                body = eq(ReaderProgressUpdatePayloadDto(chapterIndex = 12, scrollTop = 450, ageSeconds = 90.0))
             )
         ).thenReturn(
             ReaderStateResponseDto(
@@ -183,6 +185,7 @@ class RemoteReadingProgressDataSourceImplTest {
             scrollTop = 450,
             chapterProgress = 0.5f,
             overallProgress = 0.2f,
+            updatedAt = 10_000L,
             source = ReadingProgressSource.ONLINE_CHAPTER_READER
         )
 
@@ -190,7 +193,7 @@ class RemoteReadingProgressDataSourceImplTest {
         assertTrue(result.isSuccess)
         verify(mockApiService).updateReadingProgress(
             novelId = eq("example-novel-id"),
-            body = eq(ReaderProgressUpdatePayloadDto(chapterIndex = 12, scrollTop = 450))
+            body = eq(ReaderProgressUpdatePayloadDto(chapterIndex = 12, scrollTop = 450, ageSeconds = 90.0))
         )
     }
 
@@ -335,6 +338,15 @@ class RemoteReadingProgressDataSourceImplTest {
         assertEquals(0L, RemoteReadingProgressDataSourceImpl.parseIsoTimestampToEpochMillis("not-a-date"))
     }
 
+    /** Đồng hồ máy bị chỉnh lùi hoặc bản ghi không có giờ thì không được gửi số âm mà server từ chối. */
+    @Test
+    fun ageSecondsStaysWithinServerRange() {
+        assertEquals(90.0, RemoteReadingProgressDataSourceImpl.ageSeconds(10_000L, 100_000L)!!, 0.0)
+        assertEquals(0.0, RemoteReadingProgressDataSourceImpl.ageSeconds(100_000L, 10_000L)!!, 0.0)
+        assertEquals(3_153_600_000.0, RemoteReadingProgressDataSourceImpl.ageSeconds(1L, Long.MAX_VALUE)!!, 0.0)
+        assertNull(RemoteReadingProgressDataSourceImpl.ageSeconds(0L, 100_000L))
+    }
+
     /** Gửi mốc đoạn khi có offset, bỏ mốc khi chỉ có chỉ số đoạn theo DOM EPUB, và lưu mốc server về máy. */
     @Test
     fun sendsParagraphAnchorOnlyWithOffsetAndStoresRemoteAnchor() = runTest {
@@ -342,7 +354,8 @@ class RemoteReadingProgressDataSourceImplTest {
             chapterIndex = 2,
             scrollTop = 6142,
             paragraphIndex = 30,
-            paragraphOffset = 0.25
+            paragraphOffset = 0.25,
+            ageSeconds = 0.0
         )
         whenever(mockApiService.updateReadingProgress(any(), any())).thenReturn(
             ReaderStateResponseDto(
@@ -366,6 +379,7 @@ class RemoteReadingProgressDataSourceImplTest {
             chapterProgress = 0.4f,
             overallProgress = 0.1f,
             paragraphIndex = 30,
+            updatedAt = 100_000L,
             source = ReadingProgressSource.ONLINE_CHAPTER_READER
         )
 
@@ -375,7 +389,7 @@ class RemoteReadingProgressDataSourceImplTest {
         assertTrue(dataSource.pushProgress(base.copy(source = ReadingProgressSource.EPUB_READER)).isSuccess)
         verify(mockApiService).updateReadingProgress(
             eq("gdrive-sample"),
-            eq(ReaderProgressUpdatePayloadDto(chapterIndex = 2, scrollTop = 6142))
+            eq(ReaderProgressUpdatePayloadDto(chapterIndex = 2, scrollTop = 6142, ageSeconds = 0.0))
         )
 
         val stored = onlineStore.getProgress("gdrive-sample")
