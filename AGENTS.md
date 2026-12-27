@@ -338,6 +338,6 @@ Không tự ý:
 
 ## Backend và API
 
-- Backend nằm ở `D:/Work/EpubBackend`. Mô tả API là `docs/api.md` trong repo đó; nếu file chưa có thì đọc code backend. Từ repo này chỉ đọc backend, không sửa.
+- Backend nằm ở `D:/Work/EpubBackend`. Mô tả API là `docs/client-api.md` trong repo đó; API nào chưa có trong file thì đọc code backend. Từ repo này chỉ đọc backend, không sửa.
 - Không chép mô tả API sang repo này. Tài liệu và code backend lệch nhau thì tin code và báo lại cho người dùng.
 - Cần đổi API thì theo thứ tự: backend và tài liệu, deploy, sửa app, phát hành APK. API mới phải chạy được với bản app cũ.
