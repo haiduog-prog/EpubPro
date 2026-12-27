@@ -14,6 +14,9 @@ enum class AiErrorReason {
     /** Gemini trả lời nhưng dữ liệu không đúng định dạng đã yêu cầu. */
     INVALID_RESPONSE,
 
+    /** Gemini từ chối trả lời vì bộ lọc nội dung của họ. */
+    CONTENT_BLOCKED,
+
     /** Bản AI trả về lệch cấu trúc, thiếu đoạn hoặc dài ngắn bất thường so với chương gốc. */
     CONTENT_MISMATCH,
 

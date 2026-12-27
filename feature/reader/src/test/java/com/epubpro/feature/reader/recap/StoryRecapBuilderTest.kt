@@ -9,6 +9,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 
 /** Kiểm thử chọn câu nhắc lại, cắt chữ trước trang đang xem và điều kiện hiện thẻ quay lại. */
 class StoryRecapBuilderTest {
@@ -105,6 +107,67 @@ class StoryRecapBuilderTest {
         )!!
 
         assertEquals(listOf(first, second, third), recap.sections.flatMap { it.sentences })
+    }
+
+    /**
+     * Tạo chương từ các đoạn đi qua đúng bộ tách câu của app.
+     *
+     * @param title Tên chương.
+     * @param paragraphs Chữ từng đoạn.
+     * @return Chương dùng cho bài test.
+     */
+    private fun parsed(title: String, vararg paragraphs: String) = RecapChapter(
+        title,
+        StoryRecapBuilder.sentences(paragraphs.joinToString("") { "<p>$it</p>" }, ContentFilterPreferences())
+    )
+
+    @Test
+    fun `skips site lines even right before the reading place`() {
+        val promo = "Cầu nguyệt phiếu, cầu đề cử, cảm ơn các đạo hữu đã ủng hộ!"
+        val repeated = "Lâm Phong và trưởng lão kính chào quý vị ghé thăm hiệu sách nhỏ."
+        val recap = StoryRecapBuilder.build(
+            listOf(
+                parsed("Chương 1: Đêm mưa", "Chương 1", "Đêm mưa", repeated, first, second, third, "(Hết chương 1)"),
+                parsed("Chương 2: Bến đò", "Bến đò", repeated, beforeLast, last, "oOo", promo, "Hết chương."),
+                parsed("Chương 3: Sang sông", "Chương 3", "Sang sông", repeated)
+            )
+        )!!
+
+        assertEquals(listOf(first, second, third), recap.sections.flatMap { it.sentences })
+        assertEquals(listOf(beforeLast, last), recap.latest)
+        // Chữ gửi cho AI cũng phải sạch và đúng thứ tự.
+        assertEquals(
+            "[Chương 1: Đêm mưa]\n$first\n$second\n$third\n\n[Chương 2: Bến đò]\n$beforeLast\n$last",
+            recap.sourceText
+        )
+    }
+
+    @Test
+    fun `never quotes half a sentence`() {
+        val long = "Lâm Phong " + "đi qua bảy tòa thành lớn nhỏ, ".repeat(11) + "rồi dừng lại."
+        val pause = "Hắn nhìn thanh kiếm gãy... rồi lặng lẽ quay về phía bến đò phía nam."
+        val recap = StoryRecapBuilder.build(
+            listOf(parsed("Một", long, first, second, third, pause, long))
+        )!!
+
+        assertTrue(recap.sections.flatMap { it.sentences }.all { it in listOf(first, second, third) })
+        assertEquals(listOf(pause, long), recap.latest)
+        val spoken = recap.spokenSentences(ContentFilterPreferences(isFilterEnabled = false))
+        assertTrue(spoken.all { it.length <= 280 })
+        assertTrue(spoken.joinToString(" ").endsWith(long))
+    }
+
+    @Test
+    fun `looks past covers and broken chapters for story text`() = runBlocking {
+        val chapters = mapOf(
+            0 to parsed("Không", first), 1 to parsed("Một", second), 2 to parsed("Hai", third),
+            3 to parsed("Quyển 2", "Quyển 2"), 4 to null
+        )
+
+        val found = StoryRecapBuilder.previousChapters(5) { chapters[it] }
+
+        assertEquals(listOf("Một", "Hai"), found.map { it.title })
+        assertTrue(StoryRecapBuilder.previousChapters(0) { error("không có chương trước") }.isEmpty())
     }
 
     @Test

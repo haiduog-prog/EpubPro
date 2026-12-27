@@ -175,6 +175,26 @@ class AiVietnameseService @Inject constructor(
         polishedHtml
     }
 
+    /**
+     * Viết tóm tắt phần truyện đã đọc bằng model đang chọn. Lỗi tạm thời được thử lại một lần, trừ khi hết hạn mức.
+     *
+     * @param storyText Chữ đã đọc theo thứ tự truyện.
+     * @return Các đoạn tóm tắt.
+     * @throws AiServiceException Khi chưa có API key hoặc Gemini không trả được tóm tắt.
+     */
+    suspend fun summarizeStory(storyText: String): List<String> {
+        val apiKey = preferencesManager.getApiKey()
+            ?: throw AiServiceException(AiErrorReason.MISSING_API_KEY)
+        val modelId = preferencesManager.getSettings().modelId
+        return try {
+            geminiClient.summarize(apiKey, modelId, storyText)
+        } catch (error: AiServiceException) {
+            if (!error.retryable || error.reason == AiErrorReason.QUOTA_EXCEEDED) throw error
+            delay(RETRY_DELAY_MS)
+            geminiClient.summarize(apiKey, modelId, storyText)
+        }
+    }
+
     suspend fun deleteChapter(bookId: String, chapterIndex: Int) = withContext(Dispatchers.IO) {
         storageManager.deleteAiChapterCache(bookId, chapterIndex)
         chapterRepository.deleteChapterCache(bookId, chapterIndex)

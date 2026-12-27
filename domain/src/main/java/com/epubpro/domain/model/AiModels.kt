@@ -50,11 +50,11 @@ data class AiChapterCache(
     val updatedAt: Long
 )
 
-const val DEFAULT_AI_MODEL_ID = "gemini-2.0-flash"
+const val DEFAULT_AI_MODEL_ID = "gemini-3.5-flash-lite"
 
+/** Model cho người đọc chọn. Google tắt model cũ theo lịch: https://ai.google.dev/gemini-api/docs/deprecations */
 val SUPPORTED_GEMINI_MODELS = listOf(
-    AiModelOption(DEFAULT_AI_MODEL_ID, "Gemini 2.0 Flash"),
-    AiModelOption("gemini-2.0-flash-lite", "Gemini 2.0 Flash Lite"),
-    AiModelOption("gemini-1.5-flash", "Gemini 1.5 Flash"),
-    AiModelOption("gemini-1.5-pro", "Gemini 1.5 Pro")
+    AiModelOption(DEFAULT_AI_MODEL_ID, "Gemini 3.5 Flash-Lite"),
+    AiModelOption("gemini-3.6-flash", "Gemini 3.6 Flash"),
+    AiModelOption("gemini-3.8-flash", "Gemini 3.8 Flash")
 )

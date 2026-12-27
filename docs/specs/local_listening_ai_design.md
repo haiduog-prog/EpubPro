@@ -109,11 +109,13 @@ hội thoại" phát một đoạn mẫu qua đúng `SpeechPlanner`. Danh sách 
 - Ứng viên: câu 30–220 ký tự, không phải lời thoại, không trùng 2 câu cuối.
 - Điểm: độ trung tâm theo tần suất từ (bỏ từ dừng) + tên riêng lặp lại + chương gần hơn; trừ điểm câu mở đầu bằng đại từ và câu
   hỏi.
+- Nối lại câu bị cắt đôi vì quá dài; bỏ dấu ngăn cảnh, dòng hết chương, quảng cáo chắc chắn (`JunkLineFinder.isCertainJunk`) và
+  đoạn dài lặp y hệt ở nhiều chương.
 - Bỏ câu trùng ý (Jaccard trên 0,5). Tối đa 3 câu mỗi chương, xếp lại theo thứ tự truyện.
 
 ### Reader
 
-- Nguồn chữ: chương hiện tại (bản đang hiển thị) tới trước đoạn đầu trang, cộng lùi tối đa 2 chương trước. Chương trước lấy cùng
+- Nguồn chữ: chương hiện tại (bản đang hiển thị) tới trước đoạn đầu trang, cộng 2 chương gần nhất có chữ truyện (lùi không quá 6 chương). Chương trước lấy cùng
   bản đang đọc (Convert, AI đã lưu, hoặc gốc) và qua bộ lọc hiển thị. **Tuyệt đối không lấy chữ từ chỗ đang đọc trở đi.**
 - Mục "Trước đó có gì?" trong menu ⋮, dùng lúc nào cũng được.
 - Mở sách sau từ 2 ngày không đọc (mốc = lớn hơn của `book.lastReadAt` và `savedProgress.updatedAt`), không phải mở tới chỗ chỉ
@@ -121,6 +123,8 @@ hội thoại" phát một đoạn mẫu qua đúng `SpeechPlanner`. Danh sách 
   ẩn khi mở phần nhắc lại, sang chương khác, bật thanh điều khiển hoặc bắt đầu nghe.
 - Bảng nhắc lại: trạng thái đang chuẩn bị, có nội dung, chưa đủ chữ. Ghi rõ "Các câu trích nguyên văn từ truyện". Nút "Nghe" / "Dừng"
   đọc bằng giọng đang chọn; đóng bảng thì dừng.
+- Nút "Tóm tắt bằng AI" (thêm sau, tùy chọn): gửi chữ đã làm sạch của các chương trên tới Gemini bằng API key của người đọc. Chỉ gọi
+  khi bấm; phần trích câu vẫn chạy hoàn toàn trên máy.
 - `TtsService.speakPreview` nhận thêm `onFinished`, và có `stopPreview()` chỉ dừng khi đang nghe thử, không được dừng phiên nghe
   sách.
 

@@ -862,6 +862,7 @@ fun ReaderScreen(
                 state = recapState,
                 isSpeaking = uiState.isRecapSpeaking,
                 onListenClick = ttsService?.let { service -> { viewModel.toggleRecapSpeech(service) } },
+                onAiClick = { viewModel.summarizeWithAi(ttsService) },
                 onDismiss = { viewModel.closeStoryRecap(ttsService) }
             )
         }

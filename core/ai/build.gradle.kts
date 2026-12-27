@@ -16,4 +16,6 @@ dependencies {
     implementation(libs.jsoup)
 
     testImplementation(libs.junit4)
+    // org.json trong android.jar chỉ là stub khi chạy unit test.
+    testImplementation(libs.json)
 }

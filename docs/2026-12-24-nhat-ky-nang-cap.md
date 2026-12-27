@@ -380,3 +380,18 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Bấm liên kết tới neo nằm sau chỗ xuống dòng trong đoạn, hoặc trên đoạn lồng trong khối có chữ, không còn mở lệch một đoạn.
 - Lời dẫn ở đoạn trước ("Hắn cười:") chỉ gắn tiếng cười cho câu thoại đầu tiên, không lặp ở mọi câu.
 - Tên truyện, bìa và tên chương ở màn nghe online không thể bị ghi đè về rỗng khi màn vẽ lại.
+
+### 56. Sửa "Trước đó có gì?"
+- "Ngay trước chỗ bạn đang đọc" không còn hiện "Hết chương.", dấu ngăn cảnh hay lời xin phiếu; các phần khác cũng không trích quảng cáo và lời lặp ở nhiều chương.
+- Câu dài không còn bị trích từ giữa câu.
+- Bìa, trang tên quyển không còn chiếm chỗ của chương truyện: lùi tối đa 6 chương để tìm 2 chương có chữ.
+- Một chương trước bị hỏng thì bỏ qua chương đó. Nếu vì vậy mà không đủ chữ thì báo chưa đọc được, không báo nhầm là bạn đọc chưa đủ.
+- Kiểm tra: 3 test mới; xem bảng và bấm nghe với sách thử trên S25+. **Chưa thử** trên máy trường hợp chương hỏng.
+
+### 57. Nút "Tóm tắt bằng AI" và đổi model Gemini
+- Bảng "Trước đó có gì?" có nút "Tóm tắt bằng AI": gửi phần đã đọc của tối đa 3 chương (không quá 60.000 ký tự, dừng trước trang đang xem) tới Gemini, nhận về 2-4 đoạn ngắn. Chỉ gửi khi bấm; có dòng báo trước.
+- Có tóm tắt AI thì nút "Nghe" đọc tóm tắt đó. Mở lại bảng ở cùng chỗ trong lúc sách còn mở thì dùng lại, không gọi thêm. Đóng bảng thì hủy lượt đang chờ.
+- Chưa có API key thì mở thẳng phần cấu hình AI.
+- **Bốn model cũ (2.0 và 1.5) đã bị Google tắt**, "AI thuần Việt" cũng hỏng theo. Đổi sang Gemini 3.5 Flash-Lite (mặc định), 3.6 Flash, 3.8 Flash; bỏ `temperature` theo tài liệu của Google. Bản AI đã lưu vẫn đọc được, có thể kèm nhãn "Được tạo bằng cấu hình cũ".
+- Key sai giờ báo đúng "API key không hợp lệ"; bị bộ lọc nội dung chặn thì nói rõ.
+- Kiểm tra: test đọc câu trả lời và lỗi của Gemini; trên S25+ nút hiện đúng và mở phần cấu hình khi chưa có key. **Chưa gọi Gemini thật** vì chưa có API key.

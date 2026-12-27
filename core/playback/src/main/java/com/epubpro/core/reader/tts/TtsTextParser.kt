@@ -10,7 +10,14 @@ object TtsTextParser {
     private const val TAG = "TtsTextParser"
     private const val DEFAULT_MAX_CHUNK_LENGTH = 280
 
-    internal fun splitTextForSpeech(
+    /**
+     * Cắt chữ thành các phần vừa sức một lần đọc, ưu tiên cắt ở cuối câu rồi tới khoảng trắng.
+     *
+     * @param text Chữ cần cắt.
+     * @param maxLength Độ dài tối đa của mỗi phần.
+     * @return Các phần theo thứ tự; rỗng khi [text] không có chữ.
+     */
+    fun splitTextForSpeech(
         text: String,
         maxLength: Int = DEFAULT_MAX_CHUNK_LENGTH
     ): List<String> {

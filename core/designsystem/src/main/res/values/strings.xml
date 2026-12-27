@@ -473,6 +473,7 @@
     <string name="ai_error_no_text">Chương này không có văn bản phù hợp để xử lý.</string>
     <string name="ai_error_network">Không thể kết nối Gemini. Hãy kiểm tra mạng và thử lại.</string>
     <string name="ai_error_invalid_response">Gemini trả về dữ liệu không đúng định dạng.</string>
+    <string name="ai_error_content_blocked">Gemini từ chối xử lý đoạn truyện này do bộ lọc nội dung của họ.</string>
     <string name="ai_error_content_mismatch">Bản AI trả về không khớp với chương gốc. Hãy thử lại.</string>
     <string name="ai_error_rule_violated_format">AI vi phạm quy tắc “%1$s”</string>
     <string name="ai_error_invalid_request">Yêu cầu gửi tới Gemini không hợp lệ.</string>
@@ -1437,6 +1438,13 @@
     <string name="reader_recap_latest">Ngay trước chỗ bạn đang đọc</string>
     <string name="reader_recap_loading">Đang chuẩn bị phần nhắc lại…</string>
     <string name="reader_recap_not_enough">Phần đã đọc chưa đủ để nhắc lại. Đọc thêm một đoạn rồi mở lại nhé.</string>
+    <string name="reader_recap_failed">Chưa đọc được phần trước của truyện. Hãy đóng bảng rồi mở lại.</string>
+    <string name="reader_recap_ai_action">Tóm tắt bằng AI</string>
+    <string name="reader_recap_ai_privacy">Khi bấm, chữ bạn đã đọc ở các chương gần đây được gửi tới Google Gemini.</string>
+    <string name="reader_recap_ai_loading">AI đang tóm tắt…</string>
+    <string name="reader_recap_ai_title">AI tóm tắt</string>
+    <string name="reader_recap_ai_note">AI viết nên có thể sai chi tiết. Các câu bên dưới là nguyên văn.</string>
+    <string name="reader_recap_ai_failed">Chưa tóm tắt được. Hãy thử lại.</string>
     <string name="reader_recap_listen">Nghe</string>
 
     <!-- Người này là ai? -->

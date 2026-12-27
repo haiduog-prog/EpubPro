@@ -125,6 +125,7 @@ import org.jsoup.Jsoup
 import kotlin.math.abs
 import com.epubpro.core.storage.DismissedSuggestion
 import com.epubpro.core.storage.DismissedSuggestionStore
+import com.epubpro.feature.reader.recap.AiRecapState
 import com.epubpro.feature.reader.recap.RecapChapter
 import com.epubpro.feature.reader.suggest.JunkLineFinder
 import com.epubpro.feature.reader.suggest.ReadingFinder
@@ -137,6 +138,7 @@ import com.epubpro.feature.reader.recap.StoryRecap
 import com.epubpro.feature.reader.recap.StoryRecapBuilder
 import com.epubpro.feature.reader.recap.StoryRecapState
 import com.epubpro.feature.reader.recap.daysAwayForComeBack
+import com.epubpro.feature.reader.recap.spokenParts
 import com.epubpro.feature.reader.webview.ReaderTextPosition
 import com.epubpro.feature.reader.webview.ReaderTextSelection
 import com.epubpro.feature.reader.who.CharacterIntroFinder
@@ -150,7 +152,6 @@ private const val SANITIZED_CHAPTER_CACHE_MAX_BYTES = 4 * 1024 * 1024
 private const val CONVERT_DETECTION_SAMPLE = 8000
 
 /** Phần nhắc lại lấy thêm tối đa chừng này chương trước chương đang đọc. */
-private const val RECAP_PREVIOUS_CHAPTERS = 2
 
 /** Còn từng này chương chưa đọc thì tự tải thêm chương cho truyện lưu từ web. */
 private const val AUTO_APPEND_REMAINING_CHAPTERS = 2
@@ -601,6 +602,9 @@ class ReaderViewModel @Inject constructor(
     private var cachedTtsChunks: Pair<String, List<TtsChunk>>? = null
 
     private var recapJob: Job? = null
+    private var aiRecapJob: Job? = null
+    /** Tóm tắt AI gần nhất kèm model và chữ đã gửi; mở lại bảng ở cùng chỗ thì không gọi lại để khỏi tốn hạn mức. */
+    private var lastAiRecap: Pair<Pair<String, String>, List<String>>? = null
     private var characterIntroJob: Job? = null
     private var suggestionJob: Job? = null
     /** Số thứ tự lần nghe phần nhắc lại, để lời gọi lại của lần cũ không đổi nút của lần mới. */
@@ -1627,19 +1631,24 @@ class ReaderViewModel @Inject constructor(
         // Đang nạp chương thì chỉ số chương và HTML chưa khớp nhau, phải đợi để không lấy nhầm chữ chưa đọc.
         val pendingLoad = chapterLoadJob?.takeIf { it.isActive }
         recapJob?.cancel()
+        aiRecapJob?.cancel()
         _uiState.update { it.copy(storyRecap = StoryRecapState.Loading, daysSinceLastRead = null) }
         recapJob = viewModelScope.launch {
-            val recap = try {
+            val result = try {
                 pendingLoad?.join()
                 buildStoryRecap(if (pendingLoad == null) stateAtClick else _uiState.value)
+                    ?.let { recap ->
+                        val saved = lastAiRecap?.takeIf { it.first == aiRecapKey(recap) }?.second
+                        StoryRecapState.Ready(recap, saved?.let(AiRecapState::Ready) ?: AiRecapState.Idle)
+                    } ?: StoryRecapState.NotEnough
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 Log.e("EpubPro_VM", "Failed to build story recap", error)
-                null
+                StoryRecapState.Failed
             }
             _uiState.update {
-                it.copy(storyRecap = recap?.let(StoryRecapState::Ready) ?: StoryRecapState.NotEnough)
+                it.copy(storyRecap = result)
             }
         }
     }
@@ -1651,12 +1660,66 @@ class ReaderViewModel @Inject constructor(
      */
     fun closeStoryRecap(ttsService: TtsService?) {
         recapJob?.cancel()
+        aiRecapJob?.cancel()
         stopRecapSpeech(ttsService)
         _uiState.update { it.copy(storyRecap = null) }
     }
 
     /**
-     * Nghe phần nhắc lại bằng giọng đang chọn, đang nghe thì dừng.
+     * Nhờ Gemini tóm tắt phần đã đọc. Chưa có API key thì đóng bảng nhắc lại và mở cấu hình AI.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun summarizeWithAi(ttsService: TtsService?) {
+        val ready = _uiState.value.storyRecap as? StoryRecapState.Ready ?: return
+        if (ready.ai is AiRecapState.Loading) return
+        if (!_uiState.value.aiSettings.hasApiKey) {
+            closeStoryRecap(ttsService)
+            openAiBottomSheet()
+            _uiState.update { it.copy(aiError = context.getString(R.string.ai_error_missing_key)) }
+            return
+        }
+        val key = aiRecapKey(ready.recap)
+        aiRecapJob?.cancel()
+        showAiRecap(AiRecapState.Loading)
+        aiRecapJob = viewModelScope.launch {
+            val result = try {
+                val paragraphs = aiVietnameseService.summarizeStory(ready.recap.sourceText)
+                lastAiRecap = key to paragraphs
+                AiRecapState.Ready(paragraphs)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("EpubPro_VM", "Failed to summarize story with AI", error)
+                AiRecapState.Failed(context.aiErrorText(error, R.string.reader_recap_ai_failed))
+            }
+            showAiRecap(result)
+        }
+    }
+
+    /**
+     * Khóa nhận ra bản tóm tắt AI đã có: model đang chọn và chữ đã gửi.
+     *
+     * @param recap Phần nhắc lại đang mở.
+     * @return Khóa so sánh.
+     */
+    private fun aiRecapKey(recap: StoryRecap): Pair<String, String> =
+        aiPreferencesManager.getSettings().modelId to recap.sourceText
+
+    /**
+     * Đổi trạng thái phần AI của bảng nhắc lại đang mở.
+     *
+     * @param ai Trạng thái mới.
+     */
+    private fun showAiRecap(ai: AiRecapState) {
+        _uiState.update { state ->
+            val ready = state.storyRecap as? StoryRecapState.Ready ?: return@update state
+            state.copy(storyRecap = ready.copy(ai = ai))
+        }
+    }
+
+    /**
+     * Nghe phần nhắc lại bằng giọng đang chọn, đang nghe thì dừng. Có tóm tắt AI thì đọc tóm tắt đó.
      *
      * @param ttsService Service TTS đang bind.
      */
@@ -1665,10 +1728,12 @@ class ReaderViewModel @Inject constructor(
             stopRecapSpeech(ttsService)
             return
         }
-        val recap = (_uiState.value.storyRecap as? StoryRecapState.Ready)?.recap ?: return
+        val ready = _uiState.value.storyRecap as? StoryRecapState.Ready ?: return
         val generation = ++recapSpeechGeneration
         _uiState.update { it.copy(isRecapSpeaking = true) }
-        val sentences = recap.spokenSentences(preferencesManager.getFilterPreferences())
+        val preferences = preferencesManager.getFilterPreferences()
+        val sentences = (ready.ai as? AiRecapState.Ready)?.let { spokenParts(it.paragraphs, preferences) }
+            ?: ready.recap.spokenSentences(preferences)
         ttsService.speakPreview(sentences, ttsPreferencesManager.getSettings()) {
             if (generation == recapSpeechGeneration) _uiState.update { it.copy(isRecapSpeaking = false) }
         }
@@ -1691,35 +1756,39 @@ class ReaderViewModel @Inject constructor(
      *
      * @param state Vị trí đọc dùng làm mốc cắt.
      * @return Phần nhắc lại, hoặc `null` khi chưa đủ chữ.
+     * @throws Exception Lỗi nạp chương trước, khi vì thiếu chương đó mà không đủ chữ.
      */
     private suspend fun buildStoryRecap(state: ReaderUiState): StoryRecap? {
         val file = bookFile ?: return null
         val current = state.currentChapterIndex
-        val chapters = (maxOf(0, current - RECAP_PREVIOUS_CHAPTERS)..current).mapNotNull { index ->
-            val header = state.chapters.getOrNull(index) ?: return@mapNotNull null
-            val html = if (index == current) {
-                state.displayedChapterHtml
-            } else {
-                loadRecapChapterHtml(file, header.entryName, index, state.contentVersion)
-            }
-            val sentences = withContext(Dispatchers.Default) {
-                val all = StoryRecapBuilder.sentences(html, state.filterPreferences)
-                if (index != current) {
-                    all
-                } else {
-                    StoryRecapBuilder.sentencesBeforePage(
-                        all,
-                        state.firstVisibleParagraphIndex,
-                        state.firstVisibleParagraphFraction
-                    )
-                }
-            }
-            val title = header.title.ifBlank {
+        val chapterOf = { index: Int, sentences: List<TtsChunk> ->
+            val title = state.chapters[index].title.ifBlank {
                 context.getString(R.string.reader_chapter_number_format, index + 1)
             }
             RecapChapter(title, sentences)
         }
-        return withContext(Dispatchers.Default) { StoryRecapBuilder.build(chapters) }
+        var loadError: Exception? = null
+        return withContext(Dispatchers.Default) {
+            val previous = StoryRecapBuilder.previousChapters(current) { index ->
+                try {
+                    val html = loadRecapChapterHtml(file, state.chapters[index].entryName, index, state.contentVersion)
+                    chapterOf(index, StoryRecapBuilder.sentences(html, state.filterPreferences))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // Một chương hỏng không được làm mất phần nhắc lại của các chương còn lại.
+                    Log.w("EpubPro_VM", "Skipped chapter $index in story recap", error)
+                    loadError = error
+                    null
+                }
+            }
+            val read = StoryRecapBuilder.sentencesBeforePage(
+                StoryRecapBuilder.sentences(state.displayedChapterHtml, state.filterPreferences),
+                state.firstVisibleParagraphIndex,
+                state.firstVisibleParagraphFraction
+            )
+            StoryRecapBuilder.build(previous + chapterOf(current, read)) ?: loadError?.let { throw it }
+        }
     }
 
     /** Mở bảng "Gợi ý cho sách này" và quét sách ở nền để tìm dòng rác và từ đọc sai. */

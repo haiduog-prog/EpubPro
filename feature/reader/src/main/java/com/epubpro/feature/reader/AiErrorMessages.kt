@@ -18,6 +18,7 @@ internal fun AiErrorReason.messageRes(): Int = when (this) {
     AiErrorReason.NO_TEXT -> R.string.ai_error_no_text
     AiErrorReason.NETWORK -> R.string.ai_error_network
     AiErrorReason.INVALID_RESPONSE -> R.string.ai_error_invalid_response
+    AiErrorReason.CONTENT_BLOCKED -> R.string.ai_error_content_blocked
     AiErrorReason.CONTENT_MISMATCH -> R.string.ai_error_content_mismatch
     AiErrorReason.RULE_VIOLATED -> R.string.ai_error_rule_violated_format
     AiErrorReason.INVALID_REQUEST -> R.string.ai_error_invalid_request

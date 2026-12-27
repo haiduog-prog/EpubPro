@@ -80,10 +80,9 @@ class JunkLineFinder(
                 return@forEach
             }
             val isDialogue = DIALOGUE_START.containsMatchIn(line)
-            val isUnlikely = isDialogue || line.length > LONG_LINE_LENGTH
             val score = promoScore(line)
-            val isCertain = score >= if (isUnlikely) CERTAIN_SCORE + 1 else CERTAIN_SCORE
-            val isPromo = isCertain || (score > 0 && !isUnlikely)
+            val isCertain = isCertainPromo(line, score)
+            val isPromo = isCertain || (score > 0 && !isUnlikelyPromo(line))
             if (!isPromo && !canBeRepeatedJunk(line, isDialogue)) return@forEach
             if (isHandled(line)) return@forEach
             if (isPromo) addPromo(line, isCertain) else addRepeated(line)
@@ -176,20 +175,6 @@ class JunkLineFinder(
             ContentSanitizer.sanitize(line, displayRules).none { it.isLetterOrDigit() }
 
     /**
-     * Chấm điểm quảng cáo của dòng: dấu hiệu chắc 2 điểm, dấu hiệu yếu 1 điểm, giọng nói với người đọc thêm 1 điểm
-     * khi đã có dấu hiệu khác.
-     *
-     * @param line Dòng đã chuẩn hóa.
-     * @return Điểm; `0` khi không có dấu hiệu nào.
-     */
-    private fun promoScore(line: String): Int {
-        val lower = line.lowercase(Locale.ROOT)
-        val score = STRONG_SIGNALS.count { it.containsMatchIn(lower) } * CERTAIN_SCORE +
-            WEAK_SIGNALS.count { it.containsMatchIn(lower) }
-        return if (score == 0) 0 else score + READER_ADDRESS.count { it.containsMatchIn(lower) }
-    }
-
-    /**
      * Các dòng gom chung.
      *
      * @property example Dòng đầu tiên gặp.
@@ -261,6 +246,50 @@ class JunkLineFinder(
     companion object {
         /** Số chương tối đa được quét; sách dài hơn thì lấy mẫu rải đều. */
         const val MAX_SCANNED_CHAPTERS = 200
+
+        /**
+         * Cho biết một đoạn chắc chắn không phải chữ truyện: dấu ngăn cảnh hoặc quảng cáo của trang đăng.
+         *
+         * @param paragraph Chữ của cả đoạn.
+         * @return `true` khi không nên trích đoạn này làm nội dung truyện.
+         */
+        internal fun isCertainJunk(paragraph: String): Boolean {
+            val line = WholeParagraphFilter.normalize(paragraph)
+            return SEPARATOR.matches(line) || isCertainPromo(line, promoScore(line))
+        }
+
+        /**
+         * Cho biết điểm quảng cáo có đủ chắc không; lời thoại và dòng dài cần thêm một dấu hiệu.
+         *
+         * @param line Dòng đã chuẩn hóa.
+         * @param score Điểm từ [promoScore].
+         * @return `true` khi đủ chắc dù chỉ gặp một lần.
+         */
+        private fun isCertainPromo(line: String, score: Int): Boolean =
+            score >= if (isUnlikelyPromo(line)) CERTAIN_SCORE + 1 else CERTAIN_SCORE
+
+        /**
+         * Cho biết dòng khó là quảng cáo vì giống lời thoại hoặc quá dài.
+         *
+         * @param line Dòng đã chuẩn hóa.
+         * @return `true` khi cần dấu hiệu chắc hơn.
+         */
+        private fun isUnlikelyPromo(line: String): Boolean =
+            line.length > LONG_LINE_LENGTH || DIALOGUE_START.containsMatchIn(line)
+
+        /**
+         * Chấm điểm quảng cáo của dòng: dấu hiệu chắc 2 điểm, dấu hiệu yếu 1 điểm, giọng nói với người đọc thêm 1 điểm
+         * khi đã có dấu hiệu khác.
+         *
+         * @param line Dòng đã chuẩn hóa.
+         * @return Điểm; `0` khi không có dấu hiệu nào.
+         */
+        private fun promoScore(line: String): Int {
+            val lower = line.lowercase(Locale.ROOT)
+            val score = STRONG_SIGNALS.count { it.containsMatchIn(lower) } * CERTAIN_SCORE +
+                WEAK_SIGNALS.count { it.containsMatchIn(lower) }
+            return if (score == 0) 0 else score + READER_ADDRESS.count { it.containsMatchIn(lower) }
+        }
 
         /**
          * Chọn các chương cần quét.
