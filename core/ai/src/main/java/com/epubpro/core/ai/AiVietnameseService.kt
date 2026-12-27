@@ -7,6 +7,8 @@ import com.epubpro.domain.model.AiChapterStatus
 import com.epubpro.domain.model.AiRule
 import com.epubpro.domain.model.AiRuleAction
 import com.epubpro.domain.model.AiRuleScope
+import com.epubpro.domain.model.StoryAnswerPart
+import com.epubpro.domain.model.StoryPassage
 import com.epubpro.domain.repository.AiChapterRepository
 import com.epubpro.domain.repository.AiRuleRepository
 import kotlinx.coroutines.CancellationException
@@ -28,6 +30,19 @@ data class CachedAiChapter(
     val html: String,
     val createdWithOldConfiguration: Boolean
 )
+
+/**
+ * Chỉ giữ những ý có nguồn thật sự nằm trong các đoạn đã gửi.
+ *
+ * @param parts Các ý và mã nguồn AI ghi.
+ * @param allowedIds Mã các đoạn đã gửi.
+ * @return Các ý với danh sách nguồn đã bỏ mã lạ; ý không còn nguồn nào bị bỏ.
+ */
+internal fun keepSourced(parts: List<Pair<String, List<String>>>, allowedIds: Set<String>): List<StoryAnswerPart> =
+    parts.mapNotNull { (text, sources) ->
+        sources.map { it.trim() }.filter { it in allowedIds }.distinct()
+            .takeIf { it.isNotEmpty() }?.let { StoryAnswerPart(text, it) }
+    }
 
 @Singleton
 class AiVietnameseService @Inject constructor(
@@ -183,15 +198,48 @@ class AiVietnameseService @Inject constructor(
      * @throws AiServiceException Khi chưa có API key hoặc Gemini không trả được tóm tắt.
      */
     suspend fun summarizeStory(storyText: String): List<String> {
+        return withRetry { apiKey, modelId -> geminiClient.summarize(apiKey, modelId, storyText) }
+    }
+
+    /**
+     * Nhờ AI trả lời câu hỏi từ các đoạn đã đọc. Ý nào không dẫn được mã nguồn hợp lệ thì bị bỏ.
+     *
+     * @param question Câu hỏi của người đọc.
+     * @param passages Các đoạn được phép dùng.
+     * @param isEarliestKnown `true` khi chắc chắn không còn chữ nào chưa đọc đứng trước đoạn sớm nhất.
+     * @return Các ý kèm nguồn; rỗng khi không đủ căn cứ.
+     * @throws AiServiceException Khi chưa có API key hoặc Gemini không trả lời được.
+     */
+    suspend fun answerQuestion(
+        question: String,
+        passages: List<StoryPassage>,
+        isEarliestKnown: Boolean
+    ): List<StoryAnswerPart> {
+        val ordered = passages.sortedWith(compareBy({ it.chapterIndex }, { it.paragraphIndex }, { it.fraction }))
+            .map { Triple(it.id, it.chapterTitle, it.text) }
+        val parts = withRetry { apiKey, modelId ->
+            geminiClient.answer(apiKey, modelId, question, ordered, isEarliestKnown)
+        }
+        return keepSourced(parts, passages.map { it.id }.toSet())
+    }
+
+    /**
+     * Chạy một lượt gọi Gemini; lỗi tạm thời được thử lại một lần, trừ khi hết hạn mức.
+     *
+     * @param call Lượt gọi với API key và model đang chọn.
+     * @return Kết quả của [call].
+     * @throws AiServiceException Khi chưa có API key hoặc cả hai lần đều lỗi.
+     */
+    private suspend fun <T> withRetry(call: suspend (apiKey: String, modelId: String) -> T): T {
         val apiKey = preferencesManager.getApiKey()
             ?: throw AiServiceException(AiErrorReason.MISSING_API_KEY)
         val modelId = preferencesManager.getSettings().modelId
         return try {
-            geminiClient.summarize(apiKey, modelId, storyText)
+            call(apiKey, modelId)
         } catch (error: AiServiceException) {
             if (!error.retryable || error.reason == AiErrorReason.QUOTA_EXCEEDED) throw error
             delay(RETRY_DELAY_MS)
-            geminiClient.summarize(apiKey, modelId, storyText)
+            call(apiKey, modelId)
         }
     }
 

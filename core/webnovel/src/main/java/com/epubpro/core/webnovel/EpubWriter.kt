@@ -107,6 +107,46 @@ object EpubWriter {
     }
 
     /**
+     * Thay nội dung một chương của EPUB truyện web, chép nguyên từng byte các chương còn lại.
+     *
+     * @param source EPUB hiện tại do [write], [append] hoặc hàm này tạo.
+     * @param target File EPUB đích, khác [source].
+     * @param metadata Metadata của bản mới.
+     * @param index Vị trí chương cần thay, đếm từ 0.
+     * @param chapter Nội dung mới.
+     * @return File đích đã ghi.
+     * @throws IllegalStateException Nếu [source] không phải EPUB truyện web hoặc không có chương [index].
+     * @throws java.io.IOException Nếu không đọc/ghi được file.
+     */
+    fun replaceChapter(source: File, target: File, metadata: EpubMetadata, index: Int, chapter: WebNovelChapter): File {
+        val parentDir = target.parentFile?.apply { mkdirs() }
+        val temporary = File.createTempFile("${target.name}.", ".part", parentDir)
+        try {
+            ZipFile(source).use { old ->
+                val entries = chapterEntries(old)
+                check(index in entries.indices) { "EPUB không có chương cần thay" }
+                val titles = readTitles(old, entries).toMutableList().also { it[index] = chapter.title }
+                writeArchive(temporary, metadata, titles) { zip ->
+                    entries.forEachIndexed { at, entry ->
+                        if (at == index) {
+                            zip.putText("OEBPS/${chapterPath(at)}", chapterXhtml(chapter, metadata.language))
+                        } else {
+                            check(entry.size <= MAX_CHAPTER_BYTES) { "Chương EPUB vượt giới hạn dung lượng" }
+                            zip.putNextEntry(ZipEntry("OEBPS/${chapterPath(at)}"))
+                            old.getInputStream(entry).use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                    }
+                }
+            }
+            moveAtomically(temporary, target)
+            return target
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    /**
      * Ghi khung EPUB quanh phần chương và đẩy dữ liệu xuống đĩa trước khi đóng, để file đổi tên xong không bị rỗng
      * khi máy tắt đột ngột.
      *

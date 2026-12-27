@@ -31,6 +31,25 @@ class EpubMergeTest {
         assertEquals(bytes(first), bytes(second))
     }
 
+    /** Thay một chương thì chỉ chương đó đổi; tên trong mục lục, địa chỉ và ID xuất bản vẫn đúng. */
+    @Test
+    fun replaceChapterKeepsTheOthers() {
+        val metadata = EpubMetadata(title = "T", identifier = "urn:uuid:x")
+        val first = File(directory, "a.epub")
+        EpubWriter.write(first, metadata, (1..12).map { chapter(it) })
+        val second = File(directory, "b.epub")
+        EpubWriter.replaceChapter(first, second, metadata, 4, WebNovelChapter("Chương 5 (sửa)", listOf("Mới"), "https://a.com/5"))
+        val before = EpubWriter.readChapters(first)
+        val after = EpubWriter.readChapters(second)
+        assertEquals(before.filterIndexed { index, _ -> index != 4 }, after.filterIndexed { index, _ -> index != 4 })
+        assertEquals(WebNovelChapter("Chương 5 (sửa)", listOf("Mới"), "https://a.com/5"), after[4])
+        ZipFile(second).use { zip ->
+            val parsed = EpubPackageStructureParser.parseStructure(zip)
+            assertEquals("Chương 5 (sửa)", parsed.chapterTitles[parsed.orderedEntries[4].name])
+            assertEquals("urn:uuid:x", EpubPackageStructureParser.readPublicationIdentifier(zip))
+        }
+    }
+
     /** Truyện rất dài (trên 100 MB chữ) vẫn phải nối được. */
     @Test
     fun hugeNovelCanStillBeAppended() {

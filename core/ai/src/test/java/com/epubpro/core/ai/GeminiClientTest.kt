@@ -1,5 +1,6 @@
 package com.epubpro.core.ai
 
+import com.epubpro.domain.model.StoryAnswerPart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -42,6 +43,31 @@ class GeminiClientTest {
             failure("""{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"Lâm"}]}}]}""")
         )
         assertEquals(AiErrorReason.INVALID_RESPONSE, failure("<html>"))
+    }
+
+    @Test
+    fun `answer parts without a real source are dropped`() {
+        val answer = """{\"parts\":[{\"text\":\"Tô Vũ giữ cổng.\",\"sources\":[\"S2\",\"S9\"]},
+            {\"text\":\"Nàng là gián điệp.\",\"sources\":[\"S9\"]},{\"text\":\"Đoán.\",\"sources\":[]}]}"""
+            .replace("\n", " ")
+        val response = """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"$answer"}]}}]}"""
+
+        val parts = client.parseAnswerResponse(response)
+
+        assertEquals(3, parts.size)
+        assertEquals(listOf(StoryAnswerPart("Tô Vũ giữ cổng.", listOf("S2"))), keepSourced(parts, setOf("S1", "S2")))
+    }
+
+    @Test
+    fun `a broken answer is an error, an empty one is not`() {
+        val empty = """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"{\"parts\":[]}"}]}}]}"""
+        val broken = """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"xin chào"}]}}]}"""
+
+        assertEquals(0, client.parseAnswerResponse(empty).size)
+        assertEquals(
+            AiErrorReason.INVALID_RESPONSE,
+            assertThrows(AiServiceException::class.java) { client.parseAnswerResponse(broken) }.reason
+        )
     }
 
     @Test

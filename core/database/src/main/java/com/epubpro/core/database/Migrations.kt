@@ -320,3 +320,56 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
         )
     }
 }
+
+/**
+ * Thêm phần đã đọc, lịch sử hỏi đáp và kết quả soát lỗi. Cả ba bảng bắt đầu trống: không suy phần đã đọc từ tiến độ
+ * cũ, vì tới được chương 50 không có nghĩa là đã đọc 49 chương trước.
+ *
+ * @param db Cơ sở dữ liệu SQLite cần nâng cấp.
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `read_ranges` (
+                `bookId` TEXT NOT NULL,
+                `chapterIndex` INTEGER NOT NULL,
+                `chapterTitle` TEXT NOT NULL,
+                `ranges` TEXT NOT NULL,
+                PRIMARY KEY(`bookId`, `chapterIndex`),
+                FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `story_questions` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `bookId` TEXT NOT NULL,
+                `question` TEXT NOT NULL,
+                `passages` TEXT NOT NULL,
+                `answer` TEXT NOT NULL,
+                `isAskedAi` INTEGER NOT NULL,
+                `isCoverageComplete` INTEGER NOT NULL,
+                `isAboutFirstTime` INTEGER NOT NULL,
+                `askedAt` INTEGER NOT NULL,
+                FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_story_questions_bookId` ON `story_questions` (`bookId`)")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `story_checks` (
+                `bookId` TEXT NOT NULL,
+                `signature` TEXT NOT NULL,
+                `chapterCount` INTEGER NOT NULL,
+                `issues` TEXT NOT NULL,
+                `checkedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`bookId`),
+                FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+    }
+}

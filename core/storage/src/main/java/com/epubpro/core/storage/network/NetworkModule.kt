@@ -241,6 +241,16 @@ object NetworkModule {
     fun provideLibrarySyncApi(retrofit: Retrofit): LibrarySyncApi = retrofit.create(LibrarySyncApi::class.java)
 
     /**
+     * Cung cấp API góp ý lỗi truyện.
+     *
+     * @param retrofit Retrofit dùng chung.
+     * @return [StoryReportApi] sẵn sàng gọi backend.
+     */
+    @Provides
+    @Singleton
+    fun provideStoryReportApi(retrofit: Retrofit): StoryReportApi = retrofit.create(StoryReportApi::class.java)
+
+    /**
      * Tạo interceptor gắn `Authorization: Bearer <access_token>` chỉ cho các request gửi tới đúng origin
      * của backend đang cấu hình (không gắn sang host bên ngoài, `/api/auth/config` hay request ping server).
      *

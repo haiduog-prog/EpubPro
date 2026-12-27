@@ -10,6 +10,7 @@ import com.epubpro.core.database.dao.BookmarkDao
 import com.epubpro.core.database.dao.LibrarySyncDao
 import com.epubpro.core.database.dao.ListeningPlaceDao
 import com.epubpro.core.database.dao.SearchDao
+import com.epubpro.core.database.dao.StoryInsightDao
 import com.epubpro.core.database.dao.WebNovelChapterDao
 import com.epubpro.core.database.entity.*
 
@@ -30,9 +31,12 @@ import com.epubpro.core.database.entity.*
         ListeningPlaceEntity::class,
         SyncItemEntity::class,
         SyncBookKeyEntity::class,
-        ListeningOfferEntity::class
+        ListeningOfferEntity::class,
+        ReadRangeEntity::class,
+        StoryQuestionEntity::class,
+        StoryCheckEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -51,4 +55,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** @return DAO sổ đồng bộ giữa các máy. */
     abstract fun librarySyncDao(): LibrarySyncDao
+
+    /** @return DAO phần đã đọc, lịch sử hỏi đáp và kết quả soát lỗi. */
+    abstract fun storyInsightDao(): StoryInsightDao
 }

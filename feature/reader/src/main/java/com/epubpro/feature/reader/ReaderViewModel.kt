@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -69,6 +70,23 @@ import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ReaderResumeSnapshotStore
 import com.epubpro.core.storage.TtsPlaybackSnapshot
 import com.epubpro.core.storage.BookVoiceCastStore
+import com.epubpro.domain.model.ReadRange
+import com.epubpro.domain.model.StoryPassage
+import com.epubpro.domain.model.StoryQuestion
+import com.epubpro.domain.repository.ReadRangeRepository
+import com.epubpro.feature.reader.ask.AskSelection
+import com.epubpro.feature.reader.ask.PageReadTracker
+import com.epubpro.feature.reader.ask.ShownPage
+import com.epubpro.feature.reader.ask.StoryAskFactory
+import com.epubpro.feature.reader.ask.StoryAskSource
+import com.epubpro.feature.reader.ask.StoryAskState
+import com.epubpro.domain.model.StoryIssue
+import com.epubpro.domain.model.StoryIssueStatus
+import com.epubpro.domain.repository.StoryCheckRepository
+import com.epubpro.feature.reader.check.ParagraphRemap
+import com.epubpro.feature.reader.check.StoryCheckBook
+import com.epubpro.feature.reader.check.StoryCheckFactory
+import com.epubpro.feature.reader.check.StoryCheckState
 import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.feature.reader.tts.BookVoiceScope
 import com.epubpro.feature.reader.tts.observeBookVoiceScope
@@ -160,6 +178,15 @@ import com.epubpro.feature.reader.who.CharacterIntroState
 import com.epubpro.feature.reader.who.CharacterQuote
 import com.epubpro.feature.reader.who.CharacterSearchMode
 import com.epubpro.feature.reader.who.StoryNameMatcher
+
+/** Đợi chừng này sau khi mở sách rồi mới soát lỗi ở nền. */
+private const val STORY_CHECK_DELAY_MS = 20_000L
+
+/** Tăng khi đổi quy tắc soát, để sách đã soát được soát lại. */
+private const val STORY_CHECK_VERSION = 1
+
+/** Số ký tự đầu của đoạn trích dùng để tìm lại chỗ lỗi. */
+private const val ISSUE_MATCH_LENGTH = 60
 
 private const val WIDGET_TEXT_MAX_CHARS = 800
 private const val SANITIZED_CHAPTER_CACHE_MAX_BYTES = 4 * 1024 * 1024
@@ -582,7 +609,11 @@ class ReaderViewModel @Inject constructor(
     private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
     private val onlineReadingProgressRepository: OnlineReadingProgressRepository,
     private val searchRepository: SearchRepository,
-    private val searchIndexer: BookSearchIndexer
+    private val searchIndexer: BookSearchIndexer,
+    private val readRanges: ReadRangeRepository,
+    storyAskFactory: StoryAskFactory,
+    storyCheckFactory: StoryCheckFactory,
+    storyChecks: StoryCheckRepository
 ) : ViewModel() {
 
     val bookId: String = checkNotNull(savedStateHandle["bookId"])
@@ -677,6 +708,23 @@ class ReaderViewModel @Inject constructor(
         observeBookVoiceScope(bookId, ttsPreferencesManager, voiceProfiles, bookRepository)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LISTENING_PLACE_STOP_TIMEOUT_MS), null)
 
+    private val storyAskController = storyAskFactory.create(viewModelScope, bookId, ::storyAskSource)
+
+    /** Bảng "Hỏi về truyện", `null` khi đang đóng; để riêng khỏi [uiState] vì chỉ bảng đó cần tới. */
+    val storyAsk: StateFlow<StoryAskState?> = storyAskController.state
+
+    private val storyCheckController = storyCheckFactory.create(
+        viewModelScope, bookId, ::storyCheckBook, ::chapterParagraphs, ::onChapterReplaced
+    )
+
+    /** Bảng "Soát lỗi truyện", `null` khi đang đóng. */
+    val storyCheck: StateFlow<StoryCheckState?> = storyCheckController.state
+
+    /** Số chỗ có vẻ lỗi chưa bỏ qua và chưa báo, để hiện trong menu. */
+    val storyIssueCount: StateFlow<Int> = storyChecks.observe(bookId)
+        .map { check -> check?.issues.orEmpty().count { it.status == StoryIssueStatus.NEW } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LISTENING_PLACE_STOP_TIMEOUT_MS), 0)
+
     private val readingPace = ReadingPaceTracker(preferencesManager.readingPace)
     private val _minutesLeftInChapter = MutableStateFlow<Int?>(null)
 
@@ -736,6 +784,16 @@ class ReaderViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch { trackReadingPace() }
+        viewModelScope.launch { trackReadPages() }
+        viewModelScope.launch {
+            // Sách mới nhập hoặc vừa thêm chương thì soát lỗi ở nền, đợi một lúc để không giành máy lúc vừa mở sách.
+            _uiState.map { state -> state.book?.filePath to state.chapters.size }.distinctUntilChanged()
+                .collectLatest { (path, count) ->
+                    if (path == null || count == 0) return@collectLatest
+                    delay(STORY_CHECK_DELAY_MS)
+                    storyCheckController.scanIfChanged()
+                }
+        }
         viewModelScope.launch {
             // Truyện lưu từ web: tự tải thêm chương ở nền theo chế độ người dùng chọn trong cài đặt.
             combine(
@@ -2449,6 +2507,256 @@ class ReaderViewModel @Inject constructor(
             withContext(Dispatchers.Default) { StoryRecapBuilder.sentences(html, state.filterPreferences) }
         }
         return withContext(Dispatchers.Default) { StoryNameFinder.find(paragraphs) }
+    }
+
+    /** Mở bảng "Hỏi về truyện". */
+    fun openStoryAsk() {
+        if (_uiState.value.chapters.isEmpty()) return
+        dismissComeBackCard()
+        storyAskController.open()
+    }
+
+    /**
+     * Mở bảng "Hỏi về truyện" cho đoạn đang bôi đen.
+     *
+     * @param selectedText Chữ được bôi đen.
+     * @param selection Vị trí vùng chọn; `null` khi không định vị được.
+     */
+    fun openStoryAskAbout(selectedText: String, selection: ReaderTextSelection?) {
+        val text = selection?.text ?: selectedText
+        if (text.isBlank()) return
+        val end = selection?.end?.let { ReadRange.position(it.paragraphIndex, it.fraction) }
+        // Đang nạp chương khác thì vùng chọn không còn ứng với chương đang ghi trong trạng thái.
+        val isSettled = chapterLoadJob?.isActive != true
+        dismissComeBackCard()
+        storyAskController.open(AskSelection(text, _uiState.value.currentChapterIndex, end.takeIf { isSettled }))
+    }
+
+    /** Đóng bảng "Hỏi về truyện". */
+    fun closeStoryAsk() = storyAskController.close()
+
+    /**
+     * Hỏi một câu về phần đã đọc.
+     *
+     * @param question Câu hỏi.
+     */
+    fun askStory(question: String) = storyAskController.ask(question)
+
+    /**
+     * Cho phép hoặc thôi gửi đoạn đã đọc cho AI ở sách này. Chưa có API key thì mở cấu hình AI.
+     *
+     * @param allowed Lựa chọn mới.
+     */
+    fun allowAskAi(allowed: Boolean) {
+        if (storyAskController.setAiAllowed(allowed)) return
+        closeStoryAsk()
+        openAiBottomSheet()
+        _uiState.update { it.copy(aiError = context.getString(R.string.ai_error_missing_key)) }
+    }
+
+    /** Ghi nhận người đọc đã đọc hết phần trước trang này. */
+    fun markEarlierRead() = storyAskController.markEarlierRead()
+
+    /**
+     * Xem lại một câu đã hỏi.
+     *
+     * @param question Câu trong lịch sử.
+     */
+    fun showStoryQuestion(question: StoryQuestion) = storyAskController.show(question)
+
+    /**
+     * Xóa một câu đã hỏi.
+     *
+     * @param question Câu cần xóa.
+     */
+    fun deleteStoryQuestion(question: StoryQuestion) = storyAskController.delete(question)
+
+    /** Xóa mọi câu đã hỏi của sách này. */
+    fun clearStoryQuestions() = storyAskController.clearHistory()
+
+    /**
+     * Đóng bảng rồi mở tới chỗ của đoạn làm nguồn, vẫn quay về được chỗ đang đọc.
+     *
+     * @param passage Đoạn người đọc bấm vào.
+     */
+    fun openStoryPassage(passage: StoryPassage) {
+        closeStoryAsk()
+        openSavedPlace(passage.chapterIndex, ReaderTextPosition(passage.paragraphIndex, passage.fraction).toLocator())
+    }
+
+    /**
+     * Lấy bản sách và chỗ đang đọc cho phần hỏi đáp, chờ chương đang nạp xong để không lấy nhầm vị trí.
+     *
+     * @return Bản sách, `null` khi chưa mở được.
+     */
+    private suspend fun storyAskSource(): StoryAskSource? {
+        chapterLoadJob?.takeIf { it.isActive }?.join()
+        val state = _uiState.value
+        val file = bookFile ?: return null
+        if (state.chapters.isEmpty()) return null
+        return StoryAskSource(
+            titles = state.chapters.map { it.title },
+            currentIndex = state.currentChapterIndex,
+            pageStart = ReadRange.position(state.firstVisibleParagraphIndex, state.firstVisibleParagraphFraction),
+            isAtBookEnd = state.currentChapterIndex == state.chapters.lastIndex &&
+                state.totalPagesInChapter > 0 && state.currentPageInChapter >= state.totalPagesInChapter,
+            isConverted = state.convertEnabled && state.convertedChapterHtml != null,
+            isAiVersion = state.contentVersion == ReaderContentVersion.AI,
+            displayTitle = { index ->
+                state.chapters.getOrNull(index)?.title.orEmpty().ifBlank {
+                    context.getString(R.string.reader_chapter_number_format, index + 1)
+                }
+            },
+            loadSentences = { index ->
+                val html = loadRecapChapterHtml(file, state.chapters[index].entryName, index, state.contentVersion)
+                withContext(Dispatchers.Default) { StoryRecapBuilder.sentences(html, state.filterPreferences) }
+            }
+        )
+    }
+
+    /** Mở bảng "Soát lỗi truyện". */
+    fun openStoryCheck() {
+        if (_uiState.value.chapters.isEmpty()) return
+        dismissComeBackCard()
+        storyCheckController.open()
+    }
+
+    /** Đóng bảng "Soát lỗi truyện". */
+    fun closeStoryCheck() = storyCheckController.close()
+
+    /** Soát lại cả sách. */
+    fun rescanStory() = storyCheckController.rescan()
+
+    /**
+     * Bỏ qua một phát hiện, hoặc đưa nó trở lại danh sách.
+     *
+     * @param issue Phát hiện.
+     * @param isIgnored `true` để bỏ qua.
+     */
+    fun setStoryIssueIgnored(issue: StoryIssue, isIgnored: Boolean) = storyCheckController.setIgnored(issue, isIgnored)
+
+    /**
+     * Cho xem góp ý sẽ gửi về một lỗi.
+     *
+     * @param issue Lỗi muốn báo.
+     */
+    fun previewStoryReport(issue: StoryIssue) = storyCheckController.previewReport(issue)
+
+    /** Gửi góp ý đang xem. */
+    fun sendStoryReport() = storyCheckController.sendReport()
+
+    /** Thôi không gửi góp ý. */
+    fun cancelStoryReport() = storyCheckController.cancelReport()
+
+    /**
+     * Tải bản trên trang của chương có lỗi để so.
+     *
+     * @param issue Lỗi của chương.
+     */
+    fun reloadStoryChapter(issue: StoryIssue) = storyCheckController.reload(issue)
+
+    /** Thay chương bằng bản vừa so. */
+    fun acceptReloadedChapter() = storyCheckController.acceptReload()
+
+    /** Giữ bản đang có của chương. */
+    fun cancelReloadedChapter() = storyCheckController.cancelReload()
+
+    /**
+     * Đóng bảng rồi mở tới chỗ có vẻ lỗi, vẫn quay về được chỗ đang đọc.
+     *
+     * @param issue Phát hiện.
+     */
+    fun openStoryIssue(issue: StoryIssue) {
+        closeStoryCheck()
+        if (issue.excerpt.isBlank()) {
+            openSavedPlace(issue.chapterIndex, "")
+        } else {
+            openTextMatch(ReaderTextJump(issue.chapterIndex, issue.excerpt, 0, minOf(issue.excerpt.length, ISSUE_MATCH_LENGTH)))
+        }
+    }
+
+    /**
+     * Lấy bản sách đang mở cho phần soát lỗi.
+     *
+     * @return Bản sách, `null` khi chưa mở được.
+     */
+    private suspend fun storyCheckBook(): StoryCheckBook? {
+        val file = bookFile ?: return null
+        val state = _uiState.value
+        val novelId = state.book?.onlineNovelId?.takeIf { it.isNotBlank() }
+        val descriptors = state.chapters.map { ChapterDescriptor(it.index, it.title, it.entryName, it.countsAsServerChapter) }
+        val size = withContext(Dispatchers.IO) { file.length() }
+        return StoryCheckBook(
+            title = state.book?.title.orEmpty(),
+            signature = "$STORY_CHECK_VERSION:${file.name}:$size:${descriptors.size}",
+            chapterCount = descriptors.size,
+            currentIndex = state.currentChapterIndex,
+            serverNovelId = novelId,
+            serverChapterNumber = { ChapterNumberNormalizer.toCanonicalChapterNumber(descriptors, it, novelId) },
+            isWebNovel = state.isWebNovel
+        )
+    }
+
+    /**
+     * Đọc chữ từng đoạn của một chương trong file hiện tại, cùng cách chia đoạn với vị trí đọc.
+     *
+     * @param chapterIndex Vị trí chương.
+     * @return Các đoạn.
+     * @throws Exception Khi không đọc được chương.
+     */
+    private suspend fun chapterParagraphs(chapterIndex: Int): List<String> {
+        val html = epubEngine.loadChapterHtml(checkNotNull(bookFile), _uiState.value.chapters[chapterIndex].entryName)
+        return withContext(Dispatchers.Default) { TtsTextParser.paragraphTexts(html) }
+    }
+
+    /**
+     * Dời mọi vị trí đã lưu trong một chương sang bản vừa thay, rồi nạp lại nếu đang mở gần đó.
+     *
+     * @param chapterIndex Chương vừa thay.
+     * @param oldParagraphs Chữ từng đoạn của bản cũ.
+     */
+    private suspend fun onChapterReplaced(chapterIndex: Int, oldParagraphs: List<String>) {
+        refreshAppendedChapters()
+        val remap = ParagraphRemap(oldParagraphs, chapterParagraphs(chapterIndex))
+        bookmarkRepository.getBookmarksForBook(bookId).first().filter { it.chapterIndex == chapterIndex }.forEach {
+            bookmarkRepository.addBookmark(it.copy(cfi = remap.map(it.cfi)))
+        }
+        bookmarkRepository.getHighlightsForBook(bookId).first().filter { it.chapterIndex == chapterIndex }.forEach {
+            bookmarkRepository.addHighlight(it.copy(startCfi = remap.map(it.startCfi), endCfi = remap.map(it.endCfi)))
+        }
+        listeningPlaces.get(bookId)?.takeIf { it.point.chapterIndex == chapterIndex }?.let { place ->
+            val point = remap.map(EpubParagraphPosition(place.point.paragraphIndex, place.point.paragraphFraction))
+            listeningPlaces.save(
+                place.copy(point = place.point.copy(paragraphIndex = point.index, paragraphFraction = point.fraction))
+            )
+        }
+        // Đọc dở bản cũ thì không biết đã đọc phần nào của bản mới; đã đọc trọn thì vẫn coi là đã đọc.
+        val read = readRanges.get(bookId)
+        if (read[chapterIndex]?.isWhole == false) readRanges.replace(bookId, (read - chapterIndex).values.toList())
+
+        val state = _uiState.value
+        if (abs(state.currentChapterIndex - chapterIndex) > 1) return
+        val here = EpubParagraphPosition(state.firstVisibleParagraphIndex, state.firstVisibleParagraphFraction)
+        val target = if (state.currentChapterIndex == chapterIndex) remap.map(here) else here
+        openChapterAt(state.currentChapterIndex) { target }
+    }
+
+    /** Ghi lại những trang đã đọc xong, để phần hỏi đáp chỉ dùng chữ người đọc đã thấy. */
+    private suspend fun trackReadPages() {
+        val tracker = PageReadTracker()
+        _uiState.filter { !it.isLoading }.map { state ->
+            state.chapters.getOrNull(state.currentChapterIndex)?.title to ShownPage(
+                chapterIndex = state.currentChapterIndex,
+                page = state.currentPageInChapter,
+                totalPages = state.totalPagesInChapter,
+                position = ReadRange.position(state.firstVisibleParagraphIndex, state.firstVisibleParagraphFraction)
+            )
+        }.distinctUntilChanged().collect { (title, page) ->
+            if (title == null) return@collect
+            val (chapterIndex, range) = tracker.onPage(page, SystemClock.elapsedRealtime()) ?: return@collect
+            val readTitle = _uiState.value.chapters.getOrNull(chapterIndex)?.title.orEmpty()
+            readRanges.add(bookId, chapterIndex, readTitle, range)
+        }
     }
 
     /**

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -84,6 +86,9 @@ import com.epubpro.core.designsystem.R
  * @param onTocClick Mở mục lục.
  * @param onSearchClick Mở tìm kiếm trong sách.
  * @param onRecapClick Mở phần nhắc lại truyện đã đọc.
+ * @param issueCount Số chỗ có vẻ lỗi chưa xem của file truyện.
+ * @param onAskClick Mở bảng hỏi về truyện.
+ * @param onCheckClick Mở bảng soát lỗi truyện.
  * @param onSuggestionsClick Mở bảng gợi ý lọc dòng rác của sách.
  * @param onBookBibleClick Mở hồ sơ Book Bible.
  * @param onLoadMoreChaptersClick Tải thêm chương của truyện web.
@@ -112,6 +117,9 @@ internal fun ReaderTopBar(
     onTocClick: () -> Unit,
     onSearchClick: () -> Unit,
     onRecapClick: () -> Unit,
+    issueCount: Int,
+    onAskClick: () -> Unit,
+    onCheckClick: () -> Unit,
     onSuggestionsClick: () -> Unit,
     onBookBibleClick: () -> Unit,
     onLoadMoreChaptersClick: () -> Unit,
@@ -172,6 +180,9 @@ internal fun ReaderTopBar(
                 isAutoScrollOn = isAutoScrollOn,
                 onSearchClick = onSearchClick,
                 onRecapClick = onRecapClick,
+                issueCount = issueCount,
+                onAskClick = onAskClick,
+                onCheckClick = onCheckClick,
                 onSuggestionsClick = onSuggestionsClick,
                 onBookBibleClick = onBookBibleClick,
                 onLoadMoreChaptersClick = onLoadMoreChaptersClick,
@@ -231,6 +242,9 @@ private fun ToggleAction(
  * @param isAutoScrollOn `true` khi tự cuộn đang bật.
  * @param onSearchClick Mở tìm kiếm trong sách.
  * @param onRecapClick Mở phần nhắc lại truyện đã đọc.
+ * @param issueCount Số chỗ có vẻ lỗi chưa xem của file truyện.
+ * @param onAskClick Mở bảng hỏi về truyện.
+ * @param onCheckClick Mở bảng soát lỗi truyện.
  * @param onSuggestionsClick Mở bảng gợi ý lọc dòng rác của sách.
  * @param onBookBibleClick Mở hồ sơ Book Bible.
  * @param onLoadMoreChaptersClick Tải thêm chương của truyện web.
@@ -246,6 +260,9 @@ private fun ReaderOverflowMenu(
     isAutoScrollOn: Boolean,
     onSearchClick: () -> Unit,
     onRecapClick: () -> Unit,
+    issueCount: Int,
+    onAskClick: () -> Unit,
+    onCheckClick: () -> Unit,
     onSuggestionsClick: () -> Unit,
     onBookBibleClick: () -> Unit,
     onLoadMoreChaptersClick: () -> Unit,
@@ -262,6 +279,22 @@ private fun ReaderOverflowMenu(
             val closeMenu = { isExpanded = false }
             MenuAction(Icons.Default.Search, stringResource(R.string.reader_search_in_book), closeMenu, onSearchClick)
             MenuAction(Icons.Default.History, stringResource(R.string.reader_recap_title), closeMenu, onRecapClick)
+            MenuAction(
+                Icons.AutoMirrored.Filled.Help,
+                stringResource(R.string.reader_ask_title),
+                closeMenu,
+                onAskClick
+            )
+            MenuAction(
+                Icons.AutoMirrored.Filled.FactCheck,
+                if (issueCount > 0) {
+                    stringResource(R.string.reader_check_menu_count, issueCount)
+                } else {
+                    stringResource(R.string.reader_check_title)
+                },
+                closeMenu,
+                onCheckClick
+            )
             MenuAction(
                 Icons.Default.Lightbulb,
                 stringResource(R.string.reader_suggest_title),

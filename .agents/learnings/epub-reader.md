@@ -562,3 +562,10 @@
 - **Chi tiết**: Đoạn bị lọc hết chữ thì `getClientRects()` rỗng và `getBoundingClientRect()` toàn số 0, nên neo vào đó làm trang nhảy về đầu chương và dấu trang khớp mọi trang. Mọi chỗ đổi chỉ số đoạn ra trang phải qua `resolveVisibleAnchor`.
 - **Kiểm tra nhanh**: chạy script của `CssInjector` bằng Edge headless được, nhưng phải thay `requestAnimationFrame` bằng `setTimeout`, nếu không `initLayout` không chạy.
 - **Files liên quan**: `core/reader-renderer/src/main/java/com/epubpro/core/reader/style/CssInjector.kt`
+
+### Phần đã đọc và soát lỗi truyện
+- **Ngày**: 2026-12-28
+- **Chi tiết**: `StoryChecker` và `StoryPassageFinder` đọc chữ từ chỉ mục tìm kiếm (`book_search_fts`), không đọc thẳng EPUB. Sửa tay file EPUB trên máy thử thì phải xóa hàng chỉ mục của sách, nếu không kết quả vẫn theo chữ cũ. Mọi đường thay file trong app đều đi qua `LocalBookReplacement`, tự lập lại chỉ mục.
+- **Chi tiết**: Mở lại ở `EpubParagraphPosition` nghĩa là mở trang **chứa** vị trí đó, rồi vị trí lưu trở thành đầu trang ấy. Chữ phía trước đổi thì vị trí lưu lùi lại, đó không phải lỗi.
+- **Chi tiết**: Chỗ mở lấy từ `liveState` lúc nạp HTML, nên đặt `firstVisibleParagraphIndex/Fraction` trước khi tăng `chapterReloadToken`.
+- **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/ask/`, `feature/reader/src/main/java/com/epubpro/feature/reader/check/`

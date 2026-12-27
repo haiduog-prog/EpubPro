@@ -119,6 +119,9 @@ class TtsService : Service() {
     lateinit var voiceProfiles: BookVoiceProfileStore
 
     @Inject
+    lateinit var heardRanges: HeardRangeRecorder
+
+    @Inject
     lateinit var widgetStateStore: TtsWidgetStateStore
 
     @Inject
@@ -725,6 +728,15 @@ class TtsService : Service() {
                     chunkWatchdogJob?.cancel()
                     chunkWatchdogJob = null
                     chunkFailurePolicy.onChunkSucceeded(engineIsAi)
+                    heardRanges.onSentenceHeard(
+                        bookId = bookId,
+                        chapterIndex = currentChapterIndex,
+                        chapterTitle = currentChapterTitle,
+                        chunk = originalChunk,
+                        isFirst = lastSpokenIndex(chunks, currentIndex - 1) == null,
+                        isLast = nextSpeech(chunks, currentIndex + 1) == null,
+                        continues = pausesFirst
+                    )
                     followsSpokenSentence = currentIndex < chunks.lastIndex && !sleepTimer.stopsAfterSentence
                     currentTimelinePositionMs =
                         estimatedChunkStartPositionsMs.getOrElse(currentIndex) { 0L } +
@@ -3103,6 +3115,7 @@ class TtsService : Service() {
      * @param timerStart Chỗ bật hẹn giờ, chỉ truyền khi phiên dừng vì hết giờ hẹn.
      */
     private fun saveListeningPosition(isPeriodic: Boolean = false, timerStart: BookPoint? = null) {
+        if (!isPeriodic) heardRanges.flush()
         val state = _playerState.value
         if (state is TtsPlayerState.Idle || state is TtsPlayerState.Completed) return
         val now = SystemClock.elapsedRealtime()

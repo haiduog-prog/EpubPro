@@ -12,8 +12,12 @@ import com.epubpro.core.database.entity.BookEntity
 import com.epubpro.core.database.entity.BookSearchEntity
 import com.epubpro.core.database.entity.WebNovelChapterEntity
 import com.epubpro.core.database.repository.ListeningPlaceRepositoryImpl
+import com.epubpro.core.database.repository.ReadRangeRepositoryImpl
+import com.epubpro.core.database.repository.StoryQuestionRepositoryImpl
 import com.epubpro.domain.model.BookPoint
 import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.ReadRange
+import com.epubpro.domain.model.StoryQuestion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -73,7 +77,8 @@ class AppDatabaseMigrationTest {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
-            MIGRATION_10_11
+            MIGRATION_10_11,
+            MIGRATION_11_12
         )
 
         db.query("SELECT sourceFormat, totalChapters, onlineNovelId FROM books WHERE id = 'b1'").use { cursor ->
@@ -209,6 +214,38 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    /** Phần đã đọc được gộp theo chương, bỏ khi chương ở vị trí đó đã đổi, và mất theo sách. */
+    @Test
+    fun storyInsightFollowsTheBook() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            database.bookDao().insertBook(
+                BookEntity(id = "b1", title = "T", author = "", coverPath = null, filePath = "/b1.epub", addedAt = 0L, lastReadAt = 50L)
+            )
+            val ranges = ReadRangeRepositoryImpl(database.storyInsightDao())
+            ranges.add("b1", 0, "Chương 1", ReadRange(0.0, 2.5))
+            ranges.add("b1", 0, "Chương 1", ReadRange(2.5, 4.0))
+            ranges.add("online:n1", 0, "Chương 1", ReadRange(0.0, 2.5))
+            assertEquals(listOf(ReadRange(0.0, 4.0)), ranges.get("b1").getValue(0).ranges)
+            assertEquals(0, ranges.get("online:n1").size)
+
+            ranges.add("b1", 0, "Chương khác", ReadRange(1.0, 2.0))
+            assertEquals(listOf(ReadRange(1.0, 2.0)), ranges.get("b1").getValue(0).ranges)
+
+            val questions = StoryQuestionRepositoryImpl(database.storyInsightDao())
+            questions.save(StoryQuestion(bookId = "b1", question = "Lâm Phong là ai?", passages = emptyList(), askedAt = 1L))
+            // Cập nhật thông tin sách không được làm mất dữ liệu đi kèm.
+            database.bookDao().insertBook(checkNotNull(database.bookDao().getBookById("b1")).copy(title = "Mới"))
+            assertEquals(1, questions.observe("b1").first().size)
+
+            database.bookDao().deleteBook("b1")
+            assertEquals(0, ranges.get("b1").size)
+            assertEquals(0, questions.observe("b1").first().size)
+        } finally {
+            database.close()
+        }
+    }
+
     /**
      * Tạo file database ở schema version 2 bằng đúng câu lệnh Room sinh ra cho các entity thời đó
      * (schema version 2 chưa được export nên phải dựng tay).
@@ -234,7 +271,7 @@ class AppDatabaseMigrationTest {
 
     private companion object {
         const val TEST_DB = "migration-test.db"
-        const val LATEST_VERSION = 11
+        const val LATEST_VERSION = 12
 
         val VERSION_2_SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `books` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, " +

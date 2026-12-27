@@ -7,12 +7,15 @@ import com.epubpro.core.storage.worker.WebViewPageLoader
 import com.epubpro.core.storage.worker.fetchWebNovelPage
 import com.epubpro.core.webnovel.ArticleExtractor
 import com.epubpro.core.webnovel.CrawlStopReason
+import com.epubpro.core.webnovel.EpubWriter
+import com.epubpro.core.webnovel.WebArticle
 import com.epubpro.core.webnovel.WebFetchException
 import com.epubpro.core.webnovel.WebNovelBlockDetector
 import com.epubpro.core.webnovel.WebNovelCrawler
 import com.epubpro.core.webnovel.isReadableWebChapter
 import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -33,6 +36,40 @@ sealed interface NextWebChapter {
 
     /** Lỗi mạng hoặc lỗi ghi sách. */
     data object Failed : NextWebChapter
+}
+
+/**
+ * Một chương vừa tải lại, chưa ghi vào sách.
+ *
+ * @property title Tên chương trên trang.
+ * @property paragraphs Các đoạn.
+ */
+class ReloadedChapterText internal constructor(internal val article: WebArticle) {
+    val title: String get() = article.title
+    val paragraphs: List<String> get() = article.paragraphs
+}
+
+/** Kết quả tải lại một chương để người đọc so với bản đang có. */
+sealed interface ReloadedWebChapter {
+    /**
+     * Đã tải được.
+     *
+     * @property chapter Nội dung trên trang lúc này.
+     */
+    data class Ready(val chapter: ReloadedChapterText) : ReloadedWebChapter
+
+    /**
+     * Trang cần người dùng mở trong trình duyệt.
+     *
+     * @property url Địa chỉ chương.
+     */
+    data class NeedsBrowser(val url: String) : ReloadedWebChapter
+
+    /** Chương không lưu địa chỉ nguồn. */
+    data object NoSource : ReloadedWebChapter
+
+    /** Lỗi mạng. */
+    data object Failed : ReloadedWebChapter
 }
 
 /**
@@ -80,6 +117,54 @@ class WebNovelNextChapterLoader @Inject constructor(
         } catch (_: Exception) {
             NextWebChapter.Failed
         }
+    }
+
+    /**
+     * Tải lại một chương đã có mà không ghi gì vào sách.
+     *
+     * @param bookId ID sách truyện web.
+     * @param chapterIndex Vị trí chương, đếm từ 0.
+     * @return Kết quả; không ném lỗi ngoài hủy coroutine.
+     */
+    suspend fun reload(bookId: String, chapterIndex: Int): ReloadedWebChapter = withContext(Dispatchers.IO) {
+        try {
+            val book = books.getBookById(bookId) ?: return@withContext ReloadedWebChapter.Failed
+            val source = sources.get(bookId) ?: return@withContext ReloadedWebChapter.NoSource
+            val url = EpubWriter.readChapterUrls(File(book.filePath)).getOrNull(chapterIndex)
+                ?: return@withContext ReloadedWebChapter.NoSource
+            var isOffline = false
+            if (!paceStore.needsBrowser(url)) {
+                reloadWith(url) {
+                    try {
+                        fetchWebNovelPage(it, source.userAgent ?: defaultUserAgent)
+                    } catch (error: WebFetchException) {
+                        isOffline = error.statusCode == null
+                        throw error
+                    }
+                }?.let { return@withContext ReloadedWebChapter.Ready(ReloadedChapterText(it)) }
+                if (isOffline) return@withContext ReloadedWebChapter.Failed
+            }
+            reloadWith(url) { page -> pageLoader.load(page) { isChapterReady(it, page) } }
+                ?.let { ReloadedWebChapter.Ready(ReloadedChapterText(it)) }
+                ?: ReloadedWebChapter.NeedsBrowser(url)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            ReloadedWebChapter.Failed
+        }
+    }
+
+    /**
+     * Tải một trang chương bằng một cách lấy trang.
+     *
+     * @param url Địa chỉ chương.
+     * @param fetch Cách lấy HTML.
+     * @return Nội dung, `null` khi trang không trả chương đọc được.
+     */
+    private suspend fun reloadWith(url: String, fetch: suspend (String) -> String): WebArticle? {
+        var article: WebArticle? = null
+        WebNovelCrawler(fetch = fetch, politeDelayMs = PART_DELAY_MS, maxRetries = 0).crawl(url, 1) { article = it }
+        return article
     }
 
     /**

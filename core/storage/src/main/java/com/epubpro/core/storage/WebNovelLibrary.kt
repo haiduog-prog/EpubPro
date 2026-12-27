@@ -264,6 +264,59 @@ class WebNovelLibrary @Inject constructor(
     }
 
     /**
+     * Thay một chương bằng bản tải lại mà người đọc đã xem và đồng ý. Bản EPUB cũ được giữ tới lần dọn sau, nên Reader
+     * và giọng đọc đang mở không bị mất file.
+     *
+     * @param bookId ID sách.
+     * @param chapterIndex Vị trí chương, đếm từ 0.
+     * @param chapter Nội dung mới, phải lấy từ đúng địa chỉ của chương đó.
+     * @return Sách sau khi thay.
+     * @throws WebNovelBookRemovedException Khi sách hoặc nguồn web của sách không còn.
+     * @throws Exception Khi không đọc/ghi được EPUB; sách giữ nguyên bản cũ.
+     */
+    suspend fun replaceChapter(bookId: String, chapterIndex: Int, chapter: ReloadedChapterText): Book = withContext(Dispatchers.IO) {
+        val article = chapter.article
+        WebNovelMutationLock.mutex.withLock {
+            val book = publishLocked(bookId) ?: throw WebNovelBookRemovedException()
+            val source = sources.get(bookId) ?: throw WebNovelBookRemovedException()
+            val oldFile = File(book.filePath)
+            val urls = EpubWriter.readChapterUrls(oldFile)
+            val url = urls.getOrNull(chapterIndex) ?: error("Chương không có địa chỉ nguồn")
+            check(WebNovelUrls.chapterKey(url) == WebNovelUrls.chapterKey(article.url)) { "Nội dung không thuộc chương này" }
+            val identifier = ZipFile(oldFile).use { EpubPackageStructureParser.readPublicationIdentifier(it) }
+                ?: error("EPUB truyện web thiếu ID xuất bản")
+            val output = storage.createConvertedEpubFile()
+            discardUnusedFileOnFailure(output, bookId) {
+                sources.prepareReplacement(bookId, output.absolutePath, source)
+                EpubWriter.replaceChapter(
+                    oldFile,
+                    output,
+                    EpubMetadata(
+                        title = book.title,
+                        author = book.author.takeUnless { it == UNKNOWN_AUTHOR }.orEmpty(),
+                        language = EpubWriter.readLanguage(oldFile) ?: WebNovelLanguage.guess(article.paragraphs),
+                        sourceUrl = source.startUrl,
+                        identifier = identifier
+                    ),
+                    chapterIndex,
+                    // Giữ địa chỉ cũ để lần tải tiếp vẫn nhận ra chương này.
+                    article.toChapter().copy(sourceUrl = url)
+                )
+                val parsed = engine.parseEpubMetadataStrict(output)
+                check(parsed.totalChapters == urls.size) { "EPUB sau khi thay thiếu chương" }
+                sources.retireFile(bookId, oldFile.absolutePath)
+                // Bản AI đã lưu tự hết hiệu lực vì được đối chiếu với chữ gốc của chương.
+                val replaced = replacement.replace(
+                    parsed, bookId, identifier,
+                    keepAiCache = true, expectedFilePath = oldFile.absolutePath, keepExistingCover = true
+                )
+                sources.reconcileReplacement(bookId, output.absolutePath)
+                replaced
+            }
+        }
+    }
+
+    /**
      * Tìm chương web đã có trong thư viện để mở lại thay vì tạo sách trùng.
      *
      * @param url URL chương.

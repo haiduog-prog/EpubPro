@@ -517,3 +517,22 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Kiểm tra: test cho đo, dọn, giữ file đang dùng và giới hạn. Trên S25+ dọn đúng phần đã liệt kê, gỡ xong thì dung lượng giảm đúng, chương AI và giọng còn nguyên. Xem ảnh nền sáng, tối, chữ 1,3 lần.
 
 **Chưa thử** cho cả bản 1.2.1: so các mức nhịp bằng tai, VieNeu Nano với nhịp đọc, S25 Ultra, nghe liền nhiều giờ.
+
+## Bản 1.3.0 (mã 17)
+
+### 73. Hỏi về truyện, không lộ chuyện phía sau
+- Menu trong lúc đọc có "Hỏi về truyện"; bôi đen một chữ rồi bấm "Hỏi" cũng được. Câu trả lời là các đoạn trích trong truyện, chạm vào đoạn nào thì mở đúng chỗ đó và có nút quay về.
+- App chỉ tìm trong phần bạn **đã đọc hoặc đã nghe**, tính tới từng câu. Chương nhảy qua thì không dùng, và bảng hỏi ghi rõ còn mấy chương như vậy. Đã đọc ở nơi khác thì bấm "Tôi đã đọc hết phần trước".
+- App bắt đầu ghi phần đã đọc từ bản này. Sách đang đọc dở thì lần đầu cần bấm nút đó.
+- "Nhờ AI trả lời" bật riêng từng sách, **mặc định tắt**. Khi bật, chỉ vài đoạn trích đã đọc được gửi đi. Câu trả lời không dẫn được nguồn thì bị bỏ, chỉ còn các đoạn trích.
+- Câu đã hỏi lưu trong máy, xóa từng câu hoặc xóa hết được.
+- Kiểm tra: trên S25+ với sách tự tạo: hỏi không dấu, hỏi trước và sau khi đọc tới đoạn tiết lộ, chương nhảy qua, nghe rồi tạm dừng, xóa câu hỏi.
+
+### 74. Soát lỗi truyện
+- App tự soát sách ở nền sau khi mở khoảng 20 giây, và chỉ soát lại khi file đổi. Menu "Soát lỗi truyện" hiện số chỗ có vẻ lỗi: chương trống, ngắn bất thường, trùng nội dung, trùng số, thiếu chương, sai thứ tự, còn chữ Hán, câu quảng cáo.
+- App chỉ báo, không tự sửa. Đoạn trích ở phần chưa đọc bị che tới khi bạn bấm xem. Chỗ đã "Bỏ qua" thì lần soát sau không báo lại.
+- Truyện lưu từ web: tải lại đúng chương lỗi, so bản cũ với bản mới rồi mới thay. Dấu trang, đoạn tô màu, chỗ đọc và chỗ nghe được dời theo chữ. Trang mở lại là trang chứa chỗ đang đọc, nên có thể lùi vài dòng.
+- Truyện trên máy chủ: gửi góp ý cho người biên tập, xem trước đúng những gì sẽ gửi.
+- Kiểm tra: test cho từng loại lỗi và cho việc dời vị trí. Trên S25+ sách gài 6 lỗi thì báo đủ 6, không báo thừa; bỏ qua, khôi phục, soát lại; tải lại một chương thật từ Wikisource sau khi gài chữ Hán và cắt đoạn cuối, đoạn tô màu dời đúng.
+
+**Chưa thử** cho cả bản 1.3.0: câu trả lời AI thật (máy thử chưa có khóa Gemini), gửi góp ý thật lên máy chủ, tải lại chương ở trang đòi xác minh, S25 Ultra.

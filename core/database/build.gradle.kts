@@ -35,6 +35,8 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.mockito.core)
+    // org.json trong android.jar chỉ là stub khi chạy unit test.
+    testImplementation(libs.json)
 
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.test.runner)

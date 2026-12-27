@@ -121,6 +121,10 @@ import com.epubpro.feature.reader.recap.ComeBackCard
 import com.epubpro.feature.reader.cast.CastSheetActions
 import com.epubpro.feature.reader.cast.CastVoiceSheet
 import com.epubpro.feature.reader.recap.StoryRecapSheet
+import com.epubpro.feature.reader.ask.StoryAskActions
+import com.epubpro.feature.reader.ask.StoryAskSheet
+import com.epubpro.feature.reader.check.StoryCheckActions
+import com.epubpro.feature.reader.check.StoryCheckSheet
 import com.epubpro.feature.reader.suggest.SuggestionSheet
 import com.epubpro.feature.reader.suggest.SuggestionSheetActions
 import com.epubpro.feature.reader.who.CharacterIntroSheet
@@ -426,6 +430,7 @@ fun ReaderScreen(
                     onHighlightSelection = viewModel::highlightSelection,
                     onListenFromSelection = { selection -> viewModel.listenFrom(selection?.start, ttsService) },
                     onIdentifyCharacter = viewModel::openCharacterIntro,
+                    onAskAboutSelection = viewModel::openStoryAskAbout,
                     onHighlightTapped = viewModel::openHighlight,
                     onLinkTapped = { href ->
                         when (val target = viewModel.openEpubLink(href)) {
@@ -513,6 +518,9 @@ fun ReaderScreen(
                 onTocClick = { showTocDrawer = true },
                 onSearchClick = { uiState.book?.let { onOpenSearch(it.id, null) } },
                 onRecapClick = viewModel::openStoryRecap,
+                issueCount = viewModel.storyIssueCount.collectAsState().value,
+                onAskClick = viewModel::openStoryAsk,
+                onCheckClick = viewModel::openStoryCheck,
                 onSuggestionsClick = viewModel::openSuggestionSheet,
                 onBookBibleClick = {
                     onOpenBookBible(uiState.book?.id.orEmpty(), uiState.currentChapterIndex + 1)
@@ -945,6 +953,44 @@ fun ReaderScreen(
                 state = introState,
                 onQuoteClick = viewModel::openCharacterQuote,
                 onDismiss = viewModel::closeCharacterIntro
+            )
+        }
+
+        viewModel.storyAsk.collectAsState().value?.let { askState ->
+            StoryAskSheet(
+                state = askState,
+                actions = remember(viewModel) {
+                    StoryAskActions(
+                        onAsk = viewModel::askStory,
+                        onAiAllowedChange = viewModel::allowAskAi,
+                        onMarkEarlierRead = viewModel::markEarlierRead,
+                        onPassageClick = viewModel::openStoryPassage,
+                        onShowQuestion = viewModel::showStoryQuestion,
+                        onDeleteQuestion = viewModel::deleteStoryQuestion,
+                        onClearHistory = viewModel::clearStoryQuestions
+                    )
+                },
+                onDismiss = viewModel::closeStoryAsk
+            )
+        }
+
+        viewModel.storyCheck.collectAsState().value?.let { checkState ->
+            StoryCheckSheet(
+                state = checkState,
+                actions = remember(viewModel) {
+                    StoryCheckActions(
+                        onRescan = viewModel::rescanStory,
+                        onOpen = viewModel::openStoryIssue,
+                        onIgnoreChange = viewModel::setStoryIssueIgnored,
+                        onReport = viewModel::previewStoryReport,
+                        onSendReport = viewModel::sendStoryReport,
+                        onCancelReport = viewModel::cancelStoryReport,
+                        onReload = viewModel::reloadStoryChapter,
+                        onAcceptReload = viewModel::acceptReloadedChapter,
+                        onCancelReload = viewModel::cancelReloadedChapter
+                    )
+                },
+                onDismiss = viewModel::closeStoryCheck
             )
         }
 
