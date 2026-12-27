@@ -8,6 +8,7 @@ import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
+import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Trạng thái màn Lọc & Thay thế.
+ *
+ * @property preferences Cấu hình lọc đang lưu.
+ * @property newPatternInput Mẫu đang nhập cho quy tắc mới.
+ * @property newReplacementInput Chữ thay thế đang nhập.
+ * @property isRegexMode Quy tắc mới là Regex.
+ * @property isSpeechOnly Quy tắc mới chỉ đổi cách phát âm.
+ * @property isCaseSensitive Quy tắc mới phân biệt hoa thường.
+ * @property isWholeParagraph Quy tắc mới chỉ khớp cả đoạn.
+ * @property errorMessage Lỗi của mẫu đang nhập.
+ * @property editingRule Quy tắc đang mở để sửa.
+ * @property bookTitles Tên các sách có trên kệ theo mã sách, để ghi trên quy tắc riêng của sách.
+ */
 data class ContentFilterSettingsUiState(
     val preferences: ContentFilterPreferences = ContentFilterPreferences(),
     val newPatternInput: String = "",
@@ -26,18 +41,21 @@ data class ContentFilterSettingsUiState(
     val isCaseSensitive: Boolean = false,
     val isWholeParagraph: Boolean = false,
     val errorMessage: String? = null,
-    val editingRule: ContentFilterRule? = null
+    val editingRule: ContentFilterRule? = null,
+    val bookTitles: Map<String, String> = emptyMap()
 )
 
 /**
  * ViewModel quản lý màn hình cài đặt Lọc & Thay thế nội dung.
  *
  * @param preferencesManager Quản lý cấu hình đọc sách và bộ lọc nội dung.
+ * @param bookRepository Nguồn tên sách cho các quy tắc riêng của sách.
  * @param context Context ứng dụng dùng để đọc String Resource cho UI state.
  */
 @HiltViewModel
 class ContentFilterSettingsViewModel @Inject constructor(
     private val preferencesManager: ReaderPreferencesManager,
+    bookRepository: BookRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -54,10 +72,15 @@ class ContentFilterSettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(preferences = filterPrefs) }
             }
         }
+        viewModelScope.launch {
+            bookRepository.getAllBooks().collect { books ->
+                _uiState.update { state -> state.copy(bookTitles = books.associate { it.id to it.title }) }
+            }
+        }
     }
 
     /**
-     * Bật hoặc tắt tính năng Lọc & Thay thế nội dung toàn cục.
+     * Bật hoặc tắt việc lọc chữ trên trang; từ điển phát âm không bị ảnh hưởng.
      *
      * @param enabled `true` để bật, `false` để tắt.
      */
@@ -65,6 +88,15 @@ class ContentFilterSettingsViewModel @Inject constructor(
         preferencesManager.updateFilterPreferences { prefs ->
             prefs.copy(isFilterEnabled = enabled)
         }
+    }
+
+    /**
+     * Bật hoặc tắt từ điển phát âm; việc lọc chữ trên trang không bị ảnh hưởng.
+     *
+     * @param enabled `true` để bật, `false` để tắt.
+     */
+    fun onTogglePronunciation(enabled: Boolean) {
+        preferencesManager.updateFilterPreferences { it.copy(isPronunciationEnabled = enabled) }
     }
 
     /**
@@ -159,6 +191,7 @@ class ContentFilterSettingsViewModel @Inject constructor(
      * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm.
      * @param isCaseSensitive `true` nếu phân biệt chữ hoa, chữ thường.
      * @param isWholeParagraph `true` nếu chỉ khớp khi trùng cả đoạn.
+     * @param isBookOnly `false` để quy tắc riêng của một sách thành quy tắc cho mọi sách.
      */
     fun onSaveEditedRule(
         ruleId: String,
@@ -167,7 +200,8 @@ class ContentFilterSettingsViewModel @Inject constructor(
         isRegex: Boolean,
         isSpeechOnly: Boolean,
         isCaseSensitive: Boolean = false,
-        isWholeParagraph: Boolean = false
+        isWholeParagraph: Boolean = false,
+        isBookOnly: Boolean = true
     ) {
         val trimmedPattern = pattern.trim()
         val error = validatePattern(trimmedPattern, isRegex)
@@ -185,7 +219,8 @@ class ContentFilterSettingsViewModel @Inject constructor(
                         isRegex = isRegex,
                         isSpeechOnly = isSpeechOnly,
                         isCaseSensitive = isCaseSensitive,
-                        isWholeParagraph = isWholeParagraph
+                        isWholeParagraph = isWholeParagraph,
+                        bookId = rule.bookId.takeIf { isSpeechOnly && isBookOnly }
                     )
                 } else rule
             }
@@ -195,8 +230,8 @@ class ContentFilterSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Thêm quy tắc lọc & thay thế mới từ thông tin người dùng đã nhập và bật công tắc lọc tổng
-     * để quy tắc có tác dụng ngay trong Reader và TTS.
+     * Thêm quy tắc lọc & thay thế mới từ thông tin người dùng đã nhập và bật công tắc của
+     * phần tương ứng (lọc chữ hoặc từ điển phát âm) để quy tắc có tác dụng ngay.
      */
     fun onAddRule() {
         val currentState = _uiState.value
@@ -221,7 +256,7 @@ class ContentFilterSettingsViewModel @Inject constructor(
             isWholeParagraph = currentState.isWholeParagraph
         )
 
-        // Thêm quy tắc là người dùng muốn lọc ngay: bật luôn công tắc tổng, giống luồng "Thay thế"
+        // Thêm quy tắc là người dùng muốn lọc ngay: bật luôn công tắc tương ứng, giống luồng "Thay thế"
         // trong Reader (withEnabledReplaceRule). Nếu không, quy tắc mới không có tác dụng gì.
         preferencesManager.updateFilterPreferences { prefs ->
             val duplicate = prefs.rules.firstOrNull { it.matchesSameAs(newRule) }
@@ -232,7 +267,11 @@ class ContentFilterSettingsViewModel @Inject constructor(
                     if (it.id == duplicate.id) it.copy(replacement = replacement, isEnabled = true) else it
                 }
             }
-            prefs.copy(isFilterEnabled = true, rules = rules)
+            if (newRule.isSpeechOnly) {
+                prefs.copy(isPronunciationEnabled = true, rules = rules)
+            } else {
+                prefs.copy(isFilterEnabled = true, rules = rules)
+            }
         }
 
         _uiState.update {
@@ -255,7 +294,7 @@ class ContentFilterSettingsViewModel @Inject constructor(
      * @return `true` khi cùng mẫu và cùng các cờ.
      */
     private fun ContentFilterRule.matchesSameAs(other: ContentFilterRule): Boolean =
-        isRegex == other.isRegex && isSpeechOnly == other.isSpeechOnly &&
+        isRegex == other.isRegex && bookId == other.bookId && isSpeechOnly == other.isSpeechOnly &&
             isCaseSensitive == other.isCaseSensitive && isWholeParagraph == other.isWholeParagraph &&
             // Regex thì hoa thường đổi nghĩa mẫu: \s và \S trái ngược nhau.
             pattern.equals(other.pattern, ignoreCase = !isCaseSensitive && !isRegex)

@@ -6,6 +6,7 @@ import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ListeningPlace
 import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 import java.text.Normalizer
@@ -108,12 +109,14 @@ private fun filterKey(rule: ContentFilterRule) = listOf(
     rule.isSpeechOnly,
     rule.isCaseSensitive,
     rule.isWholeParagraph,
+    rule.bookId,
     // Regex thì hoa thường đổi nghĩa mẫu: \d và \D trái ngược nhau.
     if (rule.isCaseSensitive || rule.isRegex) rule.pattern else rule.pattern.lowercase(Locale.ROOT)
 )
 
 /**
- * Thêm các quy tắc lọc chưa có, giữ nguyên quy tắc đang dùng.
+ * Thêm các quy tắc lọc chưa có, giữ nguyên quy tắc đang dùng. Công tắc lọc chữ và công tắc phát âm chỉ theo bản sao
+ * lưu khi máy chưa có quy tắc nào của phần đó.
  *
  * @param current Quy tắc trong máy.
  * @param backedUp Quy tắc trong bản sao lưu.
@@ -126,14 +129,40 @@ internal fun mergeFilters(current: ContentFilterPreferences, backedUp: ContentFi
             (!rule.isRegex || isJavaScriptCompatibleRegex(rule.pattern)) &&
             known.add(filterKey(rule))
     }
-    return if (added.isEmpty()) {
-        current
-    } else if (current.rules.isEmpty()) {
-        ContentFilterPreferences(isFilterEnabled = backedUp.isFilterEnabled, rules = added)
-    } else {
-        current.copy(rules = current.rules + added)
+    val takesSwitch = { isSpeech: Boolean ->
+        current.rules.none { it.isSpeechOnly == isSpeech } && added.any { it.isSpeechOnly == isSpeech }
     }
+    return ContentFilterPreferences(
+        isFilterEnabled = if (takesSwitch(false)) backedUp.isFilterEnabled else current.isFilterEnabled,
+        rules = current.rules + added,
+        isPronunciationEnabled =
+            if (takesSwitch(true)) backedUp.isPronunciationEnabled else current.isPronunciationEnabled
+    )
 }
+
+/**
+ * Chọn chỗ nghe cần ghi khi khôi phục.
+ *
+ * @param incoming Chỗ nghe trong bản sao lưu.
+ * @param current Chỗ nghe trong máy.
+ * @param targetId Mã sách ở máy này.
+ * @param totalChapters Số chương của sách ở máy này, `0` khi không rõ.
+ * @return Chỗ nghe đã gắn với [targetId], hoặc `null` khi chỗ trong máy mới hơn hay sách ở máy này không có chương đó.
+ */
+internal fun newerListeningPlace(
+    incoming: ListeningPlace?,
+    current: ListeningPlace?,
+    targetId: String,
+    totalChapters: Int
+): ListeningPlace? = incoming
+    ?.takeIf { totalChapters <= 0 || it.point.chapterIndex < totalChapters }
+    ?.takeIf { current == null || it.updatedAt > current.updatedAt }
+    ?.let { place ->
+        place.copy(
+            bookId = targetId,
+            sleepTimerStart = place.sleepTimerStart?.takeIf { totalChapters <= 0 || it.chapterIndex < totalChapters }
+        )
+    }
 
 /**
  * Thêm những nhân vật trong bản sao lưu mà máy chưa có; lựa chọn đang có trong máy được giữ nguyên.

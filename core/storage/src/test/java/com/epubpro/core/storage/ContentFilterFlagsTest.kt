@@ -52,6 +52,28 @@ class ContentFilterFlagsTest {
     }
 
     @Test
+    fun pronunciationSwitchAndBookScopeSurviveSaving() {
+        val saved = ContentFilterPreferences(
+            isFilterEnabled = false,
+            rules = listOf(ContentFilterRule(id = "a", pattern = "HP", isSpeechOnly = true, bookId = "book")),
+            isPronunciationEnabled = true
+        )
+        ReaderPreferencesManager(context).saveFilterPreferences(saved)
+
+        assertEquals(saved, ReaderPreferencesManager(context).getFilterPreferences())
+    }
+
+    /** Bản cũ có một công tắc chung: cập nhật xong thì hai phần đều giữ như trước. */
+    @Test
+    fun oldSingleSwitchDecidesBoth() {
+        listOf(true, false).forEach { isOn ->
+            prefs.edit().putBoolean("content_filter_enabled", isOn).apply()
+            val read = ReaderPreferencesManager(context).getFilterPreferences()
+            assertEquals(isOn to isOn, read.isFilterEnabled to read.isPronunciationEnabled)
+        }
+    }
+
+    @Test
     fun flagsSurviveBackupBothWaysAndOldBackupsHaveNone() {
         val encoded = LibraryBackupCodec.encode(
             LibraryBackup(createdAt = 1L, books = emptyList(), contentFilter = flagged)

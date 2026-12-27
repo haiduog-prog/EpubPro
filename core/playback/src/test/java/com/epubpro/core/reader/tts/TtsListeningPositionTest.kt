@@ -19,7 +19,7 @@ class TtsListeningPositionTest {
     fun `start of paragraph uses plain paragraph locator`() {
         val position = requireNotNull(TtsListeningPosition.of("book", 2, chunks, currentIndex = 1))
 
-        assertEquals("epubpro:paragraph:1", position.toLocator())
+        assertEquals("epubpro:paragraph:1", position.point.toLocator())
         assertEquals(0.2f, position.chapterFraction, 0.0001f)
     }
 
@@ -27,7 +27,7 @@ class TtsListeningPositionTest {
     fun `sentence in the middle of paragraph keeps fraction already read`() {
         val position = requireNotNull(TtsListeningPosition.of("book", 2, chunks, currentIndex = 2))
 
-        assertEquals("epubpro:paragraph:1@0.7500", position.toLocator())
+        assertEquals("epubpro:paragraph:1@0.7500", position.point.toLocator())
         assertEquals(0.5f, position.chapterFraction, 0.0001f)
     }
 

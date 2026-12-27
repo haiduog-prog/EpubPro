@@ -20,6 +20,24 @@ class TtsPlaybackSnapshotCodecTest {
     }
 
     @Test
+    fun readingPlaceMarkSurvivesAndOldRecordsAreListeningPlaces() {
+        val snapshot = TtsPlaybackSnapshot(
+            bookId = "book",
+            chapterIndex = 1,
+            paragraphIndex = 2,
+            sentenceIndex = 0,
+            preferAiContent = false,
+            timelinePositionMs = 0L,
+            isReadingPlace = true
+        )
+        val encoded = TtsPlaybackSnapshotCodec.encode(snapshot)
+        assertEquals(snapshot, TtsPlaybackSnapshotCodec.decode(encoded))
+
+        val writtenByOldVersion = encoded.lines().take(7).joinToString("\n")
+        assertEquals(snapshot.copy(isReadingPlace = false), TtsPlaybackSnapshotCodec.decode(writtenByOldVersion))
+    }
+
+    @Test
     fun negativeCursorValuesAreClampedBeforePersistence() {
         val snapshot = TtsPlaybackSnapshot(
             bookId = "book-id",

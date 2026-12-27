@@ -400,7 +400,7 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Phần đã đọc từ 300 ký tự trở lên thì bảng "Trước đó có gì?" luôn mở được, kể cả khi không có câu kể nào để trích; khi đó vẫn có hai câu ngay trước chỗ đọc và nút "Tóm tắt bằng AI".
 - Chương gồm toàn câu thoại ngắn không còn bị coi là trang bìa và bỏ qua.
 
-## Chưa commit
+## Bản 1.0.4 (commit `eca7fda`)
 
 ### 59. App tự báo bản mới
 - Mở app hoặc quay lại app thì tự hỏi máy chủ, tối đa một lần mỗi ngày. Có bản mới thì hiện hộp thoại gồm nội dung thay đổi, dung lượng và ba nút: Tải và cài, Để sau (nhắc lại sau một ngày), Bỏ qua bản này.
@@ -422,3 +422,41 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 ### 61. Kiểm APK trước khi phát hành
 - `scripts/verify-personal-apk.ps1` chỉ nhận APK arm64 đúng gói, đúng chữ ký, mới hơn bản đang phát hành. Bản 1.0.3 trên máy chủ nặng 84 MB vì là APK gộp mọi loại máy; bản 1.0.4 arm64 nặng 27 MB.
 - Kiểm tra: một APK đúng và sáu trường hợp sai đều cho kết quả đúng. Script chỉ kiểm, **chưa được nối** vào công cụ tải lên.
+
+## Bản 1.1.0 (mã 13)
+
+### 62. Chỗ đọc và chỗ nghe tách riêng
+- Nghe không còn kéo trang đang đọc đi theo. Mở sách thì về đúng trang đọc dở; bấm "Nghe" thì tiếp từ chỗ nghe dở.
+- Chỗ nghe mới hơn và cách xa chỗ đọc thì có thẻ "Lần trước đã nghe tới…" với các nút "Đọc ở đó", "Nghe tiếp". Thẻ hiện khi thanh công cụ đã ẩn.
+- Kệ sách hiện tiến độ của việc làm gần nhất, đọc hoặc nghe.
+- Truyện online cũng vậy; tải truyện về máy thì chỗ nghe online xa hơn vẫn được nhận ra, tính theo chương.
+- Kiểm tra: test nâng cơ sở dữ liệu 9 lên 10 chạy trên S25+ (5/5 đạt); cài đè 1.0.4 giữ nguyên thư viện. Trên máy: đọc tới chương 2 trang 3, nghe nền hết chương 3, tắt hẳn app, mở lại vẫn ở chương 2 trang 3.
+- Lần thử đầu lộ một lỗi và đã sửa: nghe lúc app chạy nền, giọng dừng rồi mới mở lại app thì chỗ đọc bị ghi theo chỗ nghe.
+- **Lưu ý:** chỗ nghe chỉ nằm trên từng máy. Trước đây nghe ở máy này thì máy kia thấy vì nó ghi chung vào chỗ đọc; đồng bộ chỗ nghe để dành cho 1.1.1.
+
+### 63. Hẹn giờ theo số chương
+- Menu hẹn giờ có "Hết chương", 2, 3, 5 chương và "Chọn số chương…" (1 tới 99). Chương đang nghe tính là chương đầu; bấm chuyển chương không bị trừ.
+- Lần nghe trước dừng vì hết giờ thì được mời "Nghe lại từ lúc hẹn giờ".
+- Kiểm tra: trên S25+ hẹn 2 chương hai lần, đều dừng đúng cuối chương thứ hai.
+
+### 64. Giọng đọc riêng cho từng sách
+- Bảng "Thiết lập giọng đọc" có công tắc "Chỉ dùng cho sách này" và "Chép từ sách khác". Chỉ phần khác với cài đặt chung được lưu riêng, nên đổi cài đặt chung thì phần còn lại vẫn theo.
+- Kiểm tra: trên S25+ đặt giọng hệ thống 2,0x cho sách thử, cài đặt chung vẫn là VieNeu Turbo 1,0x. **Chưa thử** trên máy việc chép giọng từ sách khác.
+
+### 65. Từ điển phát âm
+- Có công tắc riêng, không phụ thuộc "Lọc & Thay thế". Bản cũ chỉ có một công tắc nên cập nhật xong cả hai giữ trạng thái cũ.
+- Cách đọc có thể chỉ dùng cho một sách (mặc định khi thêm từ trang đọc) hoặc cho mọi sách. Có nút nghe thử ngay trong bảng thêm.
+- "NPC trưởng" thắng "NPC" dù thêm trước hay sau; chữ vừa thay không bị quy tắc khác thay tiếp. Quy tắc Regex vẫn chạy lần lượt như trước.
+- Đổi cách đọc tên hay dấu câu không còn làm sai người nói, giọng nam nữ và cảm xúc.
+- Xóa sách thì xóa luôn cách đọc riêng của sách đó.
+- Gợi ý lọc dòng rác chỉ bật phần lọc chữ, gợi ý cách đọc chỉ bật từ điển.
+- Kiểm tra: test đủ bốn tổ hợp công tắc, thứ tự ưu tiên, không lẫn sang sách khác. Trên S25+ thêm "NPC" từ trang đọc, nghe thử, xóa sách. **Chưa nghe bằng tai** kết quả phát âm.
+- Chưa làm: tìm trong từ điển, xuất/nhập riêng từ điển, thêm cách đọc từ màn đọc online.
+
+### 66. Sao lưu kèm dữ liệu nghe
+- Bản sao lưu có thêm chỗ nghe, giọng riêng và cách phát âm riêng của từng sách, kể cả chỗ nghe và giọng của truyện online chưa tải.
+- Khôi phục giữ chỗ nghe mới hơn và giọng đã chọn trong máy. Sách không lấy lại được thì cách đọc riêng của nó bị bỏ, không thành cách đọc chung. Chạy lại nhiều lần không tạo bản trùng.
+- Bản 1.0.4 vẫn mở được file sao lưu mới, chỉ bỏ qua phần nó chưa biết.
+- Kiểm tra: test sao lưu ở máy cũ rồi khôi phục vào máy mới, kể cả sách mang mã khác. **Chưa thử** trên điện thoại.
+
+**Chưa thử** cho cả bản 1.1.0: S25 Ultra, nghe liền nhiều giờ, tai nghe Bluetooth, cuộc gọi đến giữa lúc hẹn giờ.

@@ -1,5 +1,9 @@
 package com.epubpro.feature.reader.tts
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,33 +64,55 @@ import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.TtsVoice
 import com.epubpro.domain.model.VieNeuQualityPreset
 
+/**
+ * Bảng chọn giọng đọc trước khi nghe, cho cả máy hoặc riêng sách đang mở.
+ *
+ * @param currentSettings Cài đặt đang dùng để đọc sách này.
+ * @param scope Sách đang dùng giọng riêng hay cài đặt chung.
+ * @param onGetAvailableVoices Lấy các giọng của một loại giọng và ngôn ngữ, gọi ngoài main thread.
+ * @param onDismiss Đóng bảng mà không lưu.
+ * @param onPreviewVoice Đọc thử bằng cài đặt đang chọn, không lưu.
+ * @param onStartListening Lưu cài đặt rồi nghe; `isBookOnly` là chỉ lưu cho sách đang mở.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TtsSetupBottomSheet(
     currentSettings: TtsSettings,
+    scope: BookVoiceScope,
     onGetAvailableVoices: (isAiVoice: Boolean, language: String) -> List<TtsVoice>,
     onDismiss: () -> Unit,
     onPreviewVoice: (settings: TtsSettings) -> Unit,
-    onStartListening: (newSettings: TtsSettings) -> Unit
+    onStartListening: (newSettings: TtsSettings, isBookOnly: Boolean) -> Unit
 ) {
+    // Phần không có trên bảng (số bước, số luồng…) giữ theo cài đặt làm gốc này.
+    var baseSettings by remember { mutableStateOf(currentSettings) }
+    var isBookOnly by remember { mutableStateOf(scope.hasOwnVoice) }
+    var dialogueVoiceId by remember { mutableStateOf(currentSettings.dialogueVoiceId) }
+    var femaleDialogueVoiceId by remember { mutableStateOf(currentSettings.femaleDialogueVoiceId) }
+    var readsWithEmotion by remember { mutableStateOf(currentSettings.readsWithEmotion) }
     var isAiVoice by remember { mutableStateOf(currentSettings.isAiVoice) }
     var speed by remember { mutableStateOf(currentSettings.speed) }
     var pitch by remember { mutableStateOf(if (currentSettings.isAiVoice) 1.0f else currentSettings.pitch) }
     var language by remember { mutableStateOf(if (currentSettings.isAiVoice) "vi" else currentSettings.language) }
     var selectedVoiceId by remember { mutableStateOf(currentSettings.voiceId) }
     var vieNeuPreset by remember { mutableStateOf(currentSettings.vieNeuPreset) }
-    var selectedBackend by remember {
-        mutableStateOf(
-            when {
-                currentSettings.isAiVoice && TtsSettings.isVieNeuTurboVoiceId(currentSettings.voiceId) -> AiTtsBackend.VIENEU_TURBO
-                !currentSettings.isAiVoice || TtsSettings.isVieNeuVoiceId(currentSettings.voiceId) ||
-                    currentSettings.voiceId == null -> AiTtsBackend.VIENEU_NANO
-                else -> AiTtsBackend.SHERPA_VITS
-            }
-        )
-    }
+    var selectedBackend by remember { mutableStateOf(currentSettings.selectedAiBackend()) }
     var showLanguageMenu by remember { mutableStateOf(false) }
     var showVoiceMenu by remember { mutableStateOf(false) }
+
+    val applySettings: (TtsSettings) -> Unit = { settings ->
+        baseSettings = settings
+        isAiVoice = settings.isAiVoice
+        speed = settings.speed
+        pitch = settings.pitch
+        language = settings.language
+        selectedVoiceId = settings.voiceId
+        vieNeuPreset = settings.vieNeuPreset
+        selectedBackend = settings.selectedAiBackend()
+        dialogueVoiceId = settings.dialogueVoiceId
+        femaleDialogueVoiceId = settings.femaleDialogueVoiceId
+        readsWithEmotion = settings.readsWithEmotion
+    }
 
     val currentOnGetAvailableVoices by rememberUpdatedState(onGetAvailableVoices)
     val availableVoices by produceState(
@@ -142,14 +168,18 @@ fun TtsSetupBottomSheet(
     val selectedVoice = displayedVoices.firstOrNull { it.id == selectedVoiceId }
         ?: availableVoices.firstOrNull { it.id == selectedVoiceId }
     val canUseSelection = !isAiVoice || selectedVoice?.isDownloaded == true
-    val draft = currentSettings.copy(
+    val draft = baseSettings.copy(
         isConfigured = true,
         isAiVoice = isAiVoice,
         language = if (isAiVoice) "vi" else language,
         voiceId = selectedVoiceId,
         speed = speed,
-        pitch = if (isAiVoice) 1.0f else pitch
+        pitch = if (isAiVoice) 1.0f else pitch,
+        dialogueVoiceId = dialogueVoiceId,
+        femaleDialogueVoiceId = femaleDialogueVoiceId,
+        readsWithEmotion = readsWithEmotion
     ).withVieNeuPreset(vieNeuPreset)
+    val dialogueVoices = availableVoices.filter { it.isDownloaded && draft.playableDialogueVoice(it.id) != null }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -166,6 +196,37 @@ fun TtsSetupBottomSheet(
             Text(stringResource(R.string.audio_setup_title), fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.tts_setup_subtitle))
 
+            SetupSwitchRow(
+                title = stringResource(R.string.tts_setup_book_only_title),
+                description = stringResource(R.string.tts_setup_book_only_desc),
+                checked = isBookOnly,
+                onCheckedChange = { checked ->
+                    isBookOnly = checked
+                    // Bỏ giọng riêng thì quay về cài đặt chung, không biến giọng của sách này thành của mọi sách.
+                    if (!checked) applySettings(scope.defaults)
+                }
+            )
+            if (isBookOnly && scope.otherBooks.isNotEmpty()) {
+                var showBooks by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { showBooks = true }) {
+                        Text(stringResource(R.string.tts_setup_copy_from_book))
+                    }
+                    DropdownMenu(expanded = showBooks, onDismissRequest = { showBooks = false }) {
+                        scope.otherBooks.forEach { source ->
+                            DropdownMenuItem(
+                                text = { Text(source.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                onClick = {
+                                    showBooks = false
+                                    applySettings(source.profile.resolve(scope.defaults))
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
             Text(stringResource(R.string.audio_setup_section_engine), fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilterChip(
@@ -394,7 +455,7 @@ fun TtsSetupBottomSheet(
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp
                 )
-                val showCustomChip = currentSettings.vieNeuPreset == VieNeuQualityPreset.CUSTOM ||
+                val showCustomChip = baseSettings.vieNeuPreset == VieNeuQualityPreset.CUSTOM ||
                     vieNeuPreset == VieNeuQualityPreset.CUSTOM
                 val presetOptions = buildList {
                     add(VieNeuQualityPreset.FAST to R.string.audio_vieneu_preset_fast)
@@ -424,6 +485,32 @@ fun TtsSetupBottomSheet(
                 }
             }
 
+            // Giọng lời thoại dùng chung đã chỉnh trong Cài đặt âm thanh; ở đây chỉ chỉnh riêng cho sách.
+            if (isBookOnly && dialogueVoices.isNotEmpty()) {
+                HorizontalDivider()
+                Text(stringResource(R.string.audio_dialogue_title), fontWeight = FontWeight.SemiBold)
+                SetupVoicePicker(
+                    label = stringResource(R.string.audio_dialogue_voice_label),
+                    defaultName = stringResource(R.string.audio_dialogue_same_as_narrator),
+                    voices = dialogueVoices,
+                    selectedId = dialogueVoiceId,
+                    onSelected = { dialogueVoiceId = it }
+                )
+                SetupVoicePicker(
+                    label = stringResource(R.string.audio_dialogue_female_voice_label),
+                    defaultName = stringResource(R.string.audio_dialogue_same_as_dialogue),
+                    voices = dialogueVoices,
+                    selectedId = femaleDialogueVoiceId,
+                    onSelected = { femaleDialogueVoiceId = it }
+                )
+                SetupSwitchRow(
+                    title = stringResource(R.string.audio_emotion_title),
+                    description = stringResource(R.string.audio_emotion_desc),
+                    checked = readsWithEmotion,
+                    onCheckedChange = { readsWithEmotion = it }
+                )
+            }
+
             OutlinedButton(
                 onClick = { onPreviewVoice(draft) },
                 enabled = canUseSelection,
@@ -434,7 +521,7 @@ fun TtsSetupBottomSheet(
                 Text(stringResource(R.string.audio_test_play))
             }
             Button(
-                onClick = { onStartListening(draft) },
+                onClick = { onStartListening(draft, isBookOnly) },
                 enabled = canUseSelection,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 colors = ButtonDefaults.buttonColors()
@@ -442,6 +529,96 @@ fun TtsSetupBottomSheet(
                 Text(stringResource(R.string.tts_setup_start_listening), fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/**
+ * Suy ra công nghệ giọng AI đang chọn từ mã giọng.
+ *
+ * @return Công nghệ của giọng AI; giọng hệ thống hoặc chưa chọn giọng thì là VieNeu Nano.
+ */
+private fun TtsSettings.selectedAiBackend(): AiTtsBackend = when {
+    isAiVoice && TtsSettings.isVieNeuTurboVoiceId(voiceId) -> AiTtsBackend.VIENEU_TURBO
+    !isAiVoice || TtsSettings.isVieNeuVoiceId(voiceId) || voiceId == null -> AiTtsBackend.VIENEU_NANO
+    else -> AiTtsBackend.SHERPA_VITS
+}
+
+/**
+ * Hàng bật tắt có tên và mô tả, chạm chỗ nào trên hàng cũng được.
+ *
+ * @param title Tên lựa chọn.
+ * @param description Mô tả ngắn.
+ * @param checked Đang bật.
+ * @param onCheckedChange Nhận trạng thái mới.
+ */
+@Composable
+private fun SetupSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/**
+ * Ô chọn một giọng lời thoại.
+ *
+ * @param label Tên ô.
+ * @param defaultName Tên của lựa chọn không dùng giọng riêng.
+ * @param voices Các giọng chọn được.
+ * @param selectedId Giọng đang chọn; giọng không có trong [voices] hiện như chưa chọn.
+ * @param onSelected Nhận mã giọng, `null` khi không dùng giọng riêng.
+ */
+@Composable
+private fun SetupVoicePicker(
+    label: String,
+    defaultName: String,
+    voices: List<TtsVoice>,
+    selectedId: String?,
+    onSelected: (String?) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontSize = 14.sp)
+        Box(Modifier.fillMaxWidth()) {
+            SetupSelector(
+                text = voices.firstOrNull { it.id == selectedId }?.name ?: defaultName,
+                enabled = true,
+                onClick = { expanded = true }
+            )
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                (listOf(null to defaultName) + voices.map { it.id to it.name }).forEach { (id, name) ->
+                    DropdownMenuItem(
+                        text = { Text(name) },
+                        leadingIcon = if (id == selectedId) {
+                            { Icon(Icons.Default.Check, contentDescription = null) }
+                        } else null,
+                        onClick = {
+                            expanded = false
+                            onSelected(id)
+                        }
+                    )
+                }
+            }
         }
     }
 }

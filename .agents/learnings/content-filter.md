@@ -119,3 +119,8 @@
 - **Ngày**: 2026-12-26
 - **Chi tiết**: Câu truyện cũng có "ủng hộ tác giả", "đánh giá 5 sao", "xin phiếu". `JunkLineFinder` chia dấu hiệu chắc và yếu; dấu hiệu yếu cần thêm dấu hiệu khác hoặc lặp ở 3 chương. Thêm mẫu mới thì thêm cả câu truyện dễ nhầm vào `JunkSamples.story`.
 - **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/suggest/JunkLineFinder.kt`
+
+### Từ điển phát âm tách khỏi lọc chữ
+- **Ngày**: 2026-12-28
+- **Chi tiết**: Luôn lấy quy tắc qua `forDisplay()` hoặc `forSpeech(bookId)`; quên `bookId` thì mất cách đọc riêng của sách. `forSpeech` trả `isFilterEnabled` theo công tắc phát âm. Cấu hình chỉ gồm quy tắc phát âm thì `ContentSanitizer` thay từ nguyên văn trong một lượt (sách riêng, rồi cụm dài), Regex chạy sau. `SpeechPlanner` luôn nhận chữ hiển thị, đổi phát âm qua tham số `speak`.
+- **Files liên quan**: `domain/src/main/java/com/epubpro/domain/model/ContentFilterModels.kt`, `core/playback/src/main/java/com/epubpro/core/reader/filter/ContentSanitizer.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/SpeechPlanner.kt`

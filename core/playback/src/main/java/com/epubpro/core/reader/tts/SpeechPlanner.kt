@@ -50,16 +50,15 @@ object SpeechPlanner {
     }
 
     /**
-     * Chia câu cần đọc thành các phần theo giọng và cảm xúc.
+     * Chia câu cần đọc thành các phần theo giọng và cảm xúc. Lời thoại, người nói và cảm xúc luôn được xét trên chữ
+     * hiển thị, nên từ điển phát âm có đổi dấu câu, tên hay động từ nói cũng không làm đổi giọng.
      *
-     * @param sentences Các câu của đoạn, đã qua bộ lọc hiển thị và phát âm, chưa qua `SpokenTextCleaner`.
+     * @param sentences Các câu của đoạn đã qua bộ lọc hiển thị, chưa qua quy tắc phát âm và `SpokenTextCleaner`.
      * @param index Vị trí câu cần đọc trong [sentences].
      * @param previousParagraph Các câu của đoạn liền trước; dùng khi đoạn đó dẫn vào lời thoại bằng dấu `:`.
      * @param settings Cài đặt đọc đang dùng.
      * @param cast Bảng giọng nhân vật; người nói được nhận ra thì giọng của người đó được ưu tiên.
-     * @param displaySentences Cùng các câu của đoạn nhưng là chữ hiển thị (chưa qua quy tắc phát âm), để tìm tên
-     *   đúng như trong truyện.
-     * @param previousDisplayParagraph Chữ hiển thị của đoạn liền trước.
+     * @param speak Đổi một phần chữ hiển thị thành chữ sẽ đọc (áp từ điển phát âm).
      * @return Các phần theo thứ tự đọc, hoặc danh sách rỗng khi câu được đọc như thường.
      */
     fun plan(
@@ -68,8 +67,7 @@ object SpeechPlanner {
         previousParagraph: List<String>,
         settings: TtsSettings,
         cast: List<CharacterVoice> = emptyList(),
-        displaySentences: List<String> = sentences,
-        previousDisplayParagraph: List<String> = previousParagraph
+        speak: (String) -> String = { it }
     ): List<TtsSpeechPart> {
         if (!isNeeded(settings, cast) || index !in sentences.indices) return emptyList()
         val paragraph = sentences.joinToString(" ")
@@ -82,7 +80,7 @@ object SpeechPlanner {
         val leadsDialogue = leadsDialogue(paragraph, dialogue)
         val femaleVoice = settings.playableDialogueVoice(settings.femaleDialogueVoiceId)
         val commonVoice = settings.playableDialogueVoice(settings.dialogueVoiceId)
-        val characterVoice = characterVoice(displaySentences, previousDisplayParagraph, cast, settings)
+        val characterVoice = characterVoice(sentences, previousParagraph, cast, settings)
         val dialogueVoice = characterVoice
             ?: if (isFemaleSpeaker(narration, leadsDialogue)) femaleVoice ?: commonVoice else commonVoice
         val emotions = if (settings.readsWithEmotion) {
@@ -101,7 +99,7 @@ object SpeechPlanner {
             if (segment.followsDialogue) raw = raw.replaceFirst(LEADING_PUNCTUATION, "")
             val opensDialogue = segment.isDialogue && segment.start >= sentenceStart
             val sound = if (settings.readsWithEmotion && opensDialogue) writtenSound(raw) else null
-            val cleaned = SpokenTextCleaner.clean(sound?.second ?: raw)
+            val cleaned = SpokenTextCleaner.clean(speak(sound?.second ?: raw))
             val tag = sound?.first ?: emotions[segment.start].takeIf { opensDialogue && cleaned.isNotEmpty() }
             if (cleaned.isEmpty() && tag == null) return@forEach
 

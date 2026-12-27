@@ -1,17 +1,10 @@
 package com.epubpro.core.reader.tts
 
 import com.epubpro.core.designsystem.R
-import com.epubpro.core.storage.network.ReadingProgressSyncManager
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.OnlineNovelDetail
-import com.epubpro.domain.model.OnlineReadingProgress
-import com.epubpro.domain.model.ReadingParagraphAnchor
-import com.epubpro.domain.model.ReadingProgressSource
-import com.epubpro.domain.model.ReadingProgressSyncPayload
-import com.epubpro.domain.model.ReadingProgressSyncTrigger
 import com.epubpro.domain.repository.OnlineNovelRepository
-import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -30,11 +23,9 @@ import javax.inject.Inject
  * Mở truyện online chưa tải về máy để nghe. Mỗi lúc chỉ giữ một truyện.
  *
  * @param novelRepository Kho truyện trên server.
- * @param progressSync Nơi lưu và đồng bộ tiến độ đọc trực tuyến.
  */
 class OnlineListeningSource @Inject constructor(
-    private val novelRepository: OnlineNovelRepository,
-    private val progressSync: ReadingProgressSyncCoordinator
+    private val novelRepository: OnlineNovelRepository
 ) {
     private val openMutex = Mutex()
     private val closeGeneration = AtomicLong(0L)
@@ -59,7 +50,7 @@ class OnlineListeningSource @Inject constructor(
             throw CancellationException("OnlineListeningSource đã bị đóng trong lúc mở truyện")
         }
         opened?.close()
-        OnlineListeningNovel(novelId, detail, novelRepository, progressSync).also { opened = it }
+        OnlineListeningNovel(novelId, detail, novelRepository).also { opened = it }
     }
 
     /** Bỏ truyện đang mở và dừng các chương đang tải sẵn. */
@@ -79,8 +70,7 @@ class OnlineListeningSource @Inject constructor(
 class OnlineListeningNovel internal constructor(
     private val novelId: String,
     detail: OnlineNovelDetail,
-    private val novelRepository: OnlineNovelRepository,
-    private val progressSync: ReadingProgressSyncCoordinator
+    private val novelRepository: OnlineNovelRepository
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -148,47 +138,6 @@ class OnlineListeningNovel internal constructor(
         return true
     }
 
-    /**
-     * Lưu chỗ đang nghe giữa chương.
-     *
-     * @param position Chỗ đang nghe.
-     * @param trigger Đẩy lên server ngay hay chờ gom.
-     */
-    fun savePosition(position: TtsListeningPosition, trigger: ReadingProgressSyncTrigger) = save(
-        chapterIndex = position.chapterIndex,
-        chapterProgress = position.chapterFraction,
-        overallProgress = position.bookProgress(chapterCount),
-        anchor = ReadingParagraphAnchor(position.paragraphIndex, position.paragraphFraction),
-        trigger = trigger
-    )
-
-    /**
-     * Lưu chỗ đọc ở đầu một chương vừa sang.
-     *
-     * @param chapterIndex Chỉ số chương.
-     */
-    fun saveChapterStart(chapterIndex: Int) = save(
-        chapterIndex = chapterIndex,
-        chapterProgress = 0f,
-        overallProgress = chapterStartProgress(chapterIndex, chapterCount),
-        anchor = ReadingParagraphAnchor.START,
-        trigger = ReadingProgressSyncTrigger.IMMEDIATE
-    )
-
-    /**
-     * Lưu là đã nghe hết các chương hiện có.
-     *
-     * @param lastChapterIndex Chỉ số chương vừa nghe xong.
-     */
-    fun saveCompleted(lastChapterIndex: Int) = save(
-        chapterIndex = lastChapterIndex,
-        chapterProgress = 1f,
-        overallProgress = 1f,
-        // Lúc này không biết chương cuối có mấy đoạn nên không gửi mốc đoạn.
-        anchor = null,
-        trigger = ReadingProgressSyncTrigger.IMMEDIATE
-    )
-
     /** Dừng các chương đang tải sẵn. */
     fun close() = scope.cancel()
 
@@ -235,51 +184,6 @@ class OnlineListeningNovel internal constructor(
             result = novelRepository.getChapterContent(novelId, chapterNumber)
         }
         return result.getOrElse { throw onlineUnreachable() }.content
-    }
-
-    /**
-     * Ghi tiến độ vào kho đọc trực tuyến và xếp lịch đẩy lên server.
-     *
-     * @param chapterIndex Chỉ số chương.
-     * @param chapterProgress Tiến độ trong chương (`0f..1f`).
-     * @param overallProgress Tiến độ cả truyện (`0f..1f`).
-     * @param anchor Mốc đoạn, `null` khi không biết.
-     * @param trigger Đẩy lên server ngay hay chờ gom.
-     */
-    private fun save(
-        chapterIndex: Int,
-        chapterProgress: Float,
-        overallProgress: Float,
-        anchor: ReadingParagraphAnchor?,
-        trigger: ReadingProgressSyncTrigger
-    ) {
-        val now = System.currentTimeMillis()
-        progressSync.persistOnlineAndScheduleSync(
-            onlineProgress = OnlineReadingProgress(
-                novelId = novelId,
-                chapterNumber = chapterIndex + 1,
-                chapterProgress = chapterProgress,
-                totalChapters = chapterCount,
-                paragraphIndex = anchor?.index,
-                paragraphOffset = anchor?.offset,
-                updatedAt = now
-            ),
-            syncPayload = ReadingProgressSyncPayload(
-                syncKey = ReadingProgressSyncManager.buildSyncKey(localBookId = null, onlineNovelId = novelId),
-                onlineNovelId = novelId,
-                bookTitle = book.title,
-                bookAuthor = book.author,
-                chapterNumber = chapterIndex + 1,
-                chapterProgress = chapterProgress,
-                overallProgress = overallProgress,
-                totalChapters = chapterCount,
-                paragraphIndex = anchor?.index,
-                paragraphOffset = anchor?.offset,
-                updatedAt = now,
-                source = ReadingProgressSource.TTS_PLAYBACK
-            ),
-            trigger = trigger
-        )
     }
 
     /**

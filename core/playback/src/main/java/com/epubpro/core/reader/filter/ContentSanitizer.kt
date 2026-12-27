@@ -2,6 +2,7 @@ package com.epubpro.core.reader.filter
 
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
+import java.util.TreeMap
 
 /**
  * Đối tượng xử lý làm sạch và thay thế từ ngữ trong văn bản cho TTS Engine.
@@ -46,6 +47,9 @@ object ContentSanitizer {
      * Xử lý làm sạch và thay thế từ ngữ trong văn bản theo cấu hình:
      * Thay thế các từ trùng khớp theo [ContentFilterRule.replacement] và chuẩn hóa khoảng trắng thừa.
      *
+     * Khi cấu hình chỉ gồm quy tắc phát âm (`forSpeech()`), các từ nguyên văn được thay cùng một lượt: từ dài thắng từ
+     * ngắn nằm trong nó, quy tắc riêng của sách thắng quy tắc chung, và chữ vừa thay không bị quy tắc khác đổi tiếp.
+     *
      * Quy tắc cả đoạn bị bỏ qua vì [text] có thể chỉ là một câu; xem [WholeParagraphFilter].
      *
      * @param text Văn bản gốc cần xử lý.
@@ -57,8 +61,9 @@ object ContentSanitizer {
 
         if (preferences.rules.none(::isPartialRule)) return text
 
-        var result = text
-        for ((regex, replacement) in compiledRules(preferences.rules)) {
+        val compiled = compiledRules(preferences.rules)
+        var result = if (compiled.onePass.isEmpty()) text else replaceInOnePass(text, compiled.onePass)
+        for ((regex, replacement) in compiled.sequential) {
             result = result.replace(regex) { replacement }
         }
 
@@ -67,28 +72,81 @@ object ContentSanitizer {
     }
 
     /**
+     * Thay các từ nguyên văn trong một lượt trên chữ gốc; mỗi chỗ thuộc về quy tắc đứng trước.
+     *
+     * @param text Chữ cần đổi cách đọc.
+     * @param rules Biểu thức và chữ thay thế, ưu tiên cao đứng trước.
+     * @return Chữ đã thay.
+     */
+    private fun replaceInOnePass(text: String, rules: List<Pair<Regex, String>>): String {
+        val claimed = TreeMap<Int, Pair<Int, String>>()
+        for ((regex, replacement) in rules) {
+            regex.findAll(text).forEach { match ->
+                val start = match.range.first
+                val end = match.range.last + 1
+                val before = claimed.lowerEntry(end)
+                if (end > start && (before == null || before.value.first <= start)) claimed[start] = end to replacement
+            }
+        }
+        if (claimed.isEmpty()) return text
+        return buildString {
+            var position = 0
+            claimed.forEach { (start, value) ->
+                append(text, position, start).append(value.second)
+                position = value.first
+            }
+            append(text, position, text.length)
+        }
+    }
+
+    /**
+     * Quy tắc đã biên dịch của một cấu hình.
+     *
+     * @property onePass Từ nguyên văn của từ điển phát âm, thay cùng một lượt, ưu tiên cao đứng trước.
+     * @property sequential Quy tắc còn lại, áp lần lượt theo thứ tự.
+     */
+    private class CompiledRules(val onePass: List<Pair<Regex, String>>, val sequential: List<Pair<Regex, String>>)
+
+    /**
      * Lấy các quy tắc đang bật đã biên dịch, chỉ biên dịch khi danh sách chưa có trong bộ nhớ.
      *
      * Khóa so sánh theo giá trị vì người gọi tạo danh sách mới mỗi lần (`forDisplay()`/`forSpeech()`).
      * Biên dịch ngoài khóa để một luồng đang biên dịch không chặn luồng khác.
      *
      * @param rules Toàn bộ quy tắc của cấu hình, kể cả quy tắc đang tắt.
-     * @return Cặp biểu thức và chữ thay thế theo thứ tự quy tắc; quy tắc có Regex hỏng bị bỏ qua.
+     * @return Các quy tắc đã biên dịch; quy tắc có Regex hỏng bị bỏ qua.
      */
-    private fun compiledRules(rules: List<ContentFilterRule>): List<Pair<Regex, String>> {
+    private fun compiledRules(rules: List<ContentFilterRule>): CompiledRules {
         synchronized(compiledCache) { compiledCache[rules] }?.let { return it }
 
-        val compiled = rules.filter(::isPartialRule).mapNotNull { rule ->
-            runCatching {
-                val pattern = if (rule.isRegex) rule.pattern else literalWordPattern(rule.pattern)
-                val options = if (rule.isCaseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-                Regex(pattern, options) to rule.replacement
-            }.getOrNull()
+        val active = rules.filter(::isPartialRule)
+        val (words, others) = if (active.all { it.isSpeechOnly }) {
+            active.partition { !it.isRegex }
+        } else {
+            emptyList<ContentFilterRule>() to active
         }
+        val byPriority = compareByDescending<ContentFilterRule> { it.bookId != null }
+            .thenByDescending { it.pattern.length }
+        val compiled = CompiledRules(
+            onePass = words.sortedWith(byPriority).mapNotNull(::compile),
+            sequential = others.mapNotNull(::compile)
+        )
         // Chép danh sách khóa để người gọi có sửa danh sách gốc cũng không làm hỏng bộ nhớ.
         synchronized(compiledCache) { compiledCache[rules.toList()] = compiled }
         return compiled
     }
+
+    /**
+     * Biên dịch một quy tắc.
+     *
+     * @param rule Quy tắc đang bật.
+     * @return Biểu thức kèm chữ thay thế, hoặc `null` khi Regex hỏng.
+     */
+    private fun compile(rule: ContentFilterRule): Pair<Regex, String>? = runCatching {
+        val pattern = if (rule.isRegex) rule.pattern else literalWordPattern(rule.pattern)
+        val options = if (rule.isCaseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+        Regex(pattern, options) to rule.replacement
+    }.getOrNull()
 
     /**
      * Cho biết quy tắc có được áp lên một phần của chữ (không phải cả đoạn) hay không.
@@ -123,9 +181,9 @@ object ContentSanitizer {
 
     /** Bộ nhớ LRU (xếp theo lần truy cập); mọi thao tác phải nằm trong `synchronized`. */
     private val compiledCache =
-        object : LinkedHashMap<List<ContentFilterRule>, List<Pair<Regex, String>>>(CACHE_SIZE, 0.75f, true) {
+        object : LinkedHashMap<List<ContentFilterRule>, CompiledRules>(CACHE_SIZE, 0.75f, true) {
             override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<List<ContentFilterRule>, List<Pair<Regex, String>>>
+                eldest: MutableMap.MutableEntry<List<ContentFilterRule>, CompiledRules>
             ): Boolean = size > CACHE_SIZE
         }
 

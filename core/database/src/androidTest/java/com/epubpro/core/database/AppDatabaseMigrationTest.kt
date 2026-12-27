@@ -11,6 +11,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.epubpro.core.database.entity.BookEntity
 import com.epubpro.core.database.entity.BookSearchEntity
 import com.epubpro.core.database.entity.WebNovelChapterEntity
+import com.epubpro.core.database.repository.ListeningPlaceRepositoryImpl
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.ListeningPlace
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -67,7 +71,8 @@ class AppDatabaseMigrationTest {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
 
         db.query("SELECT sourceFormat, totalChapters, onlineNovelId FROM books WHERE id = 'b1'").use { cursor ->
@@ -148,6 +153,61 @@ class AppDatabaseMigrationTest {
         }
     }
 
+    /** Bản 1.0.4 (schema 9) nâng lên: giữ nguyên sách và chỗ đọc, bảng chỗ nghe trống. */
+    @Test
+    fun migrateFromVersion9KeepsReadingPlace() {
+        helper.createDatabase(TEST_DB, 9).use { db ->
+            db.execSQL(
+                "INSERT INTO books (id, title, author, coverPath, filePath, addedAt, lastReadAt, totalChapters, " +
+                    "sourceFormat) VALUES ('b1', 'Tựa', 'Tác giả', NULL, '/books/b1.epub', 100, 5000, 9, 'EPUB')"
+            )
+            db.execSQL(
+                "INSERT INTO reading_progress (bookId, currentCfi, chapterIndex, pageIndex, progressPercentage, " +
+                    "totalChapters, updatedAt) VALUES ('b1', 'epubpro:paragraph:7', 3, 2, 0.5, 9, 4000)"
+            )
+        }
+
+        helper.runMigrationsAndValidate(TEST_DB, 10, true, MIGRATION_9_10).use { db ->
+            db.query("SELECT currentCfi, chapterIndex FROM reading_progress").use { cursor ->
+                assertEquals(1, cursor.count)
+                cursor.moveToFirst()
+                assertEquals("epubpro:paragraph:7", cursor.getString(0))
+                assertEquals(3, cursor.getInt(1))
+            }
+            db.query("SELECT * FROM listening_places").use { assertEquals(0, it.count) }
+        }
+    }
+
+    /** Ghi chỗ nghe đưa sách lên đầu kệ, không lùi thời điểm mở và không đụng tới chỗ đọc. */
+    @Test
+    fun listeningPlaceIsSavedApartFromReading() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            database.bookDao().insertBook(
+                BookEntity(id = "b1", title = "T", author = "", coverPath = null, filePath = "/b1.epub", addedAt = 0L, lastReadAt = 50L)
+            )
+            val places = ListeningPlaceRepositoryImpl(database.listeningPlaceDao())
+            val place = ListeningPlace("b1", BookPoint(3, 7, 0.5f), 0.25f, 9, updatedAt = 80L, BookPoint(3, 1))
+
+            places.save(place)
+            assertEquals(place, places.get("b1"))
+            assertEquals(80L, database.bookDao().getBookById("b1")?.lastReadAt)
+
+            places.save(place.copy(updatedAt = 60L))
+            assertEquals(80L, database.bookDao().getBookById("b1")?.lastReadAt)
+
+            places.setSleepTimerStart("b1", null)
+            assertEquals(null, places.get("b1")?.sleepTimerStart)
+            assertEquals(BookPoint(3, 7, 0.5f), places.get("b1")?.point)
+
+            places.save(place.copy(bookId = "online:n1"))
+            places.delete("b1")
+            assertEquals(listOf("online:n1"), places.observeAll().first().map { it.bookId })
+        } finally {
+            database.close()
+        }
+    }
+
     /**
      * Tạo file database ở schema version 2 bằng đúng câu lệnh Room sinh ra cho các entity thời đó
      * (schema version 2 chưa được export nên phải dựng tay).
@@ -173,7 +233,7 @@ class AppDatabaseMigrationTest {
 
     private companion object {
         const val TEST_DB = "migration-test.db"
-        const val LATEST_VERSION = 9
+        const val LATEST_VERSION = 10
 
         val VERSION_2_SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `books` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, " +

@@ -122,6 +122,22 @@ class ReaderContentFilterSelectionTest {
         assertEquals("hát pi", updated.forSpeech().rules.single().replacement)
     }
 
+    /** Cách đọc riêng của sách đứng cạnh cách đọc chung, và chỉ bật từ điển phát âm. */
+    @Test
+    fun bookPronunciationIsKeptApartFromSharedOne() {
+        val updated = ContentFilterPreferences()
+            .withEnabledReplaceRule("Klein", "Clai", isSpeechOnly = true, bookId = "a")
+            .withEnabledReplaceRule("Klein", "Kờ lên", isSpeechOnly = true)
+            .withEnabledReplaceRule("Klein", "Clain", isSpeechOnly = true, bookId = "a")
+            .withEnabledReplaceRule("Klein", "Clây", bookId = "a", isRegex = true)
+
+        assertEquals(listOf("a", null, null), updated.rules.map { it.bookId })
+        assertEquals(listOf("Clain", "Kờ lên", "Clây"), updated.rules.map { it.replacement })
+        val speechOnly = ContentFilterPreferences().withEnabledReplaceRule("HP", "hát pê", isSpeechOnly = true)
+        assertTrue(speechOnly.isPronunciationEnabled)
+        assertFalse(speechOnly.isFilterEnabled)
+    }
+
     /** Thay chữ từ vùng bôi đen không được ghi đè quy tắc xóa cả đoạn cùng mẫu, và giữ cờ hoa thường. */
     @Test
     fun selectionReplaceKeepsWholeParagraphAndCaseSensitiveRulesApart() {

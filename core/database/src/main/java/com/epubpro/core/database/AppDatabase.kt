@@ -7,6 +7,7 @@ import com.epubpro.core.database.dao.AiRuleDao
 import com.epubpro.core.database.dao.BookBibleDao
 import com.epubpro.core.database.dao.BookDao
 import com.epubpro.core.database.dao.BookmarkDao
+import com.epubpro.core.database.dao.ListeningPlaceDao
 import com.epubpro.core.database.dao.SearchDao
 import com.epubpro.core.database.dao.WebNovelChapterDao
 import com.epubpro.core.database.entity.*
@@ -24,9 +25,10 @@ import com.epubpro.core.database.entity.*
         BookBibleSubmissionEntity::class,
         BookBibleSnapshotEntity::class,
         BookBibleTimelineEntity::class,
-        WebNovelChapterEntity::class
+        WebNovelChapterEntity::class,
+        ListeningPlaceEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,4 +41,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** @return DAO các chương truyện web đang chờ gộp vào EPUB. */
     abstract fun webNovelChapterDao(): WebNovelChapterDao
+
+    /** @return DAO chỗ nghe dở của từng sách. */
+    abstract fun listeningPlaceDao(): ListeningPlaceDao
 }

@@ -1,16 +1,21 @@
 package com.epubpro.core.storage.backup
 
+import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.core.storage.WebNovelSource
 import com.epubpro.domain.model.AiRule
 import com.epubpro.domain.model.AiRuleAction
 import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.BookPoint
 import com.epubpro.domain.model.BookSourceFormat
+import com.epubpro.domain.model.BookVoiceProfile
 import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ReadingProgress
 import org.json.JSONArray
 import org.json.JSONException
@@ -23,15 +28,26 @@ import org.json.JSONObject
  * @property books Các sách kèm dữ liệu đọc.
  * @property globalRules Quy tắc AI áp dụng cho mọi sách.
  * @property readerSettings Cài đặt đọc; `null` khi người dùng chưa từng đổi cài đặt nào.
- * @property contentFilter Quy tắc lọc nội dung.
+ * @property contentFilter Quy tắc lọc nội dung và cách phát âm dùng cho mọi sách.
+ * @property onlineListening Chỗ nghe và giọng của các truyện online chưa tải về, không có mặt trong [books].
  */
 internal data class LibraryBackup(
     val createdAt: Long,
     val books: List<BackedUpBook>,
     val globalRules: List<AiRule> = emptyList(),
     val readerSettings: JSONObject? = null,
-    val contentFilter: ContentFilterPreferences = ContentFilterPreferences()
+    val contentFilter: ContentFilterPreferences = ContentFilterPreferences(),
+    val onlineListening: List<OnlineListening> = emptyList()
 )
+
+/**
+ * Dữ liệu nghe của một truyện online chưa tải về máy.
+ *
+ * @property bookId ID của phiên nghe, tạo bằng [OnlineBookId].
+ * @property place Chỗ nghe dở.
+ * @property voice Giọng riêng của truyện.
+ */
+internal data class OnlineListening(val bookId: String, val place: ListeningPlace?, val voice: BookVoiceProfile?)
 
 /**
  * Một cuốn sách trong bản sao lưu.
@@ -52,6 +68,10 @@ internal data class LibraryBackup(
  * @property hasEditedNames Người dùng đã tự sửa tên sách hoặc tác giả.
  * @property hasEditedCover Người dùng đã tự chọn ảnh bìa, nên bìa trong bản sao lưu được ưu tiên hơn bìa trong file.
  * @property voiceCast Nhân vật và giọng đã gán cho sách.
+ * @property listening Chỗ nghe dở, tách khỏi chỗ đọc.
+ * @property voice Giọng đọc riêng của sách.
+ * @property pronunciations Cách phát âm riêng của sách; `bookId` của từng quy tắc để trống vì mã sách ở máy mới có
+ *   thể khác.
  */
 internal data class BackedUpBook(
     val book: Book,
@@ -67,7 +87,10 @@ internal data class BackedUpBook(
     val webSource: WebNovelSource? = null,
     val hasEditedNames: Boolean = false,
     val hasEditedCover: Boolean = false,
-    val voiceCast: List<CharacterVoice> = emptyList()
+    val voiceCast: List<CharacterVoice> = emptyList(),
+    val listening: ListeningPlace? = null,
+    val voice: BookVoiceProfile? = null,
+    val pronunciations: List<ContentFilterRule> = emptyList()
 )
 
 /** File được chọn không phải bản sao lưu của ứng dụng, hoặc đã hỏng. */
@@ -105,6 +128,12 @@ internal object LibraryBackupCodec {
         .put("rules", backup.globalRules.toJsonArray(::encodeRule))
         .putOpt("settings", backup.readerSettings)
         .put("filter", encodeFilter(backup.contentFilter))
+        .put("online", backup.onlineListening.toJsonArray { item ->
+            JSONObject()
+                .put("id", item.bookId)
+                .putOpt("listening", item.place?.let(::encodeListening))
+                .putOpt("voice", item.voice?.let(BookVoiceProfileStore::encode))
+        })
         .toString()
 
     /**
@@ -129,7 +158,8 @@ internal object LibraryBackupCodec {
             books = root.optJSONArray("books").mapObjects(::decodeBook).distinctBy { it.book.id },
             globalRules = root.optJSONArray("rules").mapObjects { decodeRule(it, bookId = null) },
             readerSettings = root.optJSONObject("settings"),
-            contentFilter = root.optJSONObject("filter")?.let(::decodeFilter) ?: ContentFilterPreferences()
+            contentFilter = root.optJSONObject("filter")?.let(::decodeFilter) ?: ContentFilterPreferences(),
+            onlineListening = root.optJSONArray("online").mapObjects(::decodeOnlineListening)
         )
     }
 
@@ -170,6 +200,10 @@ internal object LibraryBackupCodec {
             .put("cast", item.voiceCast.toJsonArray {
                 JSONObject().put("name", it.name).put("aliases", JSONArray(it.aliases)).putOpt("voice", it.voiceId)
             })
+            .putOpt("listening", item.listening?.let(::encodeListening))
+            .putOpt("voice", item.voice?.let(BookVoiceProfileStore::encode))
+            // Để cạnh sách chứ không chung với "filter": bản ứng dụng cũ sẽ bỏ qua thay vì áp cho mọi sách.
+            .put("pronunciations", item.pronunciations.toJsonArray(::encodeFilterRule))
     }
 
     /**
@@ -207,9 +241,70 @@ internal object LibraryBackupCodec {
             webSource = json.optJSONObject("web")?.let(::decodeWebSource),
             hasEditedNames = json.optBoolean("editedNames"),
             hasEditedCover = json.optBoolean("editedCover"),
-            voiceCast = json.optJSONArray("cast").mapObjects(::decodeCharacter)
+            voiceCast = json.optJSONArray("cast").mapObjects(::decodeCharacter),
+            listening = json.optJSONObject("listening")?.let { decodeListening(it, id) },
+            voice = json.optJSONObject("voice")?.let(BookVoiceProfileStore::decode),
+            pronunciations = json.optJSONArray("pronunciations").mapObjects(::decodeFilterRule)
+                .filter { it.isSpeechOnly }
         )
     }
+
+    /**
+     * Đọc dữ liệu nghe của một truyện online.
+     *
+     * @param json Object JSON.
+     * @return Dữ liệu nghe, hoặc `null` nếu mã không phải của truyện online.
+     * @throws JSONException Khi thiếu mã.
+     */
+    private fun decodeOnlineListening(json: JSONObject): OnlineListening? {
+        val id = json.getString("id").takeIf { SAFE_ID.matches(it) && OnlineBookId.novelIdOrNull(it) != null }
+            ?: return null
+        return OnlineListening(
+            bookId = id,
+            place = json.optJSONObject("listening")?.let { decodeListening(it, id) },
+            voice = json.optJSONObject("voice")?.let(BookVoiceProfileStore::decode)
+        )
+    }
+
+    /** Ghi chỗ nghe dở. */
+    private fun encodeListening(place: ListeningPlace) = JSONObject()
+        .put("at", encodePoint(place.point))
+        .put("percent", place.bookProgress.toDouble())
+        .put("chapters", place.totalChapters)
+        .put("updatedAt", place.updatedAt)
+        .putOpt("timerStart", place.sleepTimerStart?.let(::encodePoint))
+
+    /**
+     * Đọc chỗ nghe dở.
+     *
+     * @param json Object JSON.
+     * @param bookId Mã sách chứa mục này.
+     * @return Chỗ nghe, hoặc `null` nếu không có vị trí hợp lệ.
+     */
+    private fun decodeListening(json: JSONObject, bookId: String): ListeningPlace? {
+        val point = json.optJSONObject("at")?.let(::decodePoint) ?: return null
+        return ListeningPlace(
+            bookId = bookId,
+            point = point,
+            bookProgress = json.optDouble("percent", 0.0).toFloat().coerceIn(0f, 1f),
+            totalChapters = json.optInt("chapters").coerceAtLeast(0),
+            updatedAt = json.optLong("updatedAt"),
+            sleepTimerStart = json.optJSONObject("timerStart")?.let(::decodePoint)
+        )
+    }
+
+    /** Ghi một điểm trong sách. */
+    private fun encodePoint(point: BookPoint) = JSONObject()
+        .put("chapter", point.chapterIndex)
+        .put("paragraph", point.paragraphIndex)
+        .put("fraction", point.paragraphFraction.toDouble())
+
+    /** Đọc một điểm trong sách; trả về `null` khi thiếu hoặc âm. */
+    private fun decodePoint(json: JSONObject): BookPoint? = BookPoint(
+        chapterIndex = json.optInt("chapter", -1),
+        paragraphIndex = json.optInt("paragraph", -1),
+        paragraphFraction = json.optDouble("fraction", 0.0).toFloat().coerceIn(0f, 1f)
+    ).takeIf { it.chapterIndex >= 0 && it.paragraphIndex >= 0 }
 
     /**
      * Đọc một nhân vật.
@@ -356,34 +451,47 @@ internal object LibraryBackupCodec {
         return WebNovelSource(startUrl = start, lastChapterUrl = last, userAgent = null)
     }
 
-    /** Ghi quy tắc lọc nội dung. */
+    /** Ghi hai công tắc và các quy tắc lọc dùng cho mọi sách. */
     private fun encodeFilter(filter: ContentFilterPreferences) = JSONObject()
         .put("enabled", filter.isFilterEnabled)
-        .put("rules", filter.rules.toJsonArray {
-            JSONObject()
-                .put("pattern", it.pattern)
-                .put("replacement", it.replacement)
-                .put("regex", it.isRegex)
-                .put("enabled", it.isEnabled)
-                .put("speechOnly", it.isSpeechOnly)
-                .put("caseSensitive", it.isCaseSensitive)
-                .put("wholeParagraph", it.isWholeParagraph)
-        })
+        .put("pronunciationEnabled", filter.isPronunciationEnabled)
+        .put("rules", filter.rules.toJsonArray(::encodeFilterRule))
 
-    /** Đọc quy tắc lọc nội dung; mỗi quy tắc nhận mã mới. */
-    private fun decodeFilter(json: JSONObject) = ContentFilterPreferences(
-        isFilterEnabled = json.optBoolean("enabled"),
-        rules = json.optJSONArray("rules").mapObjects {
-            ContentFilterRule(
-                pattern = it.getString("pattern"),
-                replacement = it.optString("replacement"),
-                isRegex = it.optBoolean("regex"),
-                isEnabled = it.optBoolean("enabled", true),
-                isSpeechOnly = it.optBoolean("speechOnly"),
-                isCaseSensitive = it.optBoolean("caseSensitive"),
-                isWholeParagraph = it.optBoolean("wholeParagraph")
-            )
-        }
+    /** Ghi một quy tắc lọc hoặc phát âm. */
+    private fun encodeFilterRule(rule: ContentFilterRule) = JSONObject()
+        .put("pattern", rule.pattern)
+        .put("replacement", rule.replacement)
+        .put("regex", rule.isRegex)
+        .put("enabled", rule.isEnabled)
+        .put("speechOnly", rule.isSpeechOnly)
+        .put("caseSensitive", rule.isCaseSensitive)
+        .put("wholeParagraph", rule.isWholeParagraph)
+
+    /** Đọc hai công tắc và các quy tắc lọc; bản sao lưu cũ chỉ có một công tắc chung cho cả hai. */
+    private fun decodeFilter(json: JSONObject): ContentFilterPreferences {
+        val isEnabled = json.optBoolean("enabled")
+        return ContentFilterPreferences(
+            isFilterEnabled = isEnabled,
+            rules = json.optJSONArray("rules").mapObjects(::decodeFilterRule),
+            isPronunciationEnabled = json.optBoolean("pronunciationEnabled", isEnabled)
+        )
+    }
+
+    /**
+     * Đọc một quy tắc lọc hoặc phát âm; quy tắc nhận mã mới.
+     *
+     * @param json Object JSON.
+     * @return Quy tắc.
+     * @throws JSONException Khi thiếu mẫu.
+     */
+    private fun decodeFilterRule(json: JSONObject) = ContentFilterRule(
+        pattern = json.getString("pattern"),
+        replacement = json.optString("replacement"),
+        isRegex = json.optBoolean("regex"),
+        isEnabled = json.optBoolean("enabled", true),
+        isSpeechOnly = json.optBoolean("speechOnly"),
+        isCaseSensitive = json.optBoolean("caseSensitive"),
+        isWholeParagraph = json.optBoolean("wholeParagraph")
     )
 
     /** Cho biết chuỗi có phải địa chỉ trang web hay không. */

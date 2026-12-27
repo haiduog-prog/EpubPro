@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.ReaderPreferencesManager
+import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
+import com.epubpro.domain.repository.BookRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -43,11 +46,61 @@ class ContentFilterSettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    /**
+     * Tạo ViewModel với kệ sách có một cuốn.
+     *
+     * @param context Context dùng để đọc chuỗi.
+     * @return ViewModel cần kiểm thử.
+     */
+    private fun viewModel(context: Context = mock()): ContentFilterSettingsViewModel {
+        val book = mock<Book> {
+            on { id } doReturn "a"
+            on { title } doReturn "Sách A"
+        }
+        val books = mock<BookRepository> { on { getAllBooks() } doReturn flowOf(listOf(book)) }
+        return ContentFilterSettingsViewModel(preferencesManager, books, context)
+    }
+
+    /** Hai công tắc độc lập; quy tắc phát âm mới chỉ bật từ điển phát âm. */
+    @Test
+    fun pronunciationSwitchIsIndependent() {
+        val viewModel = viewModel()
+        viewModel.onPatternInputChanged("HP")
+        viewModel.onReplacementInputChanged("hát pê")
+        viewModel.onSpeechOnlyChanged(true)
+        viewModel.onAddRule()
+
+        val saved = preferencesManager.getFilterPreferences()
+        assertTrue(saved.isPronunciationEnabled)
+        assertFalse(saved.isFilterEnabled)
+
+        viewModel.onToggleFilter(true)
+        viewModel.onTogglePronunciation(false)
+        assertTrue(preferencesManager.getFilterPreferences().isFilterEnabled)
+        assertFalse(preferencesManager.getFilterPreferences().isPronunciationEnabled)
+    }
+
+    /** Sửa quy tắc riêng của sách giữ phạm vi, trừ khi người dùng bỏ hoặc quy tắc thôi là quy tắc phát âm. */
+    @Test
+    fun editingKeepsBookScopeUnlessTurnedOff() {
+        val rule = ContentFilterRule(pattern = "Klein", replacement = "Clai", isSpeechOnly = true, bookId = "a")
+        fun scopeAfter(isSpeechOnly: Boolean, isBookOnly: Boolean): String? {
+            preferencesManager.updateFilterPreferences { ContentFilterPreferences(true, listOf(rule)) }
+            viewModel().onSaveEditedRule(rule.id, "Klein", "Clain", false, isSpeechOnly, isBookOnly = isBookOnly)
+            return preferencesManager.getFilterPreferences().rules.single().bookId
+        }
+
+        assertEquals("a", scopeAfter(isSpeechOnly = true, isBookOnly = true))
+        assertEquals(null, scopeAfter(isSpeechOnly = true, isBookOnly = false))
+        assertEquals(null, scopeAfter(isSpeechOnly = false, isBookOnly = true))
+        assertEquals("Sách A", viewModel().uiState.value.bookTitles["a"])
+    }
+
     /** Kiểm tra quy tắc mới bật bộ lọc trong cả dữ liệu đã lưu và trạng thái màn hình. */
     @Test
     fun onAddRule_turnsOnMasterFilterSoNewRuleTakesEffect() {
         assertFalse(preferencesManager.getFilterPreferences().isFilterEnabled)
-        val viewModel = ContentFilterSettingsViewModel(preferencesManager, mock())
+        val viewModel = viewModel()
 
         viewModel.onPatternInputChanged("hạc")
         viewModel.onReplacementInputChanged("sếu")
@@ -66,7 +119,7 @@ class ContentFilterSettingsViewModelTest {
         val rule = ContentFilterRule(pattern = "Lv", replacement = "cấp ", isRegex = true, isSpeechOnly = true)
         fun edited(pattern: String, replacement: String): String {
             preferencesManager.updateFilterPreferences { ContentFilterPreferences(true, listOf(rule)) }
-            ContentFilterSettingsViewModel(preferencesManager, mock())
+            viewModel()
                 .onSaveEditedRule(rule.id, pattern, replacement, isRegex = true, isSpeechOnly = true)
             return preferencesManager.getFilterPreferences().rules.single().replacement
         }
@@ -82,7 +135,7 @@ class ContentFilterSettingsViewModelTest {
         val context = mock<Context> {
             on { getString(R.string.content_filter_empty_pattern) } doReturn "Từ khóa trống"
         }
-        val viewModel = ContentFilterSettingsViewModel(preferencesManager, context)
+        val viewModel = viewModel(context)
 
         viewModel.onPatternInputChanged("   ")
         viewModel.onAddRule()
@@ -96,7 +149,7 @@ class ContentFilterSettingsViewModelTest {
     /** Mẫu đã có thì cập nhật chữ thay thế; Regex khác hoa thường là mẫu khác. */
     @Test
     fun onAddRule_samePatternUpdatesButRegexCaseIsDifferent() {
-        val viewModel = ContentFilterSettingsViewModel(preferencesManager, mock())
+        val viewModel = viewModel()
 
         listOf(Triple("hạc", "sếu", false), Triple("HẠC", "cò", false), Triple("\\s", "1", true), Triple("\\S", "2", true))
             .forEach { (pattern, replacement, isRegex) ->

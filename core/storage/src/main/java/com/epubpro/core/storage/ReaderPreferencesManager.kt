@@ -277,12 +277,14 @@ class ReaderPreferencesManager @Inject constructor(
                 put("isSpeechOnly", rule.isSpeechOnly)
                 put("isCaseSensitive", rule.isCaseSensitive)
                 put("isWholeParagraph", rule.isWholeParagraph)
+                rule.bookId?.let { put("bookId", it) }
             }
             rulesArray.put(obj)
         }
 
         prefs.edit()
             .putBoolean(KEY_FILTER_ENABLED, filterPreferences.isFilterEnabled)
+            .putBoolean(KEY_PRONUNCIATION_ENABLED, filterPreferences.isPronunciationEnabled)
             .putString(KEY_FILTER_RULES, rulesArray.toString())
             .apply()
 
@@ -355,7 +357,8 @@ class ReaderPreferencesManager @Inject constructor(
                         isEnabled = obj.optBoolean("isEnabled", true),
                         isSpeechOnly = obj.optBoolean("isSpeechOnly", false),
                         isCaseSensitive = obj.optBoolean("isCaseSensitive", false),
-                        isWholeParagraph = obj.optBoolean("isWholeParagraph", false)
+                        isWholeParagraph = obj.optBoolean("isWholeParagraph", false),
+                        bookId = obj.optString("bookId").ifEmpty { null }
                     )
                 )
             }
@@ -363,7 +366,9 @@ class ReaderPreferencesManager @Inject constructor(
 
         return ContentFilterPreferences(
             isFilterEnabled = isEnabled,
-            rules = rulesList
+            rules = rulesList,
+            // Bản cũ chỉ có một công tắc cho cả hai phần.
+            isPronunciationEnabled = prefs.getBoolean(KEY_PRONUNCIATION_ENABLED, isEnabled)
         )
     }
 
@@ -420,10 +425,11 @@ class ReaderPreferencesManager @Inject constructor(
         private const val KEY_AUTO_SCROLL_WORDS_PER_MINUTE = "auto_scroll_words_per_minute"
         private const val KEY_APP_CUSTOM_ACCENT_ARGB = "app_custom_accent_argb"
         private const val KEY_FILTER_ENABLED = "content_filter_enabled"
+        private const val KEY_PRONUNCIATION_ENABLED = "content_pronunciation_enabled"
         private const val KEY_FILTER_RULES = "content_filter_rules"
 
         /** Quy tắc lọc nằm chung file nhưng được sao lưu riêng để có thể gộp thay vì ghi đè. */
-        private val FILTER_KEYS = setOf(KEY_FILTER_ENABLED, KEY_FILTER_RULES)
+        private val FILTER_KEYS = setOf(KEY_FILTER_ENABLED, KEY_PRONUNCIATION_ENABLED, KEY_FILTER_RULES)
 
         // Giới hạn rộng hơn màn cài đặt, chỉ để chặn giá trị hỏng làm trang đọc không dùng được.
         private val RESTORED_FONT_SIZE_RANGE = 8f..72f

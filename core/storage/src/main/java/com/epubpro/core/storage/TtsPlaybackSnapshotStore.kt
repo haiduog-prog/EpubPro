@@ -11,13 +11,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Chỗ để dựng lại phiên nghe từ widget, tai nghe hoặc bong bóng khi service đã dừng.
+ *
+ * @property isReadingPlace `true` khi chỗ này do màn đọc ghi để widget hiện trang đang đọc, không phải chỗ nghe dở.
+ */
 data class TtsPlaybackSnapshot(
     val bookId: String,
     val chapterIndex: Int,
     val paragraphIndex: Int,
     val sentenceIndex: Int,
     val preferAiContent: Boolean,
-    val timelinePositionMs: Long
+    val timelinePositionMs: Long,
+    val isReadingPlace: Boolean = false
 )
 
 internal fun TtsPlaybackSnapshot.normalizedOrNull(): TtsPlaybackSnapshot? {
@@ -91,7 +97,8 @@ internal object TtsPlaybackSnapshotCodec {
             value.paragraphIndex.toString(),
             value.sentenceIndex.toString(),
             if (value.preferAiContent) "1" else "0",
-            value.timelinePositionMs.toString()
+            value.timelinePositionMs.toString(),
+            if (value.isReadingPlace) "1" else "0"
         ).joinToString(FIELD_SEPARATOR.toString())
     }
 
@@ -116,7 +123,9 @@ internal object TtsPlaybackSnapshotCodec {
             paragraphIndex = paragraphIndex,
             sentenceIndex = sentenceIndex,
             preferAiContent = preferAiContent,
-            timelinePositionMs = timelinePositionMs
+            timelinePositionMs = timelinePositionMs,
+            // Bản trước không ghi trường này.
+            isReadingPlace = fields.getOrNull(7) == "1"
         ).normalizedOrNull()
     }
 

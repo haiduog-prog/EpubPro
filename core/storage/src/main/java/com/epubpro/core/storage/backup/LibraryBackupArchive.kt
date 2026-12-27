@@ -7,6 +7,7 @@ import com.epubpro.core.comic.ComicReadLimits
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.engine.EpubReadLimits
 import com.epubpro.core.storage.BookVoiceCastStore
+import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
@@ -15,9 +16,13 @@ import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.BookVoiceProfile
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookmarkRepository
+import com.epubpro.domain.repository.ListeningPlaceRepository
 import com.epubpro.domain.repository.SearchRepository
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -62,7 +67,9 @@ class LibraryBackupArchive @Inject constructor(
     private val storage: EpubStorageManager,
     private val engine: EpubEngine,
     private val editedBooks: EditedBookStore,
-    private val voiceCasts: BookVoiceCastStore
+    private val voiceCasts: BookVoiceCastStore,
+    private val listeningPlaces: ListeningPlaceRepository,
+    private val voiceProfiles: BookVoiceProfileStore
 ) {
     /**
      * Tính dung lượng các file sách đang có trong máy, để người dùng biết trước file sao lưu nặng cỡ nào.
@@ -180,19 +187,25 @@ class LibraryBackupArchive @Inject constructor(
         }
 
         var restoredPlaces = 0
+        val settings = backup.contentFilter.takeIf { includeSettings }
         backup.books.forEach { item ->
-            onShelf[item.book.id]?.let { restoredPlaces += mergeReadingData(item, it, isNewBook = false) }
+            onShelf[item.book.id]?.let { restoredPlaces += mergeReadingData(item, it, false, settings) }
         }
         backup.globalRules.filterNot { rule ->
             aiRules.getRulesForBook("").any { it.scope == AiRuleScope.GLOBAL && it.source == rule.source }
         }.forEach { aiRules.upsertRule(it) }
         if (includeSettings) mergeSettings(backup)
+        backup.onlineListening.forEach { item ->
+            newerListeningPlace(item.place, listeningPlaces.get(item.bookId), item.bookId, totalChapters = 0)
+                ?.let { listeningPlaces.save(it) }
+            if (includeSettings) restoreVoice(item.bookId, item.voice)
+        }
 
         val added = mutableSetOf<String>()
         if (toExtract.isNotEmpty()) {
             onProgress(0, toExtract.size)
             extractBooks(openInput, toExtract) { item, book ->
-                restoredPlaces += mergeReadingData(item, book, isNewBook = true)
+                restoredPlaces += mergeReadingData(item, book, true, settings)
                 added += item.book.id
                 onProgress(added.size, toExtract.size)
             }
@@ -229,6 +242,10 @@ class LibraryBackupArchive @Inject constructor(
         val progress = books.getAllReadingProgress().first().associateBy { it.bookId }
         val bookmarksByBook = bookmarks.getAllBookmarks().first().groupBy { it.bookId }
         val highlightsByBook = bookmarks.getAllHighlights().first().groupBy { it.bookId }
+        val places = listeningPlaces.observeAll().first().associateBy { it.bookId }
+        val voices = voiceProfiles.profiles.value
+        val filter = readerPreferences.getFilterPreferences()
+        val pronunciations = filter.rules.filter { it.bookId != null }.groupBy({ it.bookId }, { it.copy(bookId = null) })
         val items = books.getAllBooks().first().mapIndexed { index, book ->
             val file = File(book.filePath).takeIf { includeFiles && it.isFile }
             val cover = book.coverPath?.let(::File)?.takeIf { includeFiles && it.isFile && it.length() <= MAX_COVER_BYTES }
@@ -246,7 +263,10 @@ class LibraryBackupArchive @Inject constructor(
                 webSource = webSources.get(book.id),
                 hasEditedNames = editedBooks.hasEditedNames(book.id),
                 hasEditedCover = editedBooks.hasEditedCover(book.id),
-                voiceCast = voiceCasts.read(book.id)
+                voiceCast = voiceCasts.read(book.id),
+                listening = places[book.id],
+                voice = voices[book.id],
+                pronunciations = pronunciations[book.id].orEmpty()
             )
         }
         return LibraryBackup(
@@ -254,7 +274,9 @@ class LibraryBackupArchive @Inject constructor(
             books = items,
             globalRules = aiRules.getRulesForBook("").filter { it.scope == AiRuleScope.GLOBAL },
             readerSettings = readerPreferences.exportSettings(),
-            contentFilter = readerPreferences.getFilterPreferences()
+            contentFilter = filter.copy(rules = filter.rules.filter { it.bookId == null }),
+            onlineListening = (places.keys + voices.keys).filter { OnlineBookId.novelIdOrNull(it) != null }.sorted()
+                .map { OnlineListening(it, places[it], voices[it]) }
         )
     }
 
@@ -349,9 +371,16 @@ class LibraryBackupArchive @Inject constructor(
      * @param item Sách trong bản sao lưu.
      * @param target Sách trên kệ.
      * @param isNewBook `true` nếu sách vừa được lấy lại từ bản sao lưu.
+     * @param settings Cấu hình lọc trong bản sao lưu khi lấy lại cả giọng đọc và cách phát âm riêng của sách; `null`
+     *   nếu người dùng không chọn lấy cài đặt.
      * @return Số dấu trang và đoạn tô màu đã thêm.
      */
-    private suspend fun mergeReadingData(item: BackedUpBook, target: Book, isNewBook: Boolean): Int {
+    private suspend fun mergeReadingData(
+        item: BackedUpBook,
+        target: Book,
+        isNewBook: Boolean,
+        settings: ContentFilterPreferences?
+    ): Int {
         val merge = planPlaceMerge(
             item = item,
             target = target,
@@ -374,6 +403,12 @@ class LibraryBackupArchive @Inject constructor(
         merge.bookmarks.forEach { bookmarks.addBookmark(it) }
         merge.highlights.forEach { bookmarks.addHighlight(it) }
         merge.progress?.let { books.saveReadingProgress(it) }
+        newerListeningPlace(item.listening, listeningPlaces.get(target.id), target.id, target.totalChapters)
+            ?.let { listeningPlaces.save(it) }
+        if (settings != null) {
+            restoreVoice(target.id, item.voice)
+            mergePronunciations(item, target.id, settings.isPronunciationEnabled)
+        }
         if (item.voiceCast.isNotEmpty()) {
             try {
                 voiceCasts.update(target.id) { mergeVoiceCast(it, item.voiceCast) }
@@ -383,6 +418,29 @@ class LibraryBackupArchive @Inject constructor(
             }
         }
         return merge.bookmarks.size + merge.highlights.size
+    }
+
+    /**
+     * Lấy lại giọng riêng của sách nếu máy này chưa chọn giọng riêng cho sách đó.
+     *
+     * @param bookId Mã sách ở máy này.
+     * @param voice Giọng trong bản sao lưu.
+     */
+    private fun restoreVoice(bookId: String, voice: BookVoiceProfile?) {
+        if (voice != null && bookId !in voiceProfiles.profiles.value) voiceProfiles.put(bookId, voice)
+    }
+
+    /**
+     * Thêm các cách phát âm riêng của sách còn thiếu.
+     *
+     * @param item Sách trong bản sao lưu.
+     * @param targetId Mã sách ở máy này.
+     * @param isEnabled Công tắc từ điển phát âm trong bản sao lưu.
+     */
+    private fun mergePronunciations(item: BackedUpBook, targetId: String, isEnabled: Boolean) {
+        if (item.pronunciations.isEmpty()) return
+        val rules = item.pronunciations.map { it.copy(bookId = targetId) }
+        readerPreferences.updateFilterPreferences { mergeFilters(it, ContentFilterPreferences(false, rules, isEnabled)) }
     }
 
     /** Dùng lại cài đặt đọc và thêm các quy tắc lọc chưa có. */

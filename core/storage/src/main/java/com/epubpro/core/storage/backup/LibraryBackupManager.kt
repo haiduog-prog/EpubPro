@@ -55,7 +55,7 @@ enum class LibraryBackupError {
  * @property onShelfCount Số sách đã có sẵn trên kệ.
  * @property restorableCount Số sách sẽ được lấy lại từ file.
  * @property missingFileCount Số sách không có trên kệ và bản sao lưu cũng không kèm file.
- * @property hasSettings `true` nếu có cài đặt đọc hoặc quy tắc lọc.
+ * @property hasSettings `true` nếu có cài đặt đọc, quy tắc lọc, giọng hoặc cách phát âm riêng của sách.
  */
 data class LibraryBackupSummary(
     val createdAt: Long,
@@ -222,7 +222,9 @@ class LibraryBackupManager internal constructor(
                 onShelfCount = onShelf.size,
                 restorableCount = missing.count { it.fileEntry != null },
                 missingFileCount = missing.count { it.fileEntry == null },
-                hasSettings = backup.readerSettings != null || backup.contentFilter.rules.isNotEmpty()
+                hasSettings = backup.readerSettings != null || backup.contentFilter.rules.isNotEmpty() ||
+                    backup.books.any { it.voice != null || it.pronunciations.isNotEmpty() } ||
+                    backup.onlineListening.any { it.voice != null }
             )
         )
     }

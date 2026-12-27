@@ -32,8 +32,11 @@ internal class TtsSleepTimer(
     /** Lựa chọn và thời gian còn lại để hiện lên màn hình. */
     val state: StateFlow<SleepTimerState> = _state.asStateFlow()
 
-    /** `true` nếu phiên nghe phải dừng thay vì tự sang chương kế. */
-    val stopsAtChapterEnd: Boolean get() = _state.value.option == SleepTimerOption.END_OF_CHAPTER
+    /** Chương vừa tính gần nhất, để đọc lại câu cuối sau khi lỗi mạng không bị tính hai lần. */
+    private var lastCountedChapter: Int? = null
+
+    /** `true` khi đang hẹn giờ. */
+    val isActive: Boolean get() = _state.value.option != SleepTimerOption.OFF
 
     /** `true` nếu đã hết giờ, chỉ còn chờ đọc xong câu hiện tại. */
     val stopsAfterSentence: Boolean get() = _state.value.isFinishingSentence
@@ -42,12 +45,38 @@ internal class TtsSleepTimer(
      * Đặt hẹn giờ mới thay cho hẹn giờ cũ. Chọn lại cùng số phút thì đếm lại từ đầu.
      *
      * @param option Lựa chọn của người dùng.
+     * @param chapters Số chương được nghe tính cả chương hiện tại, chỉ dùng với [SleepTimerOption.END_OF_CHAPTER].
      */
-    fun set(option: SleepTimerOption) {
+    fun set(option: SleepTimerOption, chapters: Int = 1) {
         job?.cancel()
         job = null
-        _state.value = SleepTimerState(option, option.minutes * SECONDS_PER_MINUTE)
+        lastCountedChapter = null
+        _state.value = SleepTimerState(
+            option = option,
+            remainingSeconds = option.minutes * SECONDS_PER_MINUTE,
+            remainingChapters = if (option == SleepTimerOption.END_OF_CHAPTER) {
+                chapters.coerceIn(1, SleepTimerState.MAX_CHAPTERS)
+            } else {
+                0
+            }
+        )
         if (option.minutes > 0) job = scope.launch { countDown(option) }
+    }
+
+    /**
+     * Gọi khi một chương được đọc tới hết. Bấm chuyển chương thì không gọi.
+     *
+     * @param chapterIndex Chương vừa đọc xong.
+     * @return `true` nếu đã đủ số chương hẹn, phiên nghe phải dừng thay vì sang chương kế.
+     */
+    fun onChapterFinished(chapterIndex: Int): Boolean {
+        val current = _state.value
+        if (current.option != SleepTimerOption.END_OF_CHAPTER) return false
+        if (chapterIndex == lastCountedChapter) return false
+        lastCountedChapter = chapterIndex
+        if (current.remainingChapters <= 1) return true
+        _state.value = current.copy(remainingChapters = current.remainingChapters - 1)
+        return false
     }
 
     /** Bỏ hẹn giờ. */

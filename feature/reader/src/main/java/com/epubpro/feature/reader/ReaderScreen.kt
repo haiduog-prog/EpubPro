@@ -127,7 +127,9 @@ import com.epubpro.feature.reader.who.CharacterIntroSheet
 import com.epubpro.feature.reader.toc.TocBottomSheet
 import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.ListeningHistorySheet
+import com.epubpro.feature.reader.tts.ListeningPlaceCard
 import com.epubpro.feature.reader.tts.ListeningPlayerDialog
+import com.epubpro.feature.reader.tts.playerSuggestions
 import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
 import com.epubpro.feature.reader.webview.EpubProWebView
@@ -217,6 +219,7 @@ fun ReaderScreen(
                     }
                     Lifecycle.Event.ON_START -> if (stoppedSinceStart) {
                         stoppedSinceStart = false
+                        viewModel.onReaderShownAgain()
                         viewModel.recheckRemoteProgressOnForeground()
                     }
                     else -> Unit
@@ -795,9 +798,13 @@ fun ReaderScreen(
         uiState.replaceTextPattern?.let { pattern ->
             ReplaceTextBottomSheet(
                 initialPattern = pattern,
-                onDismiss = viewModel::dismissReplaceTextBottomSheet,
-                onSaveRule = { targetPattern, replacement, isRegex, isSpeechOnly ->
-                    viewModel.saveReplaceRule(targetPattern, replacement, isRegex, isSpeechOnly)
+                onDismiss = {
+                    ttsService?.stopPreview()
+                    viewModel.dismissReplaceTextBottomSheet()
+                },
+                onListen = { reading -> viewModel.previewPronunciation(reading, ttsService) },
+                onSaveRule = { targetPattern, replacement, isRegex, isSpeechOnly, isBookOnly ->
+                    viewModel.saveReplaceRule(targetPattern, replacement, isRegex, isSpeechOnly, isBookOnly)
                     Toast.makeText(
                         context,
                         context.getString(R.string.replace_text_saved_toast),
@@ -836,12 +843,30 @@ fun ReaderScreen(
             }
         }
 
-        // Thẻ nhắc khi quay lại sách sau vài ngày; nhường chỗ cho mọi thanh và hộp thoại đồng bộ.
+        // Thẻ nhắc khi vừa mở sách; nhường chỗ cho mọi thanh và hộp thoại đồng bộ.
         val daysSinceLastRead = uiState.daysSinceLastRead
-        if (daysSinceLastRead != null && !uiState.showControls && !uiState.isLoading &&
+        val listeningOffer = uiState.listeningOffer
+        val canShowOpeningCard = !uiState.showControls && !uiState.isLoading &&
             uiState.loadError == null && !autoScroll.value.isOn && !hasListeningSession &&
             uiState.remoteSyncPrompt == null
-        ) {
+        if (listeningOffer != null && canShowOpeningCard) {
+            ListeningPlaceCard(
+                chapterTitle = uiState.chapters.getOrNull(listeningOffer.point.chapterIndex)?.title.orEmpty(),
+                containerColor = readerBarBgColor,
+                contentColor = readerContentColor,
+                accentColor = readerAccentColor,
+                onReadThere = viewModel::readAtListeningPlace,
+                onContinueListening = { viewModel.listenAt(listeningOffer.point, ttsService) },
+                onListenFromTimerStart = listeningOffer.sleepTimerStart?.let { start ->
+                    { viewModel.listenFromSleepTimerStart(start, ttsService) }
+                },
+                onDismiss = viewModel::dismissListeningOffer,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 28.dp)
+            )
+        } else if (daysSinceLastRead != null && canShowOpeningCard) {
             ComeBackCard(
                 days = daysSinceLastRead,
                 containerColor = readerBarBgColor,
@@ -904,9 +929,11 @@ fun ReaderScreen(
         }
 
         // Tts Setup Bottom Sheet
-        if (uiState.showTtsSetupBottomSheet) {
+        val voiceScope = if (uiState.showTtsSetupBottomSheet) viewModel.voiceScope.collectAsState().value else null
+        if (voiceScope != null) {
             TtsSetupBottomSheet(
                 currentSettings = uiState.ttsSettings,
+                scope = voiceScope,
                 onGetAvailableVoices = { isAiVoice, language ->
                     ttsService?.getAvailableVoices(isAiVoice, language) ?: emptyList()
                 },
@@ -923,8 +950,8 @@ fun ReaderScreen(
                         settings = draftSettings
                     )
                 },
-                onStartListening = { newSettings ->
-                    viewModel.onStartListeningFromSetup(newSettings, ttsService)
+                onStartListening = { newSettings, isBookOnly ->
+                    viewModel.onStartListeningFromSetup(newSettings, isBookOnly, ttsService)
                 }
             )
         }
@@ -932,6 +959,8 @@ fun ReaderScreen(
         // Fullscreen Tts Audio Player Dialog / Screen
         if (uiState.showTtsPlayerScreen && !uiState.showTtsSetupBottomSheet)
             ListeningPlayerDialog(onDismissRequest = viewModel::closeTtsPlayerScreen) {
+                val listeningPlace by viewModel.listeningPlace.collectAsState()
+                val shownParagraph = liveState.select { it.firstVisibleParagraphIndex }
                 val sleepTimer by remember(ttsService) {
                     ttsService?.sleepTimerState ?: MutableStateFlow(SleepTimerState())
                 }.collectAsState()
@@ -959,7 +988,7 @@ fun ReaderScreen(
                     onSkipNext = { viewModel.nextTtsChunk(ttsService) },
                     onSkipPrevious = { viewModel.prevTtsChunk(ttsService) },
                     onOpenSetup = { viewModel.openTtsSetupBottomSheet() },
-                    onSelectSleepTimer = { option -> ttsService?.setSleepTimer(option) },
+                    onSelectSleepTimer = { option, chapters -> ttsService?.setSleepTimer(option, chapters) },
                     onSeek = { positionMs -> ttsService?.seekToPosition(positionMs) },
                     onPreviousChapter = {
                         if (isListening) {
@@ -979,7 +1008,16 @@ fun ReaderScreen(
                     onOpenCast = {
                         val settings = uiState.ttsSettings
                         viewModel.openCastSheet(settings.playableDialogueVoice(settings.voiceId) != null)
-                    }
+                    },
+                    suggestions = playerSuggestions(
+                        place = listeningPlace,
+                        totalChapters = uiState.chapters.size,
+                        isIdle = playerState is TtsPlayerState.Idle,
+                        isAtPlace = { !it.isAwayFrom(uiState.currentChapterIndex, shownParagraph) },
+                        chapterTitleOf = { uiState.chapters.getOrNull(it)?.title.orEmpty() },
+                        onListen = { viewModel.listenAt(it, ttsService) },
+                        onListenFromTimerStart = { viewModel.listenFromSleepTimerStart(it, ttsService) }
+                    )
                 )
                 uiState.castSheet?.let { castState ->
                     val settings = uiState.ttsSettings

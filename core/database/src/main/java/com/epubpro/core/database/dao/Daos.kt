@@ -145,8 +145,12 @@ interface BookDao {
 
     @Query("""
         SELECT books.* FROM books
-        INNER JOIN reading_progress ON reading_progress.bookId = books.id
-        WHERE books.lastReadAt > 0 AND reading_progress.progressPercentage < 1.0
+        LEFT JOIN reading_progress ON reading_progress.bookId = books.id
+        LEFT JOIN listening_places ON listening_places.bookId = books.id
+        WHERE books.lastReadAt > 0
+            AND (reading_progress.bookId IS NOT NULL OR listening_places.bookId IS NOT NULL)
+            AND COALESCE(reading_progress.progressPercentage, 0) < 1.0
+            AND COALESCE(listening_places.bookProgress, 0) < 1.0
         ORDER BY books.lastReadAt DESC
         LIMIT 1
     """)

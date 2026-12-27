@@ -1,7 +1,7 @@
 package com.epubpro.core.reader.tts
 
+import com.epubpro.domain.model.BookPoint
 import com.epubpro.domain.model.TtsChunk
-import java.util.Locale
 
 /**
  * Chỗ đang nghe trong sách, tính tới đầu câu đang đọc.
@@ -19,19 +19,8 @@ data class TtsListeningPosition(
     val paragraphFraction: Float,
     val chapterFraction: Float
 ) {
-    /**
-     * Đổi sang locator mà Reader dùng để mở lại đúng chỗ.
-     *
-     * @return Chuỗi `epubpro:paragraph:N`, kèm `@F` khi đang ở giữa đoạn.
-     */
-    fun toLocator(): String {
-        val base = "epubpro:paragraph:$paragraphIndex"
-        return if (paragraphFraction > MIN_LOCATOR_FRACTION) {
-            base + String.format(Locale.US, "@%.4f", paragraphFraction)
-        } else {
-            base
-        }
-    }
+    /** Chỗ này dưới dạng một điểm trong sách, để lưu lại. */
+    val point: BookPoint get() = BookPoint(chapterIndex, paragraphIndex, paragraphFraction)
 
     /**
      * Tính tiến độ cả sách tại chỗ đang nghe.
@@ -46,9 +35,6 @@ data class TtsListeningPosition(
     }
 
     companion object {
-        /** Cùng ngưỡng với JS của Reader: phần đoạn nhỏ hơn mức này coi như đầu đoạn. */
-        private const val MIN_LOCATOR_FRACTION = 0.0005f
-
         /**
          * Tính chỗ đang nghe từ danh sách câu của chương, quy đổi theo độ dài chữ.
          *

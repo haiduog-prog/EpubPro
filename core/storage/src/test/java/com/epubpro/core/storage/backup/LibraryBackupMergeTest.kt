@@ -9,6 +9,10 @@ import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.BookVoiceProfile
+import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.NarratorVoice
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReadingProgress
@@ -65,6 +69,56 @@ class LibraryBackupMergeTest {
             backup.contentFilter.rules.map { it.copy(id = "") },
             decoded.contentFilter.rules.map { it.copy(id = "") }
         )
+    }
+
+    /** Dữ liệu nghe đi và về đủ; bản sao lưu cũ không có các trường này vẫn đọc được, mục hỏng chỉ mất riêng nó. */
+    @Test
+    fun codecKeepsListeningData() {
+        val place = ListeningPlace("a.epub", BookPoint(3, 7, 0.25f), 0.5f, 20, 60L, BookPoint(3, 1))
+        val voice = BookVoiceProfile(NarratorVoice(true, "vi", "vieneu:a"), speed = 1.5f, readsWithEmotion = false)
+        val reading = ContentFilterRule(pattern = "HP", replacement = "hát pê", isSpeechOnly = true)
+        val item = BackedUpBook(
+            book("a.epub").copy(filePath = ""), listening = place, voice = voice, pronunciations = listOf(reading)
+        )
+        val online = OnlineListening("online:n1", place.copy(bookId = "online:n1", sleepTimerStart = null), null)
+        val backup = LibraryBackup(
+            1L, listOf(item), contentFilter = ContentFilterPreferences(false, emptyList(), true),
+            onlineListening = listOf(online)
+        )
+        val json = JSONObject(LibraryBackupCodec.encode(backup))
+
+        val decoded = LibraryBackupCodec.decode(json.toString())
+        val decodedItem = decoded.books.single()
+        assertEquals(place to voice, decodedItem.listening to decodedItem.voice)
+        assertEquals(listOf(reading.copy(id = "")), decodedItem.pronunciations.map { it.copy(id = "") })
+        assertEquals(listOf(online), decoded.onlineListening)
+        assertEquals(false to true, decoded.contentFilter.run { isFilterEnabled to isPronunciationEnabled })
+        // Bản ứng dụng cũ chỉ đọc "filter", nên cách đọc riêng của sách không được nằm trong đó.
+        assertEquals(0, json.getJSONObject("filter").getJSONArray("rules").length())
+
+        json.getJSONArray("online").put(JSONObject().put("id", "../x")).put(3)
+        json.getJSONArray("books").getJSONObject(0).put("listening", JSONObject().put("at", 5))
+        val damaged = LibraryBackupCodec.decode(json.toString())
+        assertEquals(listOf(online), damaged.onlineListening)
+        assertNull(damaged.books.single().listening)
+
+        val saved = json.getJSONArray("books").getJSONObject(0)
+        listOf("listening", "voice", "pronunciations").forEach { saved.remove(it) }
+        json.remove("online")
+        json.getJSONObject("filter").put("enabled", true).remove("pronunciationEnabled")
+        val old = LibraryBackupCodec.decode(json.toString())
+        assertEquals(item.copy(listening = null, voice = null, pronunciations = emptyList()), old.books.single())
+        assertEquals(true, old.contentFilter.isPronunciationEnabled)
+    }
+
+    /** Sách ở máy này ít chương hơn thì không lấy chỗ nghe nằm ngoài sách. */
+    @Test
+    fun listeningPlaceOutsideTheBookIsDropped() {
+        val place = ListeningPlace("a", BookPoint(3, 7), 0.5f, 20, 60L)
+
+        assertNull(newerListeningPlace(place, null, "b", totalChapters = 3))
+        assertEquals(place.copy(bookId = "b"), newerListeningPlace(place, null, "b", totalChapters = 4))
+        assertNull(newerListeningPlace(place, place, "b", totalChapters = 4))
     }
 
     /** Đường dẫn trong máy và User-Agent không được lọt vào file sao lưu. */

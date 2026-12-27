@@ -23,10 +23,12 @@ import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.LibraryPreferencesStore
 import com.epubpro.core.storage.BookVoiceCastStore
+import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.core.storage.ListeningHistoryStore
 import com.epubpro.core.storage.OfflineComicStore
 import com.epubpro.core.storage.OnlineComicProgressStore
 import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ReaderResumeSnapshotStore
 import com.epubpro.core.storage.TtsPlaybackSnapshotStore
 import com.epubpro.core.storage.TtsWidgetState
@@ -42,9 +44,12 @@ import com.epubpro.core.storage.worker.ScannedBookTooManyPagesException
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.ImportJobStatus
 import com.epubpro.domain.model.LibrarySort
+import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookShortcutPublisher
+import com.epubpro.domain.repository.ListeningPlaceRepository
 import com.epubpro.domain.repository.PinShortcutResult
 import com.epubpro.domain.repository.SearchRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -93,6 +98,26 @@ internal val BookItemUiState.readingStatus: LibraryFilter
         progressPercentage > 0f || currentChapter > 0 -> LibraryFilter.READING
         else -> LibraryFilter.UNREAD
     }
+
+/**
+ * Ghép sách với tiến độ mới nhất của nó, dù là đọc hay nghe.
+ *
+ * @param book Sách trên kệ.
+ * @param reading Chỗ đọc dở, `null` khi chưa đọc.
+ * @param listening Chỗ nghe dở, `null` khi chưa nghe.
+ * @return Mục hiển thị trên kệ.
+ */
+internal fun bookItemOf(book: Book, reading: ReadingProgress?, listening: ListeningPlace?): BookItemUiState {
+    val latest = listening?.takeIf { it.updatedAt > (reading?.updatedAt ?: 0L) }
+    val chapterIndex = latest?.point?.chapterIndex ?: reading?.chapterIndex
+    val knownTotal = if (latest != null) latest.totalChapters else reading?.totalChapters ?: 0
+    return BookItemUiState(
+        book = book,
+        currentChapter = chapterIndex?.plus(1) ?: 0,
+        totalChapters = knownTotal.takeIf { it > 0 } ?: book.totalChapters,
+        progressPercentage = latest?.bookProgress ?: reading?.progressPercentage ?: 0f
+    )
+}
 
 /**
  * Trạng thái toàn diện của màn hình Thư Viện.
@@ -180,7 +205,10 @@ class LibraryViewModel @Inject constructor(
     private val comicPreferencesStore: ComicPreferencesStore,
     private val convertDictionaryStore: ConvertDictionaryStore,
     private val listeningHistoryStore: ListeningHistoryStore,
+    private val listeningPlaces: ListeningPlaceRepository,
     private val bookVoiceCastStore: BookVoiceCastStore,
+    private val bookVoiceProfileStore: BookVoiceProfileStore,
+    private val readerPreferences: ReaderPreferencesManager,
     private val dismissedSuggestionStore: DismissedSuggestionStore,
     private val comicTranslationStore: ComicTranslationStore,
     private val webNovelSourceStore: WebNovelSourceStore,
@@ -296,25 +324,15 @@ class LibraryViewModel @Inject constructor(
     private val sortedShelf = combine(
         bookRepository.getAllBooks(),
         bookRepository.getAllReadingProgress(),
+        listeningPlaces.observeAll(),
         libraryPreferences.sort,
         deletingBookIds
-    ) { books, progressList, sort, deletingIds ->
+    ) { books, progressList, listeningList, sort, deletingIds ->
         val progressMap = progressList.associateBy { it.bookId }
-        sort to books.filterNot { it.id in deletingIds }.map { book ->
-            val progress = progressMap[book.id]
-            val currentChapter = if (progress != null) progress.chapterIndex + 1 else 0
-            val totalChapters = if (progress != null && progress.totalChapters > 0) {
-                progress.totalChapters
-            } else {
-                book.totalChapters
-            }
-            BookItemUiState(
-                book = book,
-                currentChapter = currentChapter,
-                totalChapters = totalChapters,
-                progressPercentage = progress?.progressPercentage ?: 0f
-            )
-        }.sortedForShelf(sort)
+        val listeningMap = listeningList.associateBy { it.bookId }
+        sort to books.filterNot { it.id in deletingIds }
+            .map { bookItemOf(it, progressMap[it.id], listeningMap[it.id]) }
+            .sortedForShelf(sort)
     }
 
     val uiState: StateFlow<LibraryUiState> = combine(
@@ -833,7 +851,10 @@ class LibraryViewModel @Inject constructor(
         comicPreferencesStore.clear(book.id)
         convertDictionaryStore.clearBook(book.id)
         listeningHistoryStore.clear(book.id)
+        listeningPlaces.delete(book.id)
         bookVoiceCastStore.clear(book.id)
+        bookVoiceProfileStore.remove(book.id)
+        readerPreferences.updateFilterPreferences { it.withoutBook(book.id) }
         dismissedSuggestionStore.clear(book.id)
         comicTranslationStore.clearBook(book.id)
         // Các bản EPUB cũ còn sót từ những lần nối chương truyện web hoặc nhập đè.

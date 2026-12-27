@@ -16,6 +16,7 @@ import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.repository.ListeningPlaceRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import com.epubpro.core.storage.worker.WebNovelDownloadScheduler
@@ -50,6 +51,7 @@ import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.filter.EpubHtmlSanitizer
 import com.epubpro.core.reader.filter.SanitizedEpubHtml
 import com.epubpro.core.reader.tts.EpubParagraphPosition
+import com.epubpro.core.reader.tts.ListeningPageHold
 import com.epubpro.core.reader.tts.ParagraphTextLocator
 import com.epubpro.core.reader.tts.TtsOpenBookContract
 import com.epubpro.core.reader.tts.TtsService
@@ -64,6 +66,9 @@ import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ReaderResumeSnapshotStore
 import com.epubpro.core.storage.TtsPlaybackSnapshot
 import com.epubpro.core.storage.BookVoiceCastStore
+import com.epubpro.core.storage.BookVoiceProfileStore
+import com.epubpro.feature.reader.tts.BookVoiceScope
+import com.epubpro.feature.reader.tts.observeBookVoiceScope
 import com.epubpro.core.storage.ListeningHistoryStore
 import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.feature.reader.cast.CastEditor
@@ -91,7 +96,10 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReadingProgress
+import com.epubpro.domain.model.BookPoint
 import com.epubpro.domain.model.ListeningMark
+import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
@@ -110,9 +118,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -133,6 +143,7 @@ import com.epubpro.feature.reader.suggest.SuggestionTab
 import com.epubpro.feature.reader.suggest.withReadingRules
 import com.epubpro.feature.reader.suggest.SuggestionSheetState
 import com.epubpro.feature.reader.suggest.rulesRevivedByEnabling
+import com.epubpro.feature.reader.suggest.withEnabledPart
 import com.epubpro.feature.reader.suggest.withJunkRules
 import com.epubpro.feature.reader.recap.StoryRecap
 import com.epubpro.feature.reader.recap.StoryRecapBuilder
@@ -282,6 +293,8 @@ data class ReaderUiState(
     val openedHighlightId: String? = null,
     /** Số ngày đã nghỉ khi quay lại sách; `null` thì không hiện thẻ nhắc. */
     val daysSinceLastRead: Int? = null,
+    /** Chỗ nghe dở xa chỗ đang đọc, mời chuyển tới lúc vừa mở sách; `null` thì không hiện thẻ. */
+    val listeningOffer: ListeningPlace? = null,
     /** Bảng "Trước đó có gì?"; `null` khi đang đóng. */
     val storyRecap: StoryRecapState? = null,
     val isRecapSpeaking: Boolean = false,
@@ -461,32 +474,34 @@ internal fun shouldPersistReadingProgress(state: ReaderUiState, isFlush: Boolean
 }
 
 /**
- * Bật bộ lọc và thêm/cập nhật quy tắc thay thế từ ngữ, tự động kích hoạt nếu đang tắt.
+ * Thêm/cập nhật quy tắc thay thế từ ngữ và bật phần tương ứng: từ điển phát âm hoặc lọc chữ trên trang.
  *
  * @param pattern Chuỗi từ gốc hoặc mẫu Regex cần tìm kiếm.
  * @param replacement Chuỗi mới thay thế (để trống nếu muốn xóa).
  * @param isRegex `true` nếu mẫu tìm kiếm là biểu thức chính quy.
  * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm.
+ * @param bookId Sách duy nhất dùng cách đọc này; `null` là mọi sách. Bị bỏ qua khi không phải quy tắc phát âm.
  * @return Cấu hình bộ lọc mới sau khi đã cập nhật.
  */
 internal fun ContentFilterPreferences.withEnabledReplaceRule(
     pattern: String,
     replacement: String = "",
     isRegex: Boolean = false,
-    isSpeechOnly: Boolean = false
+    isSpeechOnly: Boolean = false,
+    bookId: String? = null
 ): ContentFilterPreferences {
     val normalizedPattern = pattern.trim()
     if (normalizedPattern.isEmpty()) return this
     if (isRegex && !isJavaScriptCompatibleRegex(normalizedPattern)) return this
 
     // Quy tắc cả đoạn là việc khác với thay chữ trong câu; quy tắc phân biệt hoa thường chỉ trùng khi đúng y chữ.
+    val scope = bookId.takeIf { isSpeechOnly }
     val matchingRule = rules.firstOrNull { rule ->
-        !rule.isWholeParagraph && rule.isRegex == isRegex && rule.isSpeechOnly == isSpeechOnly &&
+        !rule.isWholeParagraph && rule.bookId == scope && rule.isRegex == isRegex && rule.isSpeechOnly == isSpeechOnly &&
             rule.pattern.equals(normalizedPattern, ignoreCase = !isRegex && !rule.isCaseSensitive)
     }
     if (matchingRule != null) {
-        return copy(
-            isFilterEnabled = true,
+        return withEnabledPart(isSpeechOnly).copy(
             rules = rules.map { rule ->
                 if (rule.id == matchingRule.id) {
                     rule.copy(
@@ -499,14 +514,14 @@ internal fun ContentFilterPreferences.withEnabledReplaceRule(
         )
     }
 
-    return copy(
-        isFilterEnabled = true,
+    return withEnabledPart(isSpeechOnly).copy(
         rules = rules + ContentFilterRule(
             pattern = normalizedPattern,
             replacement = replacement,
             isRegex = isRegex,
             isEnabled = true,
-            isSpeechOnly = isSpeechOnly
+            isSpeechOnly = isSpeechOnly,
+            bookId = scope
         )
     )
 }
@@ -546,7 +561,9 @@ class ReaderViewModel @Inject constructor(
     private val widgetStateStore: TtsWidgetStateStore,
     private val playbackSnapshotStore: TtsPlaybackSnapshotStore,
     private val listeningHistoryStore: ListeningHistoryStore,
+    private val listeningPlaces: ListeningPlaceRepository,
     private val voiceCastStore: BookVoiceCastStore,
+    private val voiceProfiles: BookVoiceProfileStore,
     private val dismissedSuggestionStore: DismissedSuggestionStore,
     private val resumeSnapshotStore: ReaderResumeSnapshotStore,
     private val bookBibleRepository: BookBibleRepository,
@@ -616,6 +633,9 @@ class ReaderViewModel @Inject constructor(
     private var suggestionPreviewGeneration = 0
     private var isComeBackChecked = false
 
+    /** Không cho trang do giọng đọc lật ghi đè chỗ đang đọc. Vị trí tính bằng chương và mốc đoạn đầu trang. */
+    private val listeningPageHold = ListeningPageHold<Pair<Int, String>>(SystemClock::elapsedRealtime)
+
     /** Điểm người đọc chọn để nghe, giữ lại trong lúc họ thiết lập giọng đọc lần đầu. */
     private var pendingListenPosition: ReaderTextPosition? = null
     /** Bảng ánh xạ đoạn EPUB ↔ mốc đoạn web của HTML chương đang hiển thị (khóa là HTML). */
@@ -646,6 +666,11 @@ class ReaderViewModel @Inject constructor(
     )
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
+    /** Sách đang dùng giọng riêng hay cài đặt chung, cho bảng thiết lập giọng. */
+    val voiceScope: StateFlow<BookVoiceScope?> =
+        observeBookVoiceScope(bookId, ttsPreferencesManager, voiceProfiles, bookRepository)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LISTENING_PLACE_STOP_TIMEOUT_MS), null)
+
     private val readingPace = ReadingPaceTracker(preferencesManager.readingPace)
     private val _minutesLeftInChapter = MutableStateFlow<Int?>(null)
 
@@ -656,6 +681,10 @@ class ReaderViewModel @Inject constructor(
 
     /** Trạng thái tự cuộn, để riêng khỏi [uiState] vì chỉ trang đọc và thanh tự cuộn cần tới. */
     val autoScroll: StateFlow<AutoScrollState> = _autoScroll.asStateFlow()
+
+    /** Chỗ nghe dở đã lưu của sách, để riêng khỏi [uiState] vì chỉ màn nghe cần tới. */
+    val listeningPlace: StateFlow<ListeningPlace?> = listeningPlaces.observe(bookId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LISTENING_PLACE_STOP_TIMEOUT_MS), null)
 
     /** Bộ convert đã nạp cho sách này; null khi chưa dùng hoặc từ điển vừa thay đổi. */
     private var hanVietConverter: HanVietConverter? = null
@@ -754,13 +783,20 @@ class ReaderViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            ttsPreferencesManager.settingsFlow.collect { settings ->
+            voiceProfiles.observeSettings(bookId).collect { settings ->
                 _uiState.update { it.copy(ttsSettings = settings) }
             }
         }
 
         viewModelScope.launch {
             TtsService.playerState.collect { state ->
+                when (state) {
+                    is TtsPlayerState.Preparing -> listeningPageHold.onSpeakingChanged(state.bookId == bookId)
+                    is TtsPlayerState.Playing -> listeningPageHold.onSpeakingChanged(state.bookId == bookId)
+                    // Đang nạp chương kế, chưa biết của sách nào: giữ nguyên.
+                    is TtsPlayerState.Loading -> Unit
+                    else -> listeningPageHold.onSpeakingChanged(false)
+                }
                 val stateToEmit = when (state) {
                     is TtsPlayerState.Preparing -> if (state.bookId == bookId) state else TtsPlayerState.Idle
                     is TtsPlayerState.Playing -> if (state.bookId == bookId) state else TtsPlayerState.Idle
@@ -816,7 +852,8 @@ class ReaderViewModel @Inject constructor(
                         it.copy(
                             ttsPlayerState = stateToEmit.withoutClock(),
                             isTtsSpeaking = isSpeaking,
-                            daysSinceLastRead = it.daysSinceLastRead.takeUnless { _ -> isSpeaking }
+                            daysSinceLastRead = it.daysSinceLastRead.takeUnless { _ -> isSpeaking },
+                            listeningOffer = it.listeningOffer.takeUnless { _ -> isSpeaking }
                         )
                     }
                 }
@@ -863,17 +900,25 @@ class ReaderViewModel @Inject constructor(
                 val savedProgress = bookRepository.getReadingProgress(bookId).firstOrNull()
                 val requestedIndex = requestedChapterIndex?.takeIf { it in headers.indices }
                 val requestedLocator = pendingRequestedLocator().takeIf { requestedIndex != null }
+                val listeningPlace = findListeningPlace(book, headers)
+                val listeningStart = listeningPlace?.point?.takeIf {
+                    requestedIndex == null && isStartListeningPending()
+                }
+                // Trang mở ở chỗ nghe dở để giọng đọc chạy từ đó, không phải người đọc lật tới.
+                if (listeningStart != null) listeningPageHold.holdFor(ListeningPageHold.OPENING_MS)
+                val openLocator = requestedLocator ?: listeningStart?.toLocator()
                 val initialIndex = requestedIndex
+                    ?: listeningStart?.chapterIndex
                     ?: (savedProgress?.chapterIndex ?: 0)
                         .coerceIn(0, (headers.size - 1).coerceAtLeast(0))
                 val canRestoreSavedLocation =
-                    requestedLocator == null && savedProgress?.chapterIndex == initialIndex
+                    openLocator == null && savedProgress?.chapterIndex == initialIndex
                 val initialPage = if (canRestoreSavedLocation) {
                     (savedProgress?.pageIndex ?: 1).coerceAtLeast(1)
                 } else {
                     1
                 }
-                val initialCfi = requestedLocator
+                val initialCfi = openLocator
                     ?: savedProgress?.currentCfi.takeIf { canRestoreSavedLocation }.orEmpty()
                 val shouldOpenTtsPlayer = consumeOpenTtsPlayerRequest()
                 val savedSettings = preferencesManager.getSettings()
@@ -916,10 +961,16 @@ class ReaderViewModel @Inject constructor(
                         lastReadAt = book.lastReadAt,
                         progressUpdatedAt = savedProgress?.updatedAt ?: 0L,
                         now = System.currentTimeMillis(),
-                        openedAtRequestedPlace = requestedChapterIndex != null,
+                        openedAtRequestedPlace = requestedChapterIndex != null || listeningStart != null,
                         isAtBookStart = initialIndex == 0 && initialPage <= 1 &&
                             parseParagraphLocator(initialCfi) == 0 && parseParagraphFraction(initialCfi) == 0f
                     )
+                }
+                val listeningOffer = listeningPlace?.takeIf {
+                    !isComeBackChecked && requestedChapterIndex == null && listeningStart == null &&
+                        it.updatedAt > (savedProgress?.updatedAt ?: 0L) &&
+                        (it.sleepTimerStart != null ||
+                            it.point.isAwayFrom(initialIndex, parseParagraphLocator(initialCfi)))
                 }
                 isComeBackChecked = true
 
@@ -951,6 +1002,7 @@ class ReaderViewModel @Inject constructor(
                         settings = savedSettings,
                         showTtsPlayerScreen = it.showTtsPlayerScreen || shouldOpenTtsPlayer,
                         daysSinceLastRead = daysAway.takeUnless { _ -> it.isTtsSpeaking },
+                        listeningOffer = listeningOffer.takeUnless { _ -> it.isTtsSpeaking },
                         isLoading = false,
                         loadError = null
                     )
@@ -977,7 +1029,7 @@ class ReaderViewModel @Inject constructor(
                 )
 
                 // Kiểm tra ngầm tiến độ mới hơn từ backend nếu EPUB gắn với truyện online
-                if (requestedChapterIndex == null && !book.onlineNovelId.isNullOrBlank()) {
+                if (requestedChapterIndex == null && listeningStart == null && !book.onlineNovelId.isNullOrBlank()) {
                     checkRemoteReadingProgress(
                         onlineNovelId = book.onlineNovelId!!,
                         headers = headers,
@@ -1042,6 +1094,72 @@ class ReaderViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Tìm chỗ nghe dở để mời nghe tiếp. Sách tải từ truyện online có thể đã được nghe online xa hơn trước đó, khi ấy
+     * dùng chỗ nghe online quy về chương của file EPUB.
+     *
+     * @param book Sách đang mở.
+     * @param headers Danh sách chương của EPUB.
+     * @return Chỗ nghe dở theo chương của EPUB, hoặc `null` khi chưa nghe lần nào hay đã nghe hết.
+     */
+    private suspend fun findListeningPlace(book: Book, headers: List<EpubChapterHeader>): ListeningPlace? {
+        val local = listeningPlaces.get(bookId)
+        val onlineNovelId = book.onlineNovelId?.takeIf { it.isNotBlank() }
+        val online = onlineNovelId?.let { listeningPlaces.get(OnlineBookId.of(it)) }
+        if (online == null || online.updatedAt <= (local?.updatedAt ?: 0L)) {
+            val point = local?.resumePoint(headers.size) ?: return null
+            return local.copy(point = point)
+        }
+        if (online.isFinished) return null
+        val descriptors = headers.map { ChapterDescriptor(it.index, it.title, it.entryName, it.countsAsServerChapter) }
+        val chapterIndex = ChapterNumberNormalizer.toEpubChapterIndex(
+            descriptors,
+            online.point.chapterIndex + 1,
+            onlineNovelId
+        )
+        // Đoạn của bản online và của EPUB chia khác nhau nên chỉ khớp được theo chương.
+        return online.copy(
+            bookId = bookId,
+            point = BookPoint(chapterIndex, paragraphIndex = 0),
+            totalChapters = headers.size,
+            sleepTimerStart = null
+        )
+    }
+
+    /** Đóng thẻ mời nghe tiếp. */
+    fun dismissListeningOffer() {
+        _uiState.update { it.copy(listeningOffer = null) }
+    }
+
+    /** Mở trang tới chỗ nghe dở, không phát tiếng. */
+    fun readAtListeningPlace() {
+        val point = _uiState.value.listeningOffer?.point ?: return
+        dismissListeningOffer()
+        openSavedPlace(point.chapterIndex, point.toLocator())
+    }
+
+    /**
+     * Nghe từ một chỗ đã lưu; trang đọc tự chuyển theo giọng.
+     *
+     * @param point Chỗ bắt đầu nghe.
+     * @param ttsService Service TTS đích.
+     */
+    fun listenAt(point: BookPoint, ttsService: TtsService?) {
+        dismissListeningOffer()
+        ttsService?.listenFrom(bookId, point)
+    }
+
+    /**
+     * Nghe lại từ lúc bật hẹn giờ của lần nghe trước rồi thôi mời.
+     *
+     * @param start Chỗ đã bật hẹn giờ.
+     * @param ttsService Service TTS đích.
+     */
+    fun listenFromSleepTimerStart(start: BookPoint, ttsService: TtsService?) {
+        listenAt(start, ttsService)
+        ttsService?.forgetSleepTimerStart(bookId)
     }
 
     fun retryLoad() {
@@ -1294,6 +1412,7 @@ class ReaderViewModel @Inject constructor(
                     val reset = it.copy(
                         currentChapterIndex = index,
                         daysSinceLastRead = null,
+                        listeningOffer = null,
                         currentChapterHtml = currentHtml,
                         sanitizedCurrentChapterHtml = preSanitizedHtml,
                         previousChapterHtml = null,
@@ -1614,7 +1733,8 @@ class ReaderViewModel @Inject constructor(
             // Người đọc bật thanh điều khiển thì bỏ thẻ nhắc.
             it.copy(
                 showControls = !it.showControls,
-                daysSinceLastRead = it.daysSinceLastRead.takeIf { _ -> it.showControls }
+                daysSinceLastRead = it.daysSinceLastRead.takeIf { _ -> it.showControls },
+                listeningOffer = it.listeningOffer.takeIf { _ -> it.showControls }
             )
         }
     }
@@ -1732,9 +1852,9 @@ class ReaderViewModel @Inject constructor(
         val generation = ++recapSpeechGeneration
         _uiState.update { it.copy(isRecapSpeaking = true) }
         val preferences = preferencesManager.getFilterPreferences()
-        val sentences = (ready.ai as? AiRecapState.Ready)?.let { spokenParts(it.paragraphs, preferences) }
-            ?: ready.recap.spokenSentences(preferences)
-        ttsService.speakPreview(sentences, ttsPreferencesManager.getSettings()) {
+        val sentences = (ready.ai as? AiRecapState.Ready)?.let { spokenParts(it.paragraphs, preferences, bookId) }
+            ?: ready.recap.spokenSentences(preferences, bookId)
+        ttsService.speakPreview(sentences, voiceProfiles.settingsFor(bookId)) {
             if (generation == recapSpeechGeneration) _uiState.update { it.copy(isRecapSpeaking = false) }
         }
     }
@@ -1823,7 +1943,7 @@ class ReaderViewModel @Inject constructor(
         val preferences = preferencesManager.getFilterPreferences()
         val dismissed = dismissedSuggestionStore.read(bookId)
         val finder = JunkLineFinder(preferences, dismissed)
-        val readingFinder = ReadingFinder(preferences, dismissed)
+        val readingFinder = ReadingFinder(preferences, dismissed, bookId)
         val sample = JunkLineFinder.sampleChapters(state.chapters.size)
         updateSuggestionSheet { it.copy(total = sample.size, chapterCount = state.chapters.size) }
         var readChapters = 0
@@ -1941,7 +2061,7 @@ class ReaderViewModel @Inject constructor(
         updateSuggestionSheet {
             it.copy(previewingKey = key, canResumeBook = it.canResumeBook || wasPlaying)
         }
-        ttsService.speakPreview(listOf(item.previewText(reading)), ttsPreferencesManager.getSettings()) {
+        ttsService.speakPreview(listOf(item.previewText(reading)), voiceProfiles.settingsFor(bookId)) {
             if (generation == suggestionPreviewGeneration) updateSuggestionSheet { it.copy(previewingKey = null) }
         }
     }
@@ -1969,9 +2089,10 @@ class ReaderViewModel @Inject constructor(
         ttsService?.resume()
     }
 
-    /** Áp dụng các gợi ý đã chọn; bộ lọc đang tắt mà còn quy tắc cũ thì hỏi trước. */
+    /** Áp dụng các gợi ý đã chọn; phần tương ứng đang tắt mà còn quy tắc cũ thì hỏi trước. */
     fun applySuggestions() {
-        val revived = preferencesManager.getFilterPreferences().rulesRevivedByEnabling()
+        val isSpeech = _uiState.value.suggestionSheet?.tab == SuggestionTab.READING
+        val revived = preferencesManager.getFilterPreferences().rulesRevivedByEnabling(isSpeech)
         if (revived > 0) {
             updateSuggestionSheet { it.copy(revivedRules = revived) }
         } else {
@@ -2180,7 +2301,7 @@ class ReaderViewModel @Inject constructor(
         }
         ttsService.speakPreview(
             listOf(context.getString(R.string.reader_cast_sample, person.name)),
-            ttsPreferencesManager.getSettings().copy(voiceId = voiceId)
+            voiceProfiles.settingsFor(bookId).copy(voiceId = voiceId)
         ) {
             if (generation == castPreviewGeneration) updateCastSheet { it.copy(previewingName = null) }
         }
@@ -2493,7 +2614,20 @@ class ReaderViewModel @Inject constructor(
         saveProgress()
     }
 
+    /**
+     * Cho biết trang đang hiện có phải do giọng đọc đưa tới không; nếu phải thì không ghi làm chỗ đọc.
+     *
+     * @param state Trạng thái reader hiện tại.
+     * @return `true` khi không được lưu.
+     */
+    private fun isPageHeldByListening(state: ReaderUiState): Boolean =
+        listeningPageHold.isHeld(state.currentChapterIndex to state.currentCfi)
+
+    /** Màn đọc hiện lại sau khi ở nền: trang giọng đọc vừa đưa tới lúc này mới báo vị trí, chưa được ghi ngay. */
+    fun onReaderShownAgain() = listeningPageHold.onScreenShown()
+
     private fun saveProgress(triggerOverride: ReadingProgressSyncTrigger? = null) {
+        if (isPageHeldByListening(_uiState.value)) return
         val saveVersion = ++progressSaveVersion
         progressSaveJob?.cancel()
         progressSaveJob = viewModelScope.launch {
@@ -2507,10 +2641,7 @@ class ReaderViewModel @Inject constructor(
                 return@launch
             }
 
-            // TTS owns the shared playback/widget projection while it is active.
-            if (TtsService.isPlaybackProjectionOwned()) {
-                return@launch
-            }
+            if (isPageHeldByListening(state)) return@launch
             val position = PushedReaderPosition.of(state)
             if (triggerOverride == null && position == lastPushedPosition) return@launch
             if (triggerOverride == null && adoptingRemotePosition) {
@@ -2611,6 +2742,7 @@ class ReaderViewModel @Inject constructor(
     fun flushPendingProgress() {
         val state = _uiState.value
         if (!shouldPersistReadingProgress(state, isFlush = true)) return
+        if (isPageHeldByListening(state)) return
         // Chưa rõ server có tiến độ mới hơn không: không đẩy vị trí lúc mở sách đè lên server.
         // Room đã được saveProgress() ghi theo từng lần lật trang.
         if (holdRemoteSync) return
@@ -3044,7 +3176,8 @@ class ReaderViewModel @Inject constructor(
                     paragraphIndex = paragraphIndex,
                     sentenceIndex = 0,
                     timelinePositionMs = 0L,
-                    preferAiContent = preferAiContent
+                    preferAiContent = preferAiContent,
+                    isReadingPlace = true
                 )
             )
 
@@ -3396,12 +3529,36 @@ class ReaderViewModel @Inject constructor(
      * @param replacement Chuỗi mới thay thế (để trống nếu muốn xóa).
      * @param isRegex `true` nếu mẫu tìm kiếm là biểu thức chính quy.
      * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm, chữ trên trang giữ nguyên.
+     * @param isBookOnly `true` nếu cách đọc chỉ dùng cho sách đang mở.
      */
-    fun saveReplaceRule(pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean) {
+    fun saveReplaceRule(
+        pattern: String,
+        replacement: String,
+        isRegex: Boolean,
+        isSpeechOnly: Boolean,
+        isBookOnly: Boolean
+    ) {
         preferencesManager.updateFilterPreferences { preferences ->
-            preferences.withEnabledReplaceRule(pattern, replacement, isRegex, isSpeechOnly)
+            preferences.withEnabledReplaceRule(
+                pattern = pattern,
+                replacement = replacement,
+                isRegex = isRegex,
+                isSpeechOnly = isSpeechOnly,
+                bookId = bookId.takeIf { isBookOnly }
+            )
         }
         dismissReplaceTextBottomSheet()
+    }
+
+    /**
+     * Đọc thử một cách phát âm bằng giọng của sách; sách đang nghe thì tạm dừng.
+     *
+     * @param text Cách đọc cần nghe.
+     * @param ttsService Service TTS đang bind.
+     */
+    fun previewPronunciation(text: String, ttsService: TtsService?) {
+        if (text.isBlank()) return
+        ttsService?.speakPreview(listOf(text.trim()), voiceProfiles.settingsFor(bookId)) {}
     }
 
     /**
@@ -3912,14 +4069,22 @@ class ReaderViewModel @Inject constructor(
     }
 
     /**
+     * Cho biết Reader có được mở bằng nút Nghe mà chưa phát lần nào không.
+     *
+     * @return `true` khi còn chờ phát.
+     */
+    private fun isStartListeningPending(): Boolean =
+        savedStateHandle.get<Boolean>(ARG_START_LISTENING) == true &&
+            savedStateHandle.get<Boolean>(STATE_START_LISTENING_CONSUMED) != true
+
+    /**
      * Phát ngay nếu Reader được mở bằng nút Nghe ngoài kệ sách. Chỉ làm một lần cho mỗi lần mở, để việc xoay màn
      * hình hay tiến trình bị tạo lại không tự phát tiếng.
      *
      * @param ttsService Service TTS đã kết nối.
      */
     fun startListeningIfRequested(ttsService: TtsService) {
-        if (savedStateHandle.get<Boolean>(ARG_START_LISTENING) != true) return
-        if (savedStateHandle.get<Boolean>(STATE_START_LISTENING_CONSUMED) == true) return
+        if (!isStartListeningPending()) return
         savedStateHandle[STATE_START_LISTENING_CONSUMED] = true
 
         val state = _uiState.value
@@ -3928,7 +4093,7 @@ class ReaderViewModel @Inject constructor(
             paragraphIndex = state.firstVisibleParagraphIndex,
             fraction = state.firstVisibleParagraphFraction
         )
-        if (!ttsPreferencesManager.getSettings().isConfigured) {
+        if (!voiceProfiles.settingsFor(bookId).isConfigured) {
             pendingListenPosition = savedPosition
             openTtsSetupBottomSheet()
             return
@@ -3942,7 +4107,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun onTtsIconButtonClicked() {
-        val ttsSettings = ttsPreferencesManager.getSettings()
+        val ttsSettings = voiceProfiles.settingsFor(bookId)
         if (!ttsSettings.isConfigured) {
             _uiState.update { it.copy(showTtsSetupBottomSheet = true) }
         } else {
@@ -3962,7 +4127,7 @@ class ReaderViewModel @Inject constructor(
             showSelectionNotLocated()
             return
         }
-        if (ttsPreferencesManager.getSettings().isConfigured) {
+        if (voiceProfiles.settingsFor(bookId).isConfigured) {
             startTtsServicePlayback(ttsService, position)
         } else {
             pendingListenPosition = position
@@ -4022,13 +4187,15 @@ class ReaderViewModel @Inject constructor(
         setTtsPlayerVisible(false)
     }
 
-    fun updateTtsSettings(newSettings: TtsSettings, ttsService: TtsService?) {
-        ttsPreferencesManager.saveSettings(newSettings)
-        ttsService?.updateSettings(newSettings)
-    }
-
-    fun onStartListeningFromSetup(newSettings: TtsSettings, ttsService: TtsService?) {
-        ttsPreferencesManager.saveSettings(newSettings)
+    /**
+     * Lưu giọng vừa chọn trong bảng thiết lập rồi nghe.
+     *
+     * @param newSettings Cài đặt vừa chọn.
+     * @param isBookOnly `true` để chỉ áp dụng cho sách này, `false` để đổi cài đặt chung.
+     * @param ttsService Service TTS đích.
+     */
+    fun onStartListeningFromSetup(newSettings: TtsSettings, isBookOnly: Boolean, ttsService: TtsService?) {
+        voiceProfiles.saveSettings(bookId, newSettings, isBookOnly)
         savedStateHandle[STATE_SHOW_TTS_PLAYER] = true
         _uiState.update {
             it.copy(
@@ -4037,7 +4204,7 @@ class ReaderViewModel @Inject constructor(
                 showTtsPlayerScreen = true
             )
         }
-        ttsService?.updateSettings(newSettings)
+        ttsService?.refreshSettings()
         val startPosition = pendingListenPosition
         pendingListenPosition = null
         startTtsServicePlayback(ttsService, startPosition)
@@ -4149,6 +4316,7 @@ class ReaderViewModel @Inject constructor(
         private const val STATE_SHOW_TTS_PLAYER = "show_tts_player_screen"
         private const val PARAGRAPH_LOCATOR_PREFIX = "epubpro:paragraph:"
         private const val BOOKMARK_EXCERPT_MAX_CHARS = 160
+        private const val LISTENING_PLACE_STOP_TIMEOUT_MS = 5_000L
         private const val DEFAULT_HIGHLIGHT_COLOR = "#FFEB3B"
         /** Chênh lệch phần đoạn coi như cùng vị trí (không cần nạp lại chương để nhảy tới mốc web). */
         private const val SAME_POSITION_FRACTION_TOLERANCE = 0.02f

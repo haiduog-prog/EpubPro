@@ -1,5 +1,17 @@
 package com.epubpro.feature.reader.tts
 
+import com.epubpro.domain.repository.BookRepository
+import com.epubpro.core.storage.BookVoiceProfileStore
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.Flow
+import com.epubpro.domain.repository.OnlineReadingProgressRepository
+import com.epubpro.domain.repository.ListeningPlaceRepository
+import com.epubpro.domain.model.OnlineBookId
+import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.BookPoint
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.padding
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -45,17 +57,39 @@ import javax.inject.Inject
 /**
  * Cấp cài đặt giọng đọc và phiên nghe hiện tại cho [BookListeningHost].
  *
- * @param ttsPreferencesManager Nơi đọc và lưu cài đặt giọng đọc.
+ * @param ttsPreferencesManager Nơi đọc cài đặt giọng đọc chung.
+ * @param voiceProfiles Giọng riêng của từng sách.
+ * @param books Kho sách trên kệ.
  * @param nowListeningMonitor Nguồn theo dõi phiên nghe đang hoạt động.
+ * @param listeningPlaces Kho chỗ nghe dở.
+ * @param onlineProgress Kho chỗ đọc của truyện online.
  */
 @HiltViewModel
 class BookListeningHostViewModel @Inject constructor(
     private val ttsPreferencesManager: TtsPreferencesManager,
-    nowListeningMonitor: NowListeningMonitor
+    private val voiceProfiles: BookVoiceProfileStore,
+    private val books: BookRepository,
+    nowListeningMonitor: NowListeningMonitor,
+    private val listeningPlaces: ListeningPlaceRepository,
+    private val onlineProgress: OnlineReadingProgressRepository
 ) : ViewModel() {
 
-    /** Cài đặt giọng đọc hiện tại. */
-    val ttsSettings: StateFlow<TtsSettings> = ttsPreferencesManager.settingsFlow
+    /**
+     * Theo dõi cài đặt dùng để đọc một sách.
+     *
+     * @param bookId ID của phiên nghe.
+     * @return Cài đặt chung đã ghép giọng riêng của sách.
+     */
+    fun settingsOf(bookId: String): Flow<TtsSettings> = voiceProfiles.observeSettings(bookId)
+
+    /**
+     * Theo dõi sách đang dùng giọng riêng hay cài đặt chung.
+     *
+     * @param bookId ID của phiên nghe.
+     * @return Phạm vi giọng đọc cho bảng thiết lập.
+     */
+    fun voiceScopeOf(bookId: String): Flow<BookVoiceScope> =
+        observeBookVoiceScope(bookId, ttsPreferencesManager, voiceProfiles, books)
 
     /** Phiên nghe đang mở trên toàn app, `null` khi không nghe gì. */
     val nowListening: StateFlow<NowListening?> = nowListeningMonitor.session
@@ -69,12 +103,37 @@ class BookListeningHostViewModel @Inject constructor(
     fun isVoiceConfigured(): Boolean = ttsPreferencesManager.getSettings().isConfigured
 
     /**
-     * Lưu cấu hình giọng đọc mới.
+     * Lưu giọng đọc vừa chọn.
      *
-     * @param settings Cấu hình người dùng vừa chọn.
+     * @param bookId ID của phiên nghe.
+     * @param settings Cài đặt người dùng vừa chọn.
+     * @param isBookOnly `true` để chỉ áp dụng cho sách này.
      */
-    fun saveSettings(settings: TtsSettings) {
-        ttsPreferencesManager.saveSettings(settings)
+    fun saveSettings(bookId: String, settings: TtsSettings, isBookOnly: Boolean) =
+        voiceProfiles.saveSettings(bookId, settings, isBookOnly)
+
+    /**
+     * Theo dõi chỗ nghe dở của một sách.
+     *
+     * @param bookId ID của phiên nghe.
+     * @return Chỗ nghe dở, `null` khi chưa nghe lần nào.
+     */
+    fun listeningPlaceOf(bookId: String): Flow<ListeningPlace?> = listeningPlaces.observe(bookId)
+
+    /**
+     * Tìm chỗ nghe dở để mời chuyển tới khi vừa mở truyện online. Chỉ mời khi đang ở đúng chương đọc dở, để chuyển
+     * từng chương không bị mời lại.
+     *
+     * @param bookId ID của phiên nghe.
+     * @param openedChapterIndex Chương vừa mở, đếm từ 0.
+     * @return Chỗ nghe dở mới hơn chỗ đọc, hoặc `null` khi không có gì để mời.
+     */
+    suspend fun findListeningOffer(bookId: String, openedChapterIndex: Int): ListeningPlace? {
+        val novelId = OnlineBookId.novelIdOrNull(bookId) ?: return null
+        val reading = onlineProgress.getProgress(novelId) ?: return null
+        if (reading.chapterNumber != openedChapterIndex + 1) return null
+        val place = listeningPlaces.get(bookId)?.takeIf { it.updatedAt > reading.updatedAt && !it.isFinished }
+        return place?.takeIf { it.sleepTimerStart != null || it.point.chapterIndex != openedChapterIndex }
     }
 
     private companion object {
@@ -100,12 +159,15 @@ fun BookListeningHost(
     content: @Composable (miniPlayerBar: @Composable () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
-    val ttsSettings by viewModel.ttsSettings.collectAsState()
+    val bookId = state.book?.id.orEmpty()
+    val ttsSettings by remember(bookId) { viewModel.settingsOf(bookId) }.collectAsState(initial = TtsSettings())
     val nowListening by viewModel.nowListening.collectAsState()
     var ttsService by remember { mutableStateOf<TtsService?>(null) }
     var showSetupSheet by remember { mutableStateOf(false) }
     var pendingStartAfterSetup by remember { mutableStateOf<ListeningStart?>(null) }
     var lastStart by remember { mutableStateOf<ListeningStart?>(null) }
+    var listeningOffer by remember { mutableStateOf<ListeningPlace?>(null) }
+    var isOfferChecked by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(context) {
         val connection = object : ServiceConnection {
@@ -130,6 +192,23 @@ fun BookListeningHost(
     }
     val playerState: TtsPlayerState = listeningForBook?.playerState ?: TtsPlayerState.Idle
     val fallbackTitle = stringResource(R.string.tts_default_book_title)
+
+    LaunchedEffect(book?.id) {
+        val id = book?.id ?: return@LaunchedEffect
+        if (isOfferChecked) return@LaunchedEffect
+        listeningOffer = viewModel.findListeningOffer(id, currentChapterIndex)
+        isOfferChecked = true
+    }
+
+    val chapterTitles = book?.chapterTitles.orEmpty()
+    val listenAt: (BookPoint) -> Unit = { point ->
+        listeningOffer = null
+        book?.id?.let { ttsService?.listenFrom(it, point) }
+    }
+    val listenFromTimerStart: (BookPoint) -> Unit = { start ->
+        listenAt(start)
+        book?.id?.let { ttsService?.forgetSleepTimerStart(it) }
+    }
 
     LaunchedEffect(state.pendingStart, ttsService, book) {
         val start = state.pendingStart ?: return@LaunchedEffect
@@ -188,11 +267,40 @@ fun BookListeningHost(
                 )
             }
         }
+        val offer = listeningOffer
+        if (offer != null && playerState is TtsPlayerState.Idle && !state.isPlayerOpen) {
+            Box(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.background)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                ListeningPlaceCard(
+                    chapterTitle = chapterTitleOf(chapterTitles, offer.point.chapterIndex),
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onReadThere = {
+                        listeningOffer = null
+                        onOpenChapter(offer.point.chapterIndex)
+                    },
+                    onContinueListening = { listenAt(offer.point) },
+                    onListenFromTimerStart = offer.sleepTimerStart?.let { start -> { listenFromTimerStart(start) } },
+                    onDismiss = { listeningOffer = null }
+                )
+            }
+        }
     }
 
-    if (showSetupSheet) {
+    val voiceScope = if (showSetupSheet) {
+        remember(bookId) { viewModel.voiceScopeOf(bookId) }.collectAsState(initial = null).value
+    } else {
+        null
+    }
+    if (voiceScope != null) {
         TtsSetupBottomSheet(
             currentSettings = ttsSettings,
+            scope = voiceScope,
             onGetAvailableVoices = { isAiVoice, language ->
                 ttsService?.getAvailableVoices(isAiVoice, language) ?: emptyList()
             },
@@ -212,9 +320,9 @@ fun BookListeningHost(
                     settings = draftSettings
                 )
             },
-            onStartListening = { newSettings ->
-                viewModel.saveSettings(newSettings)
-                ttsService?.updateSettings(newSettings)
+            onStartListening = { newSettings, isBookOnly ->
+                viewModel.saveSettings(bookId, newSettings, isBookOnly)
+                ttsService?.refreshSettings()
                 showSetupSheet = false
                 val pending = pendingStartAfterSetup
                 pendingStartAfterSetup = null
@@ -224,7 +332,7 @@ fun BookListeningHost(
                     pending != null && service != null && book != null -> {
                         startListeningPlayback(service, book, pending, fallbackTitle)
                     }
-                    // Đang phát hoặc chuẩn bị phát: updateSettings đã tự áp dụng ngay tại câu hiện tại.
+                    // Đang phát hoặc chuẩn bị phát: refreshSettings đã tự áp dụng ngay tại câu hiện tại.
                     playerState is TtsPlayerState.Playing ||
                         playerState is TtsPlayerState.Preparing ||
                         playerState is TtsPlayerState.Loading -> Unit
@@ -258,10 +366,10 @@ fun BookListeningHost(
                 else -> listeningForBook?.chapterIndex ?: currentChapterIndex
             }
             val isListening = playerState !is TtsPlayerState.Idle
-            val chapterTitles = book?.chapterTitles.orEmpty()
-            val chapterTitle = chapterTitles.getOrNull(listeningChapterIndex)
-                ?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.online_chapter_format, listeningChapterIndex + 1)
+            val chapterTitle = chapterTitleOf(chapterTitles, listeningChapterIndex)
+            val listeningPlace by remember(book?.id) {
+                book?.id?.let(viewModel::listeningPlaceOf) ?: flowOf(null)
+            }.collectAsState(initial = null)
             val hasNextChapter = chapterTitles.isEmpty() || listeningChapterIndex < chapterTitles.lastIndex
 
             TtsAudioPlayerScreen(
@@ -294,12 +402,34 @@ fun BookListeningHost(
                 },
                 onOpenHistory = null,
                 onOpenSetup = { showSetupSheet = true },
-                onSelectSleepTimer = { option -> ttsService?.setSleepTimer(option) },
-                onSeek = { positionMs -> ttsService?.seekToPosition(positionMs) }
+                onSelectSleepTimer = { option, chapters -> ttsService?.setSleepTimer(option, chapters) },
+                onSeek = { positionMs -> ttsService?.seekToPosition(positionMs) },
+                suggestions = playerSuggestions(
+                    place = listeningPlace,
+                    totalChapters = chapterTitles.size,
+                    isIdle = !isListening,
+                    // Màn đọc online chỉ cho biết chương đang mở.
+                    isAtPlace = { it.chapterIndex == currentChapterIndex },
+                    chapterTitleOf = { chapterTitles.getOrNull(it)?.takeIf(String::isNotBlank) ?: context.getString(R.string.online_chapter_format, it + 1) },
+                    onListen = listenAt,
+                    onListenFromTimerStart = listenFromTimerStart
+                )
             )
         }
     }
 }
+
+/**
+ * Lấy tên chương để hiển thị.
+ *
+ * @param titles Tên các chương, có thể rỗng khi server chưa cho biết.
+ * @param chapterIndex Chỉ số chương, đếm từ 0.
+ * @return Tên chương, hoặc "Chương N" khi chưa có tên.
+ */
+@Composable
+private fun chapterTitleOf(titles: List<String>, chapterIndex: Int): String =
+    titles.getOrNull(chapterIndex)?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.online_chapter_format, chapterIndex + 1)
 
 /**
  * Gửi nội dung chương hiện tại tới [TtsService] để bắt đầu phát.

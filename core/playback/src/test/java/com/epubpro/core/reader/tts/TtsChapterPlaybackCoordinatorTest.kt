@@ -5,12 +5,11 @@ import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.domain.model.Book
-import com.epubpro.domain.model.ReadingProgress
-import com.epubpro.domain.model.ReadingProgressSyncPayload
-import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.ListeningPlace
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.repository.BookRepository
-import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
+import com.epubpro.domain.repository.ListeningPlaceRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,11 +20,10 @@ import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.stub
 import org.mockito.kotlin.timeout
-import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyBlocking
 import org.mockito.kotlin.whenever
 
@@ -35,7 +33,7 @@ class TtsChapterPlaybackCoordinatorTest {
     val temporaryFolder = TemporaryFolder()
 
     private val bookRepository = mock<BookRepository>()
-    private val syncCoordinator = mock<ReadingProgressSyncCoordinator>()
+    private val listeningPlaces = mock<ListeningPlaceRepository>()
 
     private val chunks = listOf(
         TtsChunk(id = 0, paragraphIndex = 0, text = "Đoạn mở đầu của chương."),
@@ -80,43 +78,62 @@ class TtsChapterPlaybackCoordinatorTest {
             convertStore = convertStore,
             webNovelSources = mock(),
             nextChapterLoader = mock(),
-            readingProgressSyncCoordinator = syncCoordinator,
-            onlineSource = OnlineListeningSource(mock(), syncCoordinator)
+            listeningPlaces = listeningPlaces,
+            onlineSource = OnlineListeningSource(mock())
         ).also { it.prepare(BOOK_ID, preferAiContent = false) }
     }
 
-    /** Bấm dừng gọi clear() ngay sau khi lưu: vị trí giữa chương vẫn phải được ghi. */
+    /**
+     * Lấy chỗ nghe mới nhất đã ghi vào kho.
+     *
+     * @return Chỗ nghe vừa ghi.
+     */
+    private fun savedPlace(): ListeningPlace {
+        val saved = argumentCaptor<ListeningPlace>()
+        verifyBlocking(listeningPlaces, timeout(WAIT_MS)) { save(saved.capture()) }
+        return saved.lastValue
+    }
+
+    /** Bấm dừng gọi clear() ngay sau khi lưu: vị trí giữa chương vẫn phải được ghi, và không đụng chỗ đọc. */
     @Test
-    fun `listening position survives clearing the session right after saving`() {
+    fun `listening position survives clearing the session and never touches reading progress`() {
         val coordinator = preparedCoordinator(onlineNovelId = null)
         val position = requireNotNull(TtsListeningPosition.of(BOOK_ID, 2, chunks, currentIndex = 1))
 
-        assertTrue(coordinator.saveListeningPosition(position, ReadingProgressSyncTrigger.IMMEDIATE))
+        assertTrue(coordinator.saveListeningPosition(position))
         coordinator.clear()
 
-        val saved = argumentCaptor<ReadingProgress>()
-        verifyBlocking(bookRepository, timeout(WAIT_MS)) { saveReadingProgress(saved.capture()) }
-        assertEquals(2, saved.firstValue.chapterIndex)
-        assertEquals("epubpro:paragraph:1", saved.firstValue.currentCfi)
-        assertTrue(saved.firstValue.progressPercentage > 0.5f)
-        assertTrue(saved.firstValue.progressPercentage < 0.75f)
-        verify(syncCoordinator, never()).scheduleSync(any(), any())
+        val saved = savedPlace()
+        assertEquals(BookPoint(2, 1), saved.point)
+        assertEquals(4, saved.totalChapters)
+        assertTrue(saved.bookProgress > 0.5f)
+        assertTrue(saved.bookProgress < 0.75f)
+        verifyBlocking(bookRepository, never()) { saveReadingProgress(any()) }
     }
 
-    /** Sách gắn truyện online phải gửi kèm mốc đoạn web và tiến độ trong chương. */
+    /** Lần lưu định kỳ sau khi mở lại không được làm mất chỗ bật hẹn giờ mà người nghe chưa kịp dùng. */
     @Test
-    fun `online book syncs web paragraph anchor of the spoken sentence`() {
-        val coordinator = preparedCoordinator(onlineNovelId = "novel-1")
-        val position = requireNotNull(TtsListeningPosition.of(BOOK_ID, 2, chunks, currentIndex = 2))
+    fun `saving while listening keeps the stored sleep timer start`() {
+        val timerStart = BookPoint(1, 5)
+        val coordinator = preparedCoordinator(onlineNovelId = null)
+        listeningPlaces.stub {
+            onBlocking { get(BOOK_ID) } doReturn ListeningPlace(BOOK_ID, BookPoint(2, 0), 0.5f, 4, 1L, timerStart)
+        }
+        val position = requireNotNull(TtsListeningPosition.of(BOOK_ID, 2, chunks, currentIndex = 1))
 
-        assertTrue(coordinator.saveListeningPosition(position, ReadingProgressSyncTrigger.DEBOUNCED))
+        coordinator.saveListeningPosition(position)
 
-        val payload = argumentCaptor<ReadingProgressSyncPayload>()
-        verify(syncCoordinator, timeout(WAIT_MS))
-            .scheduleSync(payload.capture(), eq(ReadingProgressSyncTrigger.DEBOUNCED))
-        assertEquals(1, payload.firstValue.paragraphIndex)
-        assertEquals(0.5f, requireNotNull(payload.firstValue.paragraphOffset), 0.05f)
-        assertEquals(position.chapterFraction, payload.firstValue.chapterProgress, 0.0001f)
+        assertEquals(timerStart, savedPlace().sleepTimerStart)
+    }
+
+    @Test
+    fun `stopping by the sleep timer stores where it was set`() {
+        val coordinator = preparedCoordinator(onlineNovelId = null)
+        val position = requireNotNull(TtsListeningPosition.of(BOOK_ID, 2, chunks, currentIndex = 1))
+
+        coordinator.saveListeningPosition(position, sleepTimerStart = BookPoint(1, 7))
+
+        assertEquals(BookPoint(1, 7), savedPlace().sleepTimerStart)
     }
 
     /** Phiên đang giữ sách khác thì không được ghi vị trí của sách này vào nhầm sách. */
@@ -125,7 +142,7 @@ class TtsChapterPlaybackCoordinatorTest {
         val coordinator = preparedCoordinator(onlineNovelId = null)
         val position = requireNotNull(TtsListeningPosition.of("other-book", 0, chunks, currentIndex = 1))
 
-        assertFalse(coordinator.saveListeningPosition(position, ReadingProgressSyncTrigger.IMMEDIATE))
+        assertFalse(coordinator.saveListeningPosition(position))
     }
 
     private companion object {

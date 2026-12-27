@@ -327,7 +327,7 @@ enum class SleepTimerOption(val minutes: Int) {
     MIN_45(45),
     MIN_60(60),
 
-    /** Dừng khi đọc xong chương đang nghe. */
+    /** Dừng khi đọc xong một số chương, tính cả chương đang nghe. */
     END_OF_CHAPTER(0)
 }
 
@@ -337,9 +337,17 @@ enum class SleepTimerOption(val minutes: Int) {
  * @property option Lựa chọn hiện tại.
  * @property remainingSeconds Số giây còn lại, chỉ có nghĩa với lựa chọn tính theo phút.
  * @property isFinishingSentence `true` khi đã hết giờ và chỉ còn đọc nốt câu dở.
+ * @property remainingChapters Số chương còn được nghe tính cả chương hiện tại, chỉ có nghĩa với
+ *   [SleepTimerOption.END_OF_CHAPTER].
  */
 data class SleepTimerState(
     val option: SleepTimerOption = SleepTimerOption.OFF,
     val remainingSeconds: Int = 0,
-    val isFinishingSentence: Boolean = false
-)
+    val isFinishingSentence: Boolean = false,
+    val remainingChapters: Int = 0
+) {
+    companion object {
+        /** Số chương nhiều nhất hẹn được trong một lần. */
+        const val MAX_CHAPTERS = 99
+    }
+}

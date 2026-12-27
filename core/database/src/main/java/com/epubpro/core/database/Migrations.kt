@@ -242,3 +242,33 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         )
     }
 }
+
+/**
+ * Thêm bảng chỗ nghe dở, tách khỏi tiến độ đọc. Không chép gì từ `reading_progress`: sách chưa có dòng nào ở bảng mới
+ * thì nghe tiếp từ chỗ đọc, đúng như trước khi tách.
+ *
+ * Không có khóa ngoại tới `books` vì truyện online chưa tải về cũng có chỗ nghe.
+ *
+ * @param db Cơ sở dữ liệu SQLite cần nâng cấp.
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `listening_places` (
+                `bookId` TEXT NOT NULL,
+                `chapterIndex` INTEGER NOT NULL,
+                `paragraphIndex` INTEGER NOT NULL,
+                `paragraphFraction` REAL NOT NULL,
+                `bookProgress` REAL NOT NULL,
+                `totalChapters` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                `timerChapterIndex` INTEGER,
+                `timerParagraphIndex` INTEGER,
+                `timerParagraphFraction` REAL,
+                PRIMARY KEY(`bookId`)
+            )
+            """.trimIndent()
+        )
+    }
+}

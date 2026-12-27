@@ -4,25 +4,33 @@ import android.content.Context
 import android.net.Uri
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.storage.BookVoiceCastStore
+import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.InMemoryPreferences
 import com.epubpro.core.storage.ReaderPreferencesManager
+import com.epubpro.core.storage.TtsPreferencesManager
 import com.epubpro.core.storage.WebNovelSource
 import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.domain.model.AiRule
 import com.epubpro.domain.model.AiRuleAction
 import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.BookVoiceProfile
 import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.CharacterVoice
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ListeningPlace
 import com.epubpro.domain.model.ReaderThemeMode
 import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookmarkRepository
+import com.epubpro.domain.repository.ListeningPlaceRepository
 import com.epubpro.domain.repository.SearchRepository
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -76,6 +84,8 @@ class LibraryBackupArchiveTest {
         val sources = WebNovelSourceStore(context)
         val edited = EditedBookStore(context)
         val voices = BookVoiceCastStore(context)
+        val profiles = BookVoiceProfileStore(context, TtsPreferencesManager(context))
+        val listening = mutableMapOf<String, ListeningPlace>()
         val archive: LibraryBackupArchive
 
         init {
@@ -85,7 +95,13 @@ class LibraryBackupArchiveTest {
             val search = mock<SearchRepository>()
             val engine = mock<EpubEngine>()
             val storage = mock<EpubStorageManager>()
+            val listeningRepository = mock<ListeningPlaceRepository>()
             runBlocking {
+                whenever(listeningRepository.observeAll()).doAnswer { flowOf(listening.values.toList()) }
+                whenever(listeningRepository.get(any())).doAnswer { listening[it.getArgument(0)] }
+                whenever(listeningRepository.save(any())).doAnswer { call ->
+                    call.getArgument<ListeningPlace>(0).let { listening[it.bookId] = it }
+                }
                 whenever(bookRepository.getAllBooks()).doAnswer { flowOf(books.values.toList()) }
                 whenever(bookRepository.getBookById(any())).doAnswer { books[it.getArgument(0)] }
                 whenever(bookRepository.insertBook(any())).doAnswer { call ->
@@ -132,7 +148,7 @@ class LibraryBackupArchiveTest {
             }
             archive = LibraryBackupArchive(
                 bookRepository, bookmarkRepository, ruleRepository, search, settings, names, sources, mock(), storage, engine,
-                edited, voices
+                edited, voices, listeningRepository, profiles
             )
         }
 
@@ -221,6 +237,64 @@ class LibraryBackupArchiveTest {
         assertEquals(WebNovelSource("https://x.vn/1", "https://x.vn/9", null), fresh.sources.get("a.epub"))
         assertEquals(old.settings.getSettings(), fresh.settings.getSettings())
         assertEquals(listOf("quảng cáo"), fresh.settings.getFilterPreferences().rules.map { it.pattern })
+    }
+
+    /** Chỗ nghe, giọng và cách phát âm riêng của sách theo sách sang máy mới, kể cả khi sách ở đó mang mã khác. */
+    @Test
+    fun listeningDataFollowsTheBook() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A", title = "Tiên Nghịch")
+        old.addBook("b.epub", "B", title = "Cầu Ma")
+        old.listening["a.epub"] = listeningPlace("a.epub", 4, 500L)
+        old.listening["online:n1"] = listeningPlace("online:n1", 9, 500L)
+        val voice = BookVoiceProfile(speed = 1.5f, dialogueVoiceId = "")
+        old.profiles.put("a.epub", voice)
+        old.profiles.put("online:n1", voice)
+        val own = ContentFilterRule(pattern = "Klein", replacement = "Clai", isSpeechOnly = true, bookId = "a.epub")
+        val lost = own.copy(id = "x", pattern = "Cầu Ma", bookId = "b.epub")
+        val shared = own.copy(id = "y", pattern = "HP", replacement = "hát pê", bookId = null)
+        old.settings.saveFilterPreferences(ContentFilterPreferences(false, listOf(own, lost, shared), true))
+        val fresh = Device("moi")
+        fresh.addBook("nhap-lai.epub", "A", title = "tiên nghịch")
+        val bytes = old.backUp(includeFiles = false)
+
+        repeat(2) {
+            fresh.restore(bytes)
+
+            assertEquals(setOf("nhap-lai.epub", "online:n1"), fresh.listening.keys)
+            assertEquals(BookPoint(4, 7, 0.5f), fresh.listening.getValue("nhap-lai.epub").point)
+            assertEquals(mapOf("nhap-lai.epub" to voice, "online:n1" to voice), fresh.profiles.profiles.value)
+            val filter = fresh.settings.getFilterPreferences()
+            // Cách đọc riêng của sách không lấy lại được thì bỏ, không được biến thành cách đọc cho mọi sách.
+            assertEquals(
+                setOf("Klein" to "nhap-lai.epub", "HP" to null),
+                filter.rules.map { it.pattern to it.bookId }.toSet()
+            )
+            assertEquals(2, filter.rules.size)
+            assertTrue(filter.isPronunciationEnabled)
+            assertFalse(filter.isFilterEnabled)
+        }
+    }
+
+    /** Chỗ nghe mới hơn và giọng đã chọn trong máy được giữ; không chọn lấy cài đặt thì không đụng tới giọng. */
+    @Test
+    fun newerListeningPlaceAndChosenVoiceStay() {
+        val device = Device("may")
+        device.addBook("a.epub", "A")
+        device.listening["a.epub"] = listeningPlace("a.epub", 4, 500L)
+        device.profiles.put("a.epub", BookVoiceProfile(speed = 1.5f))
+        val bytes = device.backUp()
+        device.listening["a.epub"] = listeningPlace("a.epub", 8, 900L)
+        device.profiles.put("a.epub", BookVoiceProfile(speed = 2f))
+
+        device.restore(bytes)
+
+        assertEquals(8, device.listening.getValue("a.epub").point.chapterIndex)
+        assertEquals(2f, device.profiles.profiles.value.getValue("a.epub").speed)
+        val fresh = Device("moi")
+        fresh.restore(bytes, includeSettings = false)
+        assertEquals(4, fresh.listening.getValue("a.epub").point.chapterIndex)
+        assertTrue(fresh.profiles.profiles.value.isEmpty())
     }
 
     /** Khôi phục lại lần nữa không tạo sách hay dấu trang trùng, không kéo lùi chỗ đọc và không đè cài đặt khi không chọn. */
@@ -410,6 +484,17 @@ class LibraryBackupArchiveTest {
             manager.finished()
         )
     }
+
+    /**
+     * Tạo chỗ nghe ở giữa đoạn 7.
+     *
+     * @param bookId Mã sách.
+     * @param chapter Chương.
+     * @param updatedAt Thời điểm lưu.
+     * @return Chỗ nghe.
+     */
+    private fun listeningPlace(bookId: String, chapter: Int, updatedAt: Long) =
+        ListeningPlace(bookId, BookPoint(chapter, 7, 0.5f), 0.25f, 50, updatedAt, BookPoint(chapter, 2))
 
     /** Chờ việc chạy nền xong rồi trả về trạng thái cuối. */
     private fun LibraryBackupManager.finished(): LibraryBackupState = runBlocking {

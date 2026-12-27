@@ -177,12 +177,21 @@ class ReadingFinderTest {
         val kept = preferences.withReadingRules(chosen, keepOldRules = true)
         val paused = preferences.withReadingRules(chosen, keepOldRules = false)
 
-        assertTrue(kept.isFilterEnabled)
+        assertTrue(kept.isPronunciationEnabled)
+        assertFalse(kept.isFilterEnabled)
         assertEquals(listOf("rác", "MP", "MP", "XP"), kept.rules.map { it.pattern })
         assertEquals(old.copy(replacement = "em pi", isEnabled = true), kept.rules[1])
         assertEquals(listOf(junk, display), listOf(kept.rules[0], kept.rules[2]))
         assertTrue(kept.rules.last().isSpeechOnly && kept.rules.last().isCaseSensitive)
-        assertEquals(listOf(false, true, false, true), paused.rules.map { it.isEnabled })
+        // Chỉ quy tắc phát âm cũ bị tắt, quy tắc đổi chữ trên trang không bị đụng tới.
+        assertEquals(listOf(true, true, true, true), paused.rules.map { it.isEnabled })
+        val other = ContentFilterRule(pattern = "DPS", isSpeechOnly = true)
+        val withOther = ContentFilterPreferences(false, listOf(junk, other))
+        assertEquals(1, withOther.rulesRevivedByEnabling(isSpeech = true))
+        assertEquals(
+            listOf(true, false, true, true),
+            withOther.withReadingRules(chosen, keepOldRules = false).rules.map { it.isEnabled }
+        )
 
         val loose = ContentFilterPreferences(rules = listOf(old.copy(isCaseSensitive = false)))
         assertTrue(loose.withReadingRules(chosen, keepOldRules = true).rules.first().isCaseSensitive)

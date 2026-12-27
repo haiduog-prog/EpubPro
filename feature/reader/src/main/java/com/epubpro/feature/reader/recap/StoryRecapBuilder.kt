@@ -44,10 +44,11 @@ data class StoryRecap(
      *
      * @param preferences Cấu hình lọc đầy đủ của người đọc (chưa qua [ContentFilterPreferences.forDisplay]).
      *        Câu trích đã qua quy tắc hiển thị nên ở đây chỉ áp quy tắc phát âm.
+     * @param bookId Sách đang đọc, để dùng cả từ điển phát âm riêng của sách.
      * @return Các phần cần đọc; câu quá dài được cắt vừa sức một lần đọc.
      */
-    fun spokenSentences(preferences: ContentFilterPreferences): List<String> =
-        spokenParts(sections.flatMap { it.sentences } + latest, preferences)
+    fun spokenSentences(preferences: ContentFilterPreferences, bookId: String? = null): List<String> =
+        spokenParts(sections.flatMap { it.sentences } + latest, preferences, bookId)
 }
 
 /**
@@ -55,10 +56,15 @@ data class StoryRecap(
  *
  * @param texts Các câu hoặc đoạn theo thứ tự.
  * @param preferences Cấu hình lọc đầy đủ của người đọc.
+ * @param bookId Sách đang đọc, để dùng cả từ điển phát âm riêng của sách.
  * @return Các phần cần đọc.
  */
-fun spokenParts(texts: List<String>, preferences: ContentFilterPreferences): List<String> {
-    val speechRules = preferences.forSpeech()
+fun spokenParts(
+    texts: List<String>,
+    preferences: ContentFilterPreferences,
+    bookId: String? = null
+): List<String> {
+    val speechRules = preferences.forSpeech(bookId)
     return texts.flatMap { TtsTextParser.splitTextForSpeech(ContentSanitizer.sanitize(it, speechRules)) }
 }
 

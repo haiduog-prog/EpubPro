@@ -11,9 +11,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -44,7 +48,9 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
  *
  * @param initialPattern Chuỗi văn bản gốc được lấy từ đoạn chọn (selection).
  * @param onDismiss Callback khi đóng BottomSheet.
- * @param onSaveRule Callback lưu quy tắc với từ gốc, từ thay thế, cờ Regex và cờ chỉ đổi cách phát âm.
+ * @param onSaveRule Callback lưu quy tắc với từ gốc, từ thay thế, cờ Regex, cờ chỉ đổi cách phát âm và cờ chỉ dùng
+ *   cho sách đang mở.
+ * @param onListen Đọc thử cách đọc đang nhập.
  * @param modifier Modifier tùy chỉnh cho Composable.
  * @param sheetState State điều khiển BottomSheet của Material3.
  */
@@ -53,7 +59,8 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 fun ReplaceTextBottomSheet(
     initialPattern: String,
     onDismiss: () -> Unit,
-    onSaveRule: (pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean) -> Unit,
+    onSaveRule: (pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean, isBookOnly: Boolean) -> Unit,
+    onListen: (String) -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
@@ -61,6 +68,7 @@ fun ReplaceTextBottomSheet(
     var replacement by remember { mutableStateOf("") }
     var isRegex by remember { mutableStateOf(false) }
     var isSpeechOnly by remember { mutableStateOf(false) }
+    var isBookOnly by remember { mutableStateOf(true) }
 
     val invalidRegexMessage = stringResource(R.string.content_filter_invalid_regex)
     val errorMessage = remember(pattern, isRegex) {
@@ -148,6 +156,18 @@ fun ReplaceTextBottomSheet(
                             fontSize = 14.sp
                         )
                     },
+                    trailingIcon = if (isSpeechOnly) {
+                        {
+                            IconButton(onClick = { onListen(replacement) }, enabled = replacement.isNotBlank()) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = stringResource(R.string.replace_text_listen)
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -158,27 +178,20 @@ fun ReplaceTextBottomSheet(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(value = isSpeechOnly, role = Role.Switch, onValueChange = { isSpeechOnly = it })
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.replace_text_speech_only_label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.replace_text_speech_only_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = isSpeechOnly, onCheckedChange = null)
+            SwitchRow(
+                label = stringResource(R.string.replace_text_speech_only_label),
+                description = stringResource(R.string.replace_text_speech_only_desc),
+                checked = isSpeechOnly,
+                onCheckedChange = { isSpeechOnly = it }
+            )
+
+            if (isSpeechOnly) {
+                SwitchRow(
+                    label = stringResource(R.string.replace_text_book_only_label),
+                    description = stringResource(R.string.replace_text_book_only_desc),
+                    checked = isBookOnly,
+                    onCheckedChange = { isBookOnly = it }
+                )
             }
 
             // Switch Regex
@@ -208,7 +221,7 @@ fun ReplaceTextBottomSheet(
             Button(
                 onClick = {
                     if (isInputValid) {
-                        onSaveRule(pattern.trim(), replacement, isRegex, isSpeechOnly)
+                        onSaveRule(pattern.trim(), replacement, isRegex, isSpeechOnly, isSpeechOnly && isBookOnly)
                         onDismiss()
                     }
                 },
@@ -226,5 +239,39 @@ fun ReplaceTextBottomSheet(
                 )
             }
         }
+    }
+}
+
+/**
+ * Một công tắc có giải thích ngắn; cả dòng bấm được.
+ *
+ * @param label Tên tùy chọn.
+ * @param description Giải thích.
+ * @param checked Trạng thái hiện tại.
+ * @param onCheckedChange Gọi khi người dùng đổi.
+ */
+@Composable
+private fun SwitchRow(label: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

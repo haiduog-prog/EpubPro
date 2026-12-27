@@ -228,6 +228,7 @@ fun OnlineChapterReaderScreen(
     // Flush tiến độ ngay khi app vào nền hoặc người dùng thoát màn hình đọc
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) viewModel.onReaderShown()
             if (event == Lifecycle.Event.ON_STOP) {
                 viewModel.flushProgress()
             }

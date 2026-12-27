@@ -81,16 +81,29 @@ class SpeechPlannerCastTest {
     @Test
     fun `name is read from the displayed text even when pronunciation changes it`() {
         val parts = SpeechPlanner.plan(
-            sentences = listOf("Clai nói: “Đi thôi.”"),
+            sentences = listOf("Klein nói: “Đi thôi.”"),
             index = 0,
             previousParagraph = emptyList(),
             settings = settings,
             cast = cast,
-            displaySentences = listOf("Klein nói: “Đi thôi.”"),
-            previousDisplayParagraph = emptyList()
+            speak = { it.replace("Klein", "Clai") }
         )
 
         assertEquals(listOf(TtsSpeechPart("Clai nói:"), TtsSpeechPart("“Đi thôi.”", "vieneu:klein")), parts)
+    }
+
+    @Test
+    fun `pronunciation rules do not change who speaks or what is dialogue`() {
+        val parts = SpeechPlanner.plan(
+            sentences = listOf("Klein nói: “Đi thôi.”"),
+            index = 0,
+            previousParagraph = emptyList(),
+            settings = settings,
+            cast = cast,
+            speak = { it.replace("nói:", "bảo rằng").replace("“", "").replace("”", "") }
+        )
+
+        assertEquals(listOf(TtsSpeechPart("Klein bảo rằng"), TtsSpeechPart("Đi thôi.", "vieneu:klein")), parts)
     }
 
     @Test

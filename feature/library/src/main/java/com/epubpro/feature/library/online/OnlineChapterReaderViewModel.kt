@@ -1,10 +1,12 @@
 package com.epubpro.feature.library.online
 
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.reader.tts.ListeningPageHold
 import com.epubpro.core.reader.tts.NowListeningMonitor
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.network.ReadingProgressSyncManager
@@ -21,6 +23,7 @@ import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
@@ -165,7 +168,19 @@ class OnlineChapterReaderViewModel @Inject constructor(
     @Volatile
     private var chapterAlreadyRecorded: Boolean = false
 
+    /** Không cho chương do giọng đọc mở và trang do giọng đọc cuộn ghi đè chỗ đang đọc. */
+    private val listeningPageHold = ListeningPageHold<Pair<Int, Float>>(SystemClock::elapsedRealtime)
+
     init {
+        viewModelScope.launch {
+            nowListeningMonitor.session.collect { session ->
+                val playerState = session?.takeIf { it.bookId == onlineBookId }?.playerState
+                listeningPageHold.onSpeakingChanged(
+                    playerState is TtsPlayerState.Playing || playerState is TtsPlayerState.Preparing ||
+                        playerState is TtsPlayerState.Loading
+                )
+            }
+        }
         restoreSavedScrollPosition()
         loadContent("translated")
         enqueueOriginalForBookBible()
@@ -214,7 +229,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
         openingHandled = true
         viewModelScope.launch {
             withTimeoutOrNull(OPEN_SYNC_WAIT_MS) { restoreJob?.join() }
-            if (chapterAlreadyRecorded || userHasScrolled) return@launch
+            if (chapterAlreadyRecorded || userHasScrolled || isPageHeldByListening()) return@launch
             persistProgress(
                 scrollTop = latestScrollTop,
                 scrollProgress = latestScrollProgress,
@@ -251,6 +266,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
         latestScrollTop = safeScrollTop
         latestScrollProgress = clamped
         latestAnchor = anchor?.takeIf { _uiState.value.supportsParagraphAnchor }
+        if (isPageHeldByListening()) return
 
         val significantDelta = abs(clamped - lastSavedScrollProgress) >= MIN_SCROLL_SAVE_DELTA ||
             abs(safeScrollTop - lastSavedScrollTop) >= MIN_SCROLL_TOP_DELTA_PX ||
@@ -260,6 +276,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
         scrollSaveJob?.cancel()
         scrollSaveJob = viewModelScope.launch {
             delay(LOCAL_SCROLL_DEBOUNCE_MS)
+            if (isPageHeldByListening()) return@launch
             persistProgress(
                 scrollTop = latestScrollTop,
                 scrollProgress = latestScrollProgress,
@@ -269,11 +286,22 @@ class OnlineChapterReaderViewModel @Inject constructor(
     }
 
     /**
+     * Cho biết trang đang hiện có phải do giọng đọc đưa tới không; nếu phải thì không ghi làm chỗ đọc.
+     *
+     * @return `true` khi không được lưu.
+     */
+    private fun isPageHeldByListening(): Boolean =
+        listeningPageHold.isHeld(latestScrollTop to latestScrollProgress)
+
+    /** Màn đọc hiện ra hoặc hiện lại sau khi ở nền: chỗ giọng đọc cuộn tới lúc này mới báo về, chưa được ghi ngay. */
+    fun onReaderShown() = listeningPageHold.onScreenShown()
+
+    /**
      * Lưu và đẩy đồng bộ ngay vị trí đọc cuối cùng trên scope toàn ứng dụng khi rời màn hình
      * hoặc ứng dụng đi vào nền (`ON_STOP` / `onDispose`).
      */
     fun flushProgress() {
-        if (!contentLoadedSuccessfully || hasLeftChapter) return
+        if (!contentLoadedSuccessfully || hasLeftChapter || isPageHeldByListening()) return
         scrollSaveJob?.cancel()
         // Chưa cuộn kể từ lần lưu trước: lưu lại sẽ đóng dấu thời gian mới cho vị trí cũ và đè tiến độ
         // mới hơn đọc ở thiết bị khác.

@@ -149,7 +149,7 @@ class JunkLineFinderTest {
             JunkSuggestion("Cầu phiếu", false, "Cầu phiếu", 1, 1, JunkKind.PROMO),
             JunkSuggestion("""Phiếu \d+""", true, "Phiếu 1", 1, 1, JunkKind.PROMO)
         )
-        assertEquals(1, old.rulesRevivedByEnabling())
+        assertEquals(1, old.rulesRevivedByEnabling(isSpeech = false))
 
         val kept = old.withJunkRules(chosen, keepOldRules = true)
         val paused = old.withJunkRules(chosen, keepOldRules = false)
@@ -159,6 +159,6 @@ class JunkLineFinderTest {
         assertEquals(listOf(true, false, true, true), kept.rules.map { it.isEnabled })
         assertEquals(listOf(false, false, true, true), paused.rules.map { it.isEnabled })
         assertTrue(paused.rules.last().isWholeParagraph && paused.rules.last().isRegex)
-        assertEquals(0, paused.rulesRevivedByEnabling())
+        assertEquals(0, paused.rulesRevivedByEnabling(isSpeech = false))
     }
 }

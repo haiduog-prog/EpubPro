@@ -1,5 +1,17 @@
 package com.epubpro.feature.reader.tts
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.ListeningPlace
 import android.content.res.Configuration
 import android.text.format.DateUtils.formatElapsedTime
 import androidx.compose.foundation.background
@@ -76,8 +88,9 @@ import kotlinx.coroutines.delay
  * @param onOpenHistory Mở lịch sử nghe; `null` để ẩn nút khi nguồn đọc không lưu lịch sử nghe.
  * @param onOpenCast Mở bảng giọng nhân vật; `null` để ẩn nút khi nguồn đọc chưa hỗ trợ giọng nhân vật.
  * @param onOpenSetup Mở phần thiết lập giọng đọc.
- * @param onSelectSleepTimer Đặt hẹn giờ.
+ * @param onSelectSleepTimer Đặt hẹn giờ; số chương chỉ có nghĩa với [SleepTimerOption.END_OF_CHAPTER].
  * @param onSeek Nhảy tới một thời điểm trong chương, tính bằng mili giây.
+ * @param suggestions Các chỗ mời nghe tiếp, hiện ngay trong thẻ câu đang đọc.
  */
 @Composable
 fun TtsAudioPlayerScreen(
@@ -98,9 +111,10 @@ fun TtsAudioPlayerScreen(
     onNextChapter: () -> Unit,
     onOpenHistory: (() -> Unit)? = null,
     onOpenSetup: () -> Unit,
-    onSelectSleepTimer: (SleepTimerOption) -> Unit,
+    onSelectSleepTimer: (option: SleepTimerOption, chapters: Int) -> Unit,
     onSeek: (positionMs: Long) -> Unit,
-    onOpenCast: (() -> Unit)? = null
+    onOpenCast: (() -> Unit)? = null,
+    suggestions: List<PlayerSuggestion> = emptyList()
 ) {
     val controls: @Composable () -> Unit = {
         ChapterSwitcher(
@@ -131,7 +145,13 @@ fun TtsAudioPlayerScreen(
         )
     }
     val sentence: @Composable (Modifier) -> Unit = { modifier ->
-        SentenceCard(playerState = playerState, onRetry = onPlayPause, onChooseVoice = onOpenSetup, modifier = modifier)
+        SentenceCard(
+            playerState = playerState,
+            onRetry = onPlayPause,
+            onChooseVoice = onOpenSetup,
+            suggestions = suggestions,
+            modifier = modifier
+        )
     }
 
     BoxWithConstraints(
@@ -188,11 +208,58 @@ fun TtsAudioPlayerScreen(
 }
 
 /**
+ * Một chỗ mời nghe tiếp trong màn nghe.
+ *
+ * @property labelRes Câu mời, có một chỗ trống cho tên chương.
+ * @property chapterTitle Tên chương của chỗ đó.
+ * @property onClick Nghe từ chỗ đó.
+ */
+class PlayerSuggestion(
+    @StringRes val labelRes: Int,
+    val chapterTitle: String,
+    val onClick: () -> Unit
+)
+
+/**
+ * Lập các lời mời nghe tiếp từ chỗ nghe dở đã lưu.
+ *
+ * @param place Chỗ nghe dở, `null` khi chưa nghe lần nào.
+ * @param totalChapters Số chương sách đang có.
+ * @param isIdle `true` khi không có phiên nghe nào của sách này.
+ * @param isAtPlace Cho biết trang đang hiện có ở ngay chỗ nghe dở không, khi đó bấm phát là đủ.
+ * @param chapterTitleOf Lấy tên chương theo chỉ số.
+ * @param onListen Nghe từ chỗ nghe dở.
+ * @param onListenFromTimerStart Nghe lại từ lúc bật hẹn giờ.
+ * @return Lời mời theo thứ tự hiện; rỗng khi không có gì để mời.
+ */
+internal fun playerSuggestions(
+    place: ListeningPlace?,
+    totalChapters: Int,
+    isIdle: Boolean,
+    isAtPlace: (BookPoint) -> Boolean,
+    chapterTitleOf: (Int) -> String,
+    onListen: (BookPoint) -> Unit,
+    onListenFromTimerStart: (BookPoint) -> Unit
+): List<PlayerSuggestion> = buildList {
+    val point = place?.resumePoint(totalChapters)
+    if (isIdle && point != null && !isAtPlace(point)) {
+        add(PlayerSuggestion(R.string.tts_player_continue_place, chapterTitleOf(point.chapterIndex)) { onListen(point) })
+    }
+    val timerStart = place?.sleepTimerStart
+    if (timerStart != null && timerStart.chapterIndex in 0 until totalChapters) {
+        add(PlayerSuggestion(R.string.tts_player_from_timer, chapterTitleOf(timerStart.chapterIndex)) {
+            onListenFromTimerStart(timerStart)
+        })
+    }
+}
+
+/**
  * Thẻ câu đang đọc, hoặc lý do lỗi khi giọng đọc hỏng.
  *
  * @param playerState Trạng thái giọng đọc.
  * @param onRetry Đọc lại từ đúng chỗ đang nghe.
  * @param onChooseVoice Mở phần thiết lập giọng đọc.
+ * @param suggestions Các chỗ mời nghe tiếp, nằm dưới câu đang đọc.
  * @param modifier Kích thước của thẻ.
  */
 @Composable
@@ -200,6 +267,7 @@ private fun SentenceCard(
     playerState: TtsPlayerState,
     onRetry: () -> Unit,
     onChooseVoice: () -> Unit,
+    suggestions: List<PlayerSuggestion>,
     modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -269,6 +337,21 @@ private fun SentenceCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             FittedSentence(text = currentText, modifier = Modifier.weight(1f).fillMaxWidth())
+
+            suggestions.forEach { suggestion ->
+                TextButton(
+                    onClick = suggestion.onClick,
+                    contentPadding = PaddingValues(horizontal = 0.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(suggestion.labelRes, suggestion.chapterTitle),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }
@@ -542,7 +625,7 @@ private fun QuickActions(
     isAiVoice: Boolean,
     sleepTimer: SleepTimerState,
     onOpenSetup: () -> Unit,
-    onSelectSleepTimer: (SleepTimerOption) -> Unit
+    onSelectSleepTimer: (option: SleepTimerOption, chapters: Int) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -719,14 +802,15 @@ private fun QuickAction(
 }
 
 /**
- * Nút hẹn giờ tắt: hiện thời gian còn lại khi đang hẹn, bấm để chọn mức khác.
+ * Nút hẹn giờ tắt: hiện thời gian hoặc số chương còn lại khi đang hẹn, bấm để chọn mức khác.
  *
  * @param state Hẹn giờ đang chạy.
- * @param onSelect Đặt mức mới.
+ * @param onSelect Đặt mức mới; số chương chỉ có nghĩa với [SleepTimerOption.END_OF_CHAPTER].
  */
 @Composable
-private fun SleepTimerButton(state: SleepTimerState, onSelect: (SleepTimerOption) -> Unit) {
+private fun SleepTimerButton(state: SleepTimerState, onSelect: (option: SleepTimerOption, chapters: Int) -> Unit) {
     var showMenu by remember { mutableStateOf(false) }
+    var showChapterDialog by rememberSaveable { mutableStateOf(false) }
     val isActive = state.option != SleepTimerOption.OFF
     Box {
         QuickAction(
@@ -735,7 +819,7 @@ private fun SleepTimerButton(state: SleepTimerState, onSelect: (SleepTimerOption
             label = when {
                 !isActive -> stringResource(R.string.tts_sleep_timer)
                 state.isFinishingSentence -> stringResource(R.string.tts_sleep_timer_finishing)
-                state.option == SleepTimerOption.END_OF_CHAPTER -> sleepTimerLabel(state.option)
+                state.option == SleepTimerOption.END_OF_CHAPTER -> sleepTimerLabel(state.option, state.remainingChapters)
                 else -> formatElapsedTime(state.remainingSeconds.toLong())
             },
             iconTint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -743,14 +827,14 @@ private fun SleepTimerButton(state: SleepTimerState, onSelect: (SleepTimerOption
         )
 
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-            SleepTimerOption.entries.forEach { option ->
-                val isSelected = isActive && option == state.option
+            SLEEP_TIMER_CHOICES.forEach { (option, chapters) ->
+                val isSelected = isActive && option == state.option && chapters == state.remainingChapters
                 DropdownMenuItem(
-                    text = { Text(sleepTimerLabel(option)) },
+                    text = { Text(sleepTimerLabel(option, chapters)) },
                     enabled = isActive || option != SleepTimerOption.OFF,
                     onClick = {
                         showMenu = false
-                        onSelect(option)
+                        onSelect(option, chapters)
                     },
                     trailingIcon = if (isSelected) {
                         { Icon(imageVector = Icons.Default.Check, contentDescription = null) }
@@ -760,22 +844,82 @@ private fun SleepTimerButton(state: SleepTimerState, onSelect: (SleepTimerOption
                     modifier = Modifier.semantics { selected = isSelected }
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.tts_sleep_timer_custom_chapters)) },
+                onClick = {
+                    showMenu = false
+                    showChapterDialog = true
+                }
+            )
         }
+    }
+    if (showChapterDialog) {
+        SleepChaptersDialog(
+            onConfirm = { chapters ->
+                showChapterDialog = false
+                onSelect(SleepTimerOption.END_OF_CHAPTER, chapters)
+            },
+            onDismiss = { showChapterDialog = false }
+        )
     }
 }
 
 /**
- * Tên của một mức hẹn giờ trong bảng chọn.
+ * Hộp nhập số chương muốn nghe trước khi tự dừng.
+ *
+ * @param onConfirm Nhận số chương hợp lệ, tính cả chương đang nghe.
+ * @param onDismiss Đóng hộp mà không đổi gì.
+ */
+@Composable
+private fun SleepChaptersDialog(onConfirm: (Int) -> Unit, onDismiss: () -> Unit) {
+    var input by rememberSaveable { mutableStateOf("") }
+    val chapters = input.toIntOrNull()?.takeIf { it in 1..SleepTimerState.MAX_CHAPTERS }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tts_sleep_timer_custom_title)) },
+        text = {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { text -> if (text.length <= 2 && text.all { it in '0'..'9' }) input = text },
+                label = { Text(stringResource(R.string.tts_sleep_timer_custom_label)) },
+                supportingText = {
+                    Text(stringResource(R.string.tts_sleep_timer_custom_hint, SleepTimerState.MAX_CHAPTERS))
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { chapters?.let(onConfirm) })
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { chapters?.let(onConfirm) }, enabled = chapters != null) {
+                Text(stringResource(R.string.tts_sleep_timer_custom_set))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
+}
+
+/**
+ * Tên của một mức hẹn giờ.
  *
  * @param option Mức hẹn giờ.
+ * @param chapters Số chương còn được nghe, chỉ dùng với [SleepTimerOption.END_OF_CHAPTER].
  * @return Chữ hiển thị.
  */
 @Composable
-private fun sleepTimerLabel(option: SleepTimerOption): String = when (option) {
-    SleepTimerOption.OFF -> stringResource(R.string.tts_sleep_timer_off)
-    SleepTimerOption.END_OF_CHAPTER -> stringResource(R.string.tts_sleep_timer_end_of_chapter)
-    else -> stringResource(R.string.tts_sleep_timer_minutes, option.minutes)
+private fun sleepTimerLabel(option: SleepTimerOption, chapters: Int): String = when {
+    option == SleepTimerOption.OFF -> stringResource(R.string.tts_sleep_timer_off)
+    option != SleepTimerOption.END_OF_CHAPTER -> stringResource(R.string.tts_sleep_timer_minutes, option.minutes)
+    chapters <= 1 -> stringResource(R.string.tts_sleep_timer_end_of_chapter)
+    else -> stringResource(R.string.tts_sleep_timer_chapters, chapters)
 }
+
+/** Các mức trong bảng chọn, kèm số chương; mức tính theo phút thì số chương là `0`. */
+private val SLEEP_TIMER_CHOICES: List<Pair<SleepTimerOption, Int>> =
+    SleepTimerOption.entries.filter { it != SleepTimerOption.END_OF_CHAPTER }.map { it to 0 } +
+        listOf(1, 2, 3, 5).map { SleepTimerOption.END_OF_CHAPTER to it }
 
 /** Thấp hơn mức này khi xoay ngang thì chia hai cột. */
 private val MIN_HEIGHT_FOR_ONE_COLUMN = 560.dp
@@ -868,9 +1012,12 @@ fun TtsAudioPlayerPreview() {
             onNextChapter = {},
             onOpenHistory = {},
             onOpenSetup = {},
-            onSelectSleepTimer = {},
+            onSelectSleepTimer = { _, _ -> },
             onSeek = {},
-            onOpenCast = {}
+            onOpenCast = {},
+            suggestions = listOf(
+                PlayerSuggestion(R.string.tts_player_from_timer, "Chương 105: Hắc hồ") {}
+            )
         )
     }
 }

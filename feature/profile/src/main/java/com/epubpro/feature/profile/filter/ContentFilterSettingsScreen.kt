@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -26,10 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -90,42 +93,20 @@ fun ContentFilterSettingsScreen(
                     ),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FilterAlt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.content_filter_master_title),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp
-                                )
-                                Text(
-                                    text = stringResource(R.string.content_filter_master_desc),
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = uiState.preferences.isFilterEnabled,
-                            onCheckedChange = viewModel::onToggleFilter
-                        )
-                    }
+                    MasterSwitchRow(
+                        icon = Icons.Default.FilterAlt,
+                        title = stringResource(R.string.content_filter_master_title),
+                        description = stringResource(R.string.content_filter_master_desc),
+                        checked = uiState.preferences.isFilterEnabled,
+                        onCheckedChange = viewModel::onToggleFilter
+                    )
+                    MasterSwitchRow(
+                        icon = Icons.Default.RecordVoiceOver,
+                        title = stringResource(R.string.content_filter_pronunciation_title),
+                        description = stringResource(R.string.content_filter_pronunciation_desc),
+                        checked = uiState.preferences.isPronunciationEnabled,
+                        onCheckedChange = viewModel::onTogglePronunciation
+                    )
                 }
             }
 
@@ -256,6 +237,7 @@ fun ContentFilterSettingsScreen(
             ) { rule ->
                 RuleItemRow(
                     rule = rule,
+                    bookTitle = rule.bookId?.let(uiState.bookTitles::get),
                     onToggle = { viewModel.onToggleRule(rule.id) },
                     onDelete = { viewModel.onDeleteRule(rule.id) },
                     onEdit = { viewModel.onStartEditRule(rule) }
@@ -268,6 +250,7 @@ fun ContentFilterSettingsScreen(
     uiState.editingRule?.let { ruleToEdit ->
         EditFilterRuleBottomSheet(
             rule = ruleToEdit,
+            bookTitle = ruleToEdit.bookId?.let(uiState.bookTitles::get),
             onDismiss = viewModel::onDismissEditRule,
             onSaveRule = { edited ->
                 viewModel.onSaveEditedRule(
@@ -277,12 +260,66 @@ fun ContentFilterSettingsScreen(
                     edited.isRegex,
                     edited.isSpeechOnly,
                     edited.isCaseSensitive,
-                    edited.isWholeParagraph
+                    edited.isWholeParagraph,
+                    isBookOnly = edited.bookId != null
                 )
             }
         )
     }
 }
+
+/**
+ * Một công tắc lớn ở đầu màn; cả dòng bấm được.
+ *
+ * @param icon Biểu tượng của phần này.
+ * @param title Tên phần.
+ * @param description Phần này đổi cái gì.
+ * @param checked Đang bật.
+ * @param onCheckedChange Gọi khi người dùng đổi.
+ */
+@Composable
+private fun MasterSwitchRow(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(28.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(text = description, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/**
+ * Nhãn cho biết quy tắc chỉ dùng cho sách nào.
+ *
+ * @param title Tên sách, hoặc `null` khi sách không còn trên kệ.
+ * @return Chữ của nhãn.
+ */
+@Composable
+private fun bookScopeLabel(title: String?): String =
+    if (title == null) {
+        stringResource(R.string.content_filter_unknown_book_badge)
+    } else {
+        stringResource(R.string.content_filter_book_badge, title)
+    }
 
 /**
  * Lời nhắc trong ô "Thay thế bằng" khi còn trống.
@@ -357,6 +394,7 @@ private fun OptionSwitchRow(label: String, description: String, checked: Boolean
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -380,6 +418,7 @@ private fun OptionSwitchRow(label: String, description: String, checked: Boolean
  * Hàng hiển thị một quy tắc lọc/thay thế trong danh sách.
  *
  * @param rule Quy tắc lọc/thay thế.
+ * @param bookTitle Tên sách khi quy tắc chỉ dùng cho một sách.
  * @param onToggle Callback bật/tắt quy tắc.
  * @param onDelete Callback xóa quy tắc.
  * @param onEdit Callback mở chỉnh sửa quy tắc.
@@ -387,6 +426,7 @@ private fun OptionSwitchRow(label: String, description: String, checked: Boolean
 @Composable
 private fun RuleItemRow(
     rule: ContentFilterRule,
+    bookTitle: String?,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
     onEdit: () -> Unit
@@ -462,6 +502,17 @@ private fun RuleItemRow(
                     )
                 }
 
+                if (rule.bookId != null) {
+                    Text(
+                        text = bookScopeLabel(bookTitle),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
                 if (rule.isCaseSensitive) {
                     Text(
                         text = stringResource(R.string.content_filter_case_badge),
@@ -521,6 +572,7 @@ private fun RuleItemRow(
  * BottomSheet chỉnh sửa một quy tắc lọc/thay thế nội dung.
  *
  * @param rule Quy tắc cần chỉnh sửa.
+ * @param bookTitle Tên sách khi quy tắc chỉ dùng cho một sách.
  * @param onDismiss Callback khi đóng BottomSheet.
  * @param onSaveRule Callback nhận quy tắc sau khi chỉnh sửa.
  */
@@ -528,6 +580,7 @@ private fun RuleItemRow(
 @Composable
 private fun EditFilterRuleBottomSheet(
     rule: ContentFilterRule,
+    bookTitle: String?,
     onDismiss: () -> Unit,
     onSaveRule: (ContentFilterRule) -> Unit
 ) {
@@ -537,7 +590,7 @@ private fun EditFilterRuleBottomSheet(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
-        EditFilterRuleContent(rule = rule, onSaveRule = onSaveRule)
+        EditFilterRuleContent(rule = rule, bookTitle = bookTitle, onSaveRule = onSaveRule)
     }
 }
 
@@ -545,16 +598,22 @@ private fun EditFilterRuleBottomSheet(
  * Nội dung cuộn được của bảng sửa quy tắc.
  *
  * @param rule Quy tắc cần chỉnh sửa.
+ * @param bookTitle Tên sách khi quy tắc chỉ dùng cho một sách.
  * @param onSaveRule Callback nhận quy tắc sau khi chỉnh sửa.
  */
 @Composable
-private fun EditFilterRuleContent(rule: ContentFilterRule, onSaveRule: (ContentFilterRule) -> Unit) {
+private fun EditFilterRuleContent(
+    rule: ContentFilterRule,
+    bookTitle: String?,
+    onSaveRule: (ContentFilterRule) -> Unit
+) {
     var pattern by remember(rule.pattern) { mutableStateOf(rule.pattern) }
     var replacement by remember(rule.replacement) { mutableStateOf(rule.replacement) }
     var isRegex by remember(rule.isRegex) { mutableStateOf(rule.isRegex) }
     var isSpeechOnly by remember(rule.isSpeechOnly) { mutableStateOf(rule.isSpeechOnly) }
     var isCaseSensitive by remember(rule.isCaseSensitive) { mutableStateOf(rule.isCaseSensitive) }
     var isWholeParagraph by remember(rule.isWholeParagraph) { mutableStateOf(rule.isWholeParagraph) }
+    var isBookOnly by remember(rule.bookId) { mutableStateOf(rule.bookId != null) }
 
     val invalidRegexMessage = stringResource(R.string.content_filter_invalid_regex)
     val errorMessage = remember(pattern, isRegex) {
@@ -617,6 +676,15 @@ private fun EditFilterRuleContent(rule: ContentFilterRule, onSaveRule: (ContentF
 
         SpeechOnlySwitchRow(checked = isSpeechOnly, onCheckedChange = { isSpeechOnly = it })
 
+        if (rule.bookId != null && isSpeechOnly) {
+            OptionSwitchRow(
+                label = bookScopeLabel(bookTitle),
+                description = stringResource(R.string.replace_text_book_only_desc),
+                checked = isBookOnly,
+                onCheckedChange = { isBookOnly = it }
+            )
+        }
+
         MatchOptionRows(
             isCaseSensitive = isCaseSensitive,
             onCaseSensitiveChange = { isCaseSensitive = it },
@@ -649,7 +717,8 @@ private fun EditFilterRuleContent(rule: ContentFilterRule, onSaveRule: (ContentF
                             isRegex = isRegex,
                             isSpeechOnly = isSpeechOnly,
                             isCaseSensitive = isCaseSensitive,
-                            isWholeParagraph = isWholeParagraph
+                            isWholeParagraph = isWholeParagraph,
+                            bookId = rule.bookId.takeIf { isBookOnly && isSpeechOnly }
                         )
                     )
                 }
@@ -668,7 +737,7 @@ private fun EditFilterRuleContent(rule: ContentFilterRule, onSaveRule: (ContentF
     }
 }
 
-/** Xem trước phần sửa một quy tắc cả đoạn. */
+/** Xem trước phần sửa một quy tắc phát âm riêng của sách. */
 @Preview(name = "Sáng 360dp", widthDp = 360)
 @Preview(name = "Tối 360dp", widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "Chữ 1.3x", widthDp = 360, fontScale = 1.3f)
@@ -677,7 +746,13 @@ fun EditFilterRulePreview() {
     EpubProTheme(darkTheme = isSystemInDarkTheme()) {
         Surface {
             EditFilterRuleContent(
-                rule = ContentFilterRule(pattern = "Cầu nguyệt phiếu!", isWholeParagraph = true),
+                rule = ContentFilterRule(
+                    pattern = "Klein",
+                    replacement = "Clai",
+                    isSpeechOnly = true,
+                    bookId = "book"
+                ),
+                bookTitle = "Quỷ Bí Chi Chủ: Hành trình của kẻ khờ",
                 onSaveRule = {}
             )
         }

@@ -62,13 +62,15 @@ data class ReadingSuggestion(
  *
  * @param filterPreferences Quy tắc hiện có; từ đã được quy tắc phát âm đổi thì không gợi ý.
  * @param dismissed Gợi ý người đọc đã bỏ qua của sách này.
+ * @param bookId Sách đang quét, để tính cả quy tắc phát âm riêng của sách.
  */
 class ReadingFinder(
     filterPreferences: ContentFilterPreferences,
-    dismissed: List<DismissedSuggestion> = emptyList()
+    dismissed: List<DismissedSuggestion> = emptyList(),
+    bookId: String? = null
 ) {
     private val displayRules = filterPreferences.forDisplay()
-    private val speechRules = filterPreferences.forSpeech()
+    private val speechRules = filterPreferences.forSpeech(bookId)
     private val dismissedKeys = dismissed.filter { it.isReading }.mapTo(HashSet()) { "${it.isRegex}:${it.pattern}" }
     private val groups = LinkedHashMap<String, Group>()
 

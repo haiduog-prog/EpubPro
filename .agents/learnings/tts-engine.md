@@ -581,3 +581,10 @@
 - **Đo trên S25+:** `BOSS`, `SKILL`, `WARNING` bị đánh vần từng chữ, viết thường thì đọc đúng; `EXP` "e ích phê", `CP` "cổ phần", `TP` "thành phố", `ko` "kâu", `j` "giây", chữ Hán bị bỏ im lặng. Số, ngày, La Mã, tên tiếng Anh, AI/HP/CEO/SSS đọc ổn.
 - **Cách xử lý:** `ReadingFinder` gợi ý quy tắc `isSpeechOnly + isCaseSensitive`. Mẫu `Lv` nuốt khoảng trắng trước số nên chữ thay thế phải có dấu cách cuối; màn sửa quy tắc tự thêm lại.
 - **Test:** `onChunkStart` của `VieNeuTurboTtsEngineWrapper` được gọi ngay trước khi ghi mảnh đầu, nên test phải chờ lần ghi, không so ngay.
+
+### Trang chỉ báo vị trí khi được vẽ, có thể rất lâu sau khi giọng đã dừng
+- **Ngày**: 2026-12-28
+- **Vấn đề**: Nghe lúc app chạy nền, hết hẹn giờ rồi mới mở lại app thì chỗ đọc bị ghi theo chỗ nghe.
+- **Root cause**: WebView không vẽ khi ẩn nên vị trí của trang do giọng đọc đưa tới chỉ báo về lúc màn hiện lại, quá thời gian chờ tính từ lúc giọng dừng.
+- **Fix**: `ListeningPageHold.onScreenShown()` gọi ở `ON_START` để giữ thêm khi trang vẫn ở chỗ giọng đọc đưa tới. Mọi đường ghi chỗ đọc phải qua `isPageHeldByListening`.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/ListeningPageHold.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/ReaderViewModel.kt`

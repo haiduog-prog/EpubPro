@@ -90,8 +90,44 @@ class TtsSleepTimerTest {
         timer.set(SleepTimerOption.END_OF_CHAPTER)
         advanceTimeBy(3_600_000); runCurrent()
 
-        assertTrue(timer.stopsAtChapterEnd)
+        assertTrue(timer.isActive)
         assertFalse(timer.stopsAfterSentence)
         assertEquals(0, stops)
+        assertTrue(timer.onChapterFinished(4))
+    }
+
+    @Test
+    fun stopsAfterTheChosenNumberOfChapters() = runTest {
+        val timer = timer()
+        timer.set(SleepTimerOption.END_OF_CHAPTER, chapters = 3)
+
+        assertFalse(timer.onChapterFinished(4))
+        assertEquals(2, timer.state.value.remainingChapters)
+        assertFalse(timer.onChapterFinished(5))
+        assertTrue(timer.onChapterFinished(6))
+    }
+
+    @Test
+    fun rereadingTheSameChapterEndCountsOnce() = runTest {
+        val timer = timer()
+        timer.set(SleepTimerOption.END_OF_CHAPTER, chapters = 2)
+
+        assertFalse(timer.onChapterFinished(4))
+        assertFalse(timer.onChapterFinished(4))
+        assertEquals(1, timer.state.value.remainingChapters)
+        assertTrue(timer.onChapterFinished(5))
+    }
+
+    @Test
+    fun chapterCountStaysInRangeAndMinutesIgnoreChapters() = runTest {
+        val timer = timer()
+        timer.set(SleepTimerOption.END_OF_CHAPTER, chapters = 0)
+        assertEquals(1, timer.state.value.remainingChapters)
+        timer.set(SleepTimerOption.END_OF_CHAPTER, chapters = 1_000)
+        assertEquals(SleepTimerState.MAX_CHAPTERS, timer.state.value.remainingChapters)
+
+        timer.set(SleepTimerOption.MIN_15, chapters = 3)
+        assertFalse(timer.onChapterFinished(4))
+        assertEquals(0, timer.state.value.remainingChapters)
     }
 }
