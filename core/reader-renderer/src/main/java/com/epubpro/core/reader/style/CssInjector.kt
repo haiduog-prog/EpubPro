@@ -330,6 +330,8 @@ object CssInjector {
                     put("replacement", rule.replacement)
                     put("isRegex", rule.isRegex)
                     put("isEnabled", rule.isEnabled)
+                    put("isCaseSensitive", rule.isCaseSensitive)
+                    put("isWholeParagraph", rule.isWholeParagraph)
                 }
                 rulesJsonArray.put(obj)
             }
@@ -598,11 +600,17 @@ object CssInjector {
                 }
 
                 // Đếm ký tự trong đoạn như khi gộp khoảng trắng (khớp cách app/server đếm độ dài đoạn web).
+                // Thẻ br tính là một khoảng trắng như TtsTextParser: đếm lệch là chặn sai chỗ và lộ chữ chưa đọc.
                 // stopNode/stopOffset: điểm cần đếm số ký tự đứng trước; targetCount: tìm điểm ứng với số ký tự này.
                 function walkParagraphText(paragraph, stopNode, stopOffset, targetCount) {
-                    var walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT, null);
+                    var walker = document.createTreeWalker(
+                        paragraph, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
                     var count = 0, previousSpace = true, before = -1, found = null, node;
                     while ((node = walker.nextNode())) {
+                        if (node.nodeType === 1) {
+                            if (node.tagName === 'BR' && !previousSpace) { count++; previousSpace = true; }
+                            continue;
+                        }
                         var data = node.data;
                         for (var i = 0; i < data.length; i++) {
                             if (node === stopNode && i === stopOffset) before = count;
@@ -676,6 +684,24 @@ object CssInjector {
                     var endPage = Math.max(startPage, Math.floor((anchorBounds.right - 1 + scrollX0) / pw) + 1);
                     if (preferredPage < startPage || preferredPage > endPage) return startPage;
                     return preferredPage;
+                }
+
+                // Đoạn bị bộ lọc xóa sạch thì ẩn hẳn và không có tọa độ: vị trí neo ở đó được dời sang đoạn còn hiện
+                // kế tiếp (không có thì đoạn trước), nếu không trang nhảy về đầu chương và dấu trang hiện khắp nơi.
+                function resolveVisibleAnchor(paragraphs, index, fraction) {
+                    var paragraph = paragraphs[index];
+                    if (!paragraph || paragraph.getClientRects().length) {
+                        return { paragraph: paragraph, fraction: fraction };
+                    }
+                    for (var next = index + 1; next < paragraphs.length; next++) {
+                        if (paragraphs[next].getClientRects().length) return { paragraph: paragraphs[next], fraction: 0 };
+                    }
+                    for (var previous = index - 1; previous >= 0; previous--) {
+                        if (paragraphs[previous].getClientRects().length) {
+                            return { paragraph: paragraphs[previous], fraction: 0 };
+                        }
+                    }
+                    return { paragraph: paragraph, fraction: fraction };
                 }
 
                 function notifyPositionChanged(paragraphIndex) {
@@ -962,13 +988,16 @@ object CssInjector {
                     var paragraphs = getEpubproTtsParagraphs();
                     var found = [];
                     places.forEach(function(place, index) {
-                        var paragraph = paragraphs[place[0]];
+                        var anchor = resolveVisibleAnchor(paragraphs, place[0], place[1]);
+                        var paragraph = anchor.paragraph;
                         if (!paragraph) return;
                         if (window.epubproIsHorizontal) {
-                            if (resolvePageForParagraphPosition(paragraph, place[1], 0) === currentPage) found.push(index);
+                            if (resolvePageForParagraphPosition(paragraph, anchor.fraction, 0) === currentPage) {
+                                found.push(index);
+                            }
                             return;
                         }
-                        var rect = getParagraphPointRect(paragraph, place[1]) || paragraph.getBoundingClientRect();
+                        var rect = getParagraphPointRect(paragraph, anchor.fraction) || paragraph.getBoundingClientRect();
                         if (rect.bottom > 0 && rect.top < window.innerHeight) found.push(index);
                     });
                     return found;
@@ -1031,11 +1060,12 @@ object CssInjector {
                                 measureTotalPages();
                                 // Giữ đoạn đang đọc thay vì số trang: đổi cỡ khung nhìn làm các trang chia lại.
                                 var resizeAnchor = lastVisibleParagraphIndex > 0
-                                    ? getEpubproTtsParagraphs()[lastVisibleParagraphIndex]
+                                    ? resolveVisibleAnchor(getEpubproTtsParagraphs(),
+                                        lastVisibleParagraphIndex, lastVisibleParagraphFraction)
                                     : null;
-                                if (resizeAnchor) {
+                                if (resizeAnchor && resizeAnchor.paragraph) {
                                     pageToRestore = resolvePageForParagraphPosition(
-                                        resizeAnchor, lastVisibleParagraphFraction, pageToRestore);
+                                        resizeAnchor.paragraph, resizeAnchor.fraction, pageToRestore);
                                     pinnedParagraphIndex = lastVisibleParagraphIndex;
                                     pinnedParagraphFraction = lastVisibleParagraphFraction;
                                 }
@@ -1058,15 +1088,18 @@ object CssInjector {
                         window.requestAnimationFrame(function() {
                             measureTotalPages();
                             var paragraphs = getEpubproTtsParagraphs();
-                            var anchor = paragraphs[Math.min(paragraphs.length - 1, Math.max(0, targetInitParagraph))];
+                            var initAnchor = resolveVisibleAnchor(paragraphs,
+                                Math.min(paragraphs.length - 1, Math.max(0, targetInitParagraph)),
+                                targetInitParagraphFraction);
+                            var anchor = initAnchor.paragraph;
                             if (anchor && (targetInitParagraph > 0 || targetInitParagraphFraction > 0)) {
                                 if (window.epubproIsHorizontal) {
                                     targetInitPage = resolvePageForParagraphPosition(
-                                        anchor, targetInitParagraphFraction, targetInitPage);
+                                        anchor, initAnchor.fraction, targetInitPage);
                                 } else {
                                     anchor.scrollIntoView({ block: 'start', behavior: 'auto' });
-                                    var pointRect = targetInitParagraphFraction > 0
-                                        ? getParagraphPointRect(anchor, targetInitParagraphFraction)
+                                    var pointRect = initAnchor.fraction > 0
+                                        ? getParagraphPointRect(anchor, initAnchor.fraction)
                                         : null;
                                     if (pointRect) window.scrollBy(0, pointRect.top);
                                 }
@@ -2064,6 +2097,57 @@ object CssInjector {
                     }
                 }
 
+                // Chuẩn hóa chữ trước khi so cả đoạn, giống WholeParagraphFilter phía giọng đọc.
+                function normalizeFilterParagraph(text) {
+                    return text.normalize('NFC').replace(/[\s\u200B\uFEFF]+/g, ' ').trim();
+                }
+
+                // Quy tắc cả đoạn neo ^...$ nên chỉ khớp khi toàn bộ đoạn trùng mẫu.
+                function compileWholeParagraphRule(rule) {
+                    var source = rule.isRegex
+                        ? rule.pattern.normalize('NFC').replace(/\u00A0/g, ' ')
+                        : normalizeFilterParagraph(rule.pattern).replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\${'$'}&');
+                    var flags = rule.isCaseSensitive ? '' : 'i';
+                    var anchored = '^(?:' + source + ')${'$'}';
+                    try {
+                        // Regex của người dùng giữ chế độ thường như quy tắc Regex một phần.
+                        return new RegExp(anchored, rule.isRegex ? flags : flags + 'u');
+                    } catch (error) {
+                        if (rule.isRegex) throw error;
+                        return new RegExp(anchored, flags);
+                    }
+                }
+
+                // Đoạn đã xóa hết chữ nhưng còn thẻ br hay thẻ định dạng vẫn chiếm một khoảng trống nên phải ẩn.
+                function hideEmptiedBlock(nodes) {
+                    var block = null;
+                    for (var i = 0; i < nodes.length && !block; i++) block = nodes[i].parentNode;
+                    // Bản xem trước chương kề chưa gắn vào trang nên không có display, phải xét theo tên thẻ.
+                    var inlineTags = /^(a|b|i|u|s|em|strong|span|font|small|big|sub|sup|mark|cite|q|code|ins|del|strike|abbr|label|tt|kbd|ruby)${'$'}/i;
+                    while (block && block.nodeType === 1 && block.tagName !== 'BODY') {
+                        var display = window.getComputedStyle(block).display;
+                        if (display ? display !== 'inline' : !inlineTags.test(block.tagName)) break;
+                        block = block.parentNode;
+                    }
+                    if (!block || block.tagName === 'BODY' || block.nodeType !== 1 || block.textContent.trim()) return;
+                    if (block.querySelector('img, svg, image, picture, video, audio, table, hr')) return;
+                    block.style.setProperty('display', 'none', 'important');
+                }
+
+                // Cả đoạn thành chữ thay thế; thẻ bao quanh giữ nguyên nên chỉ số đoạn không đổi.
+                function replaceWholeParagraph(nodes, text, wholeRules) {
+                    var normalized = normalizeFilterParagraph(text);
+                    for (var i = 0; i < wholeRules.length; i++) {
+                        if (!wholeRules[i].regex.test(normalized)) continue;
+                        for (var j = 0; j < nodes.length; j++) {
+                            nodes[j].nodeValue = j === 0 ? wholeRules[i].replacement : '';
+                        }
+                        if (!wholeRules[i].replacement) hideEmptiedBlock(nodes);
+                        return true;
+                    }
+                    return false;
+                }
+
                 window.epubproApplyContentFilter = function(root) {
                     try {
                         root = root || document.body;
@@ -2074,13 +2158,28 @@ object CssInjector {
                         if (!isEnabled || !rules || rules.length === 0) return;
 
                         var activeRules = [];
+                        var wholeRules = [];
                         var detectPatterns = [];
+                        // Mẫu phân biệt hoa thường không gộp được vào phép dò bỏ qua hoa thường.
+                        var canDetect = true;
                         for (var i = 0; i < rules.length; i++) {
                             var r = rules[i];
                             if (!r.isEnabled || !r.pattern) continue;
+                            if (r.isWholeParagraph) {
+                                try {
+                                    wholeRules.push({
+                                        regex: compileWholeParagraphRule(r), replacement: r.replacement || ''
+                                    });
+                                } catch (wholeError) {
+                                    dbg('FILTER_RULE_ERROR', wholeError.toString());
+                                }
+                                continue;
+                            }
+                            var flags = r.isCaseSensitive ? 'g' : 'gi';
+                            if (r.isCaseSensitive) canDetect = false;
                             if (r.isRegex) {
                                 try {
-                                    var regex = new RegExp(r.pattern, 'gi');
+                                    var regex = new RegExp(r.pattern, flags);
                                     activeRules.push({ regex: regex, replacement: r.replacement || '' });
                                     detectPatterns.push('(?:' + r.pattern + ')');
                                 } catch (regexError) {
@@ -2098,20 +2197,20 @@ object CssInjector {
                                     (isFilterWordChar(chars[chars.length - 1]) ? FILTER_WORD_END : '');
                                 var regex;
                                 try {
-                                    regex = new RegExp(wordPattern, 'giu');
+                                    regex = new RegExp(wordPattern, flags + 'u');
                                     detectPatterns.push('(?:' + wordPattern + ')');
                                 } catch (wordRegexError) {
                                     // WebView quá cũ không hỗ trợ lookbehind/\p{...}: quay về khớp chuỗi như trước.
                                     dbg('FILTER_WORD_REGEX_ERR', wordRegexError.toString());
-                                    regex = new RegExp(escaped, 'gi');
+                                    regex = new RegExp(escaped, flags);
                                     detectPatterns.push('(?:' + escaped + ')');
                                 }
                                 activeRules.push({ regex: regex, replacement: r.replacement || '' });
                             }
                         }
-                        if (activeRules.length === 0) return;
+                        if (activeRules.length === 0 && wholeRules.length === 0) return;
                         var detectRegex = null;
-                        if (detectPatterns.length > 0) {
+                        if (canDetect && detectPatterns.length > 0) {
                             try {
                                 // Cờ 'u' để \p{...} của quy tắc thường có nghĩa. Regex người dùng nào
                                 // không hợp lệ ở chế độ 'u' sẽ rơi vào catch và dùng cách test từng rule.
@@ -2123,7 +2222,9 @@ object CssInjector {
 
                         if (root === document.body) originalChapterHtml = root.innerHTML;
                         var paragraphs = walkParagraphs(root, function(nodes, text) {
-                            if (detectRegex && !detectRegex.test(text)) return;
+                            // So cả đoạn trên chữ gốc, trước mọi quy tắc thay thế khác.
+                            if (replaceWholeParagraph(nodes, text, wholeRules)) return;
+                            if (activeRules.length === 0 || (detectRegex && !detectRegex.test(text))) return;
                             filterParagraph(nodes, text, activeRules);
                         });
                         if (root === document.body) filteredTtsParagraphs = paragraphs;

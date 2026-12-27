@@ -556,3 +556,9 @@
 - **Ngày**: 2026-11-25
 - **Chi tiết**: Tách 2 luồng chuyển chương: `onAdjacentChapterCommitted(direction)` cho DOM commit (không tăng `chapterReloadToken`) và `onNext/PreviousChapterRequested()` cho fallback/nút BottomBar/TOC (tăng `chapterReloadToken`). Khóa HTML WebView kết hợp `rawHtml.hashCode()`, `contentReloadKey()`, `filterPreferences.hashCode()` và `chapterReloadToken`, tiêu thụ `locallyCommittedHtmlKey` một lần, đồng thời gắn `sanitizedCurrent` với `htmlContent` nguồn để không nạp lại chương cũ trong lúc sanitize nền chưa xong. Khi vuốt biên mà thiếu preview, kéo đàn hồi + snap back rồi mới gọi fallback `PixelCopy`.
 - **Files liên quan**: `core/reader-renderer/src/main/java/com/epubpro/core/reader/bridge/ReaderJsBridge.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/webview/EpubProWebView.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/ReaderViewModel.kt`
+
+### Đoạn bị ẩn không có tọa độ
+- **Ngày**: 2026-12-26
+- **Chi tiết**: Đoạn bị lọc hết chữ thì `getClientRects()` rỗng và `getBoundingClientRect()` toàn số 0, nên neo vào đó làm trang nhảy về đầu chương và dấu trang khớp mọi trang. Mọi chỗ đổi chỉ số đoạn ra trang phải qua `resolveVisibleAnchor`.
+- **Kiểm tra nhanh**: chạy script của `CssInjector` bằng Edge headless được, nhưng phải thay `requestAnimationFrame` bằng `setTimeout`, nếu không `initLayout` không chạy.
+- **Files liên quan**: `core/reader-renderer/src/main/java/com/epubpro/core/reader/style/CssInjector.kt`

@@ -4,6 +4,8 @@ import com.epubpro.core.database.dao.IndexedChapterRow
 import com.epubpro.core.database.dao.IndexedChapterText
 import com.epubpro.core.database.dao.SearchDao
 import com.epubpro.core.database.entity.BookSearchEntity
+import com.epubpro.domain.model.IndexedChapter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -88,6 +90,43 @@ class SearchRepositoryImplTest {
         assertEquals(300, emissions.last().matches.size)
         assertTrue(emissions.last().reachedLimit)
         assertEquals(2, dao.readCount)
+    }
+
+    @Test
+    fun `reads indexed chapters of a range once each in story order`() = runBlocking {
+        val dao = FakeSearchDao(
+            listOf(
+                Triple("10", "Mười", "j"),
+                Triple("2", "Hai", "b"),
+                Triple("0", "Không", "a"),
+                Triple("2", "Hai", "b"),
+                Triple("3", "Ba", "c")
+            )
+        )
+
+        val chapters = SearchRepositoryImpl(dao).readIndexedChapters("book", 1..9).toList()
+
+        assertEquals(listOf(IndexedChapter(2, "Hai", "b"), IndexedChapter(3, "Ba", "c")), chapters)
+    }
+
+    @Test
+    fun `taking the first chapter does not read later batches`() = runBlocking {
+        val dao = FakeSearchDao(List(100) { Triple(it.toString(), "Chương $it", "chữ $it") })
+
+        val chapter = SearchRepositoryImpl(dao).readIndexedChapters("book", 0..99).first()
+
+        assertEquals(0, chapter.index)
+        assertEquals(1, dao.readCount)
+    }
+
+    @Test
+    fun `reads a very long chapter completely`() = runBlocking {
+        val text = "abc ".repeat(200_000) + "hết"
+        val dao = FakeSearchDao(listOf(Triple("0", "Cả truyện", text)))
+
+        val chapter = SearchRepositoryImpl(dao).readIndexedChapters("book", 0..0).toList().single()
+
+        assertEquals(text, chapter.text)
     }
 
     @Test

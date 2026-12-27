@@ -40,7 +40,7 @@ object TtsTextParser {
      * @param htmlContent HTML chương.
      * @return Chữ của từng đoạn, chưa gộp khoảng trắng.
      */
-    internal fun paragraphTexts(htmlContent: String): List<String> {
+    fun paragraphTexts(htmlContent: String): List<String> {
         val blockTagsSet = setOf("body", "section", "article", "main", "center", "td", "th", "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "div")
         val paragraphs = mutableListOf<String>()
         var currentBlock: org.jsoup.nodes.Element? = null

@@ -14,7 +14,9 @@ import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookmarkRepository
 import com.epubpro.domain.repository.SearchRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -104,11 +106,7 @@ class SearchRepositoryImpl @Inject constructor(
             emit(BookSearchProgress(isFinished = true))
             return@flow
         }
-        val chapters = searchDao.getIndexedChapters(bookId)
-            .mapNotNull { row -> row.chapterIndex.toIntOrNull()?.let { index -> index to row.rowId } }
-            // Lần đánh chỉ mục bị ngắt giữa chừng có thể ghi lại một chương hai lần.
-            .distinctBy { (index, _) -> index }
-            .sortedBy { (index, _) -> index }
+        val chapters = orderedChapters(bookId)
         if (chapters.isEmpty()) {
             emit(BookSearchProgress(isFinished = true, isIndexed = false))
             return@flow
@@ -116,8 +114,7 @@ class SearchRepositoryImpl @Inject constructor(
 
         val matches = mutableListOf<SearchResultItem>()
         for (batch in chapters.chunked(SEARCH_BATCH_SIZE)) {
-            val texts = searchDao.getChapterTexts(batch.map { it.second }, start = 1, length = TEXT_PART_LENGTH)
-                .associateBy { it.rowId }
+            val texts = readFirstParts(batch)
             for ((chapterIndex, rowId) in batch) {
                 val chapter = texts[rowId] ?: continue
                 val text = BookTextQuery.normalize(readRemainingText(chapter))
@@ -144,6 +141,43 @@ class SearchRepositoryImpl @Inject constructor(
             )
         )
     }.flowOn(Dispatchers.Default)
+
+    override fun readIndexedChapters(bookId: String, chapters: IntRange): Flow<IndexedChapter> = flow {
+        val wanted = orderedChapters(bookId).filter { (index, _) -> index in chapters }
+        for (batch in wanted.chunked(SEARCH_BATCH_SIZE)) {
+            val texts = readFirstParts(batch)
+            for ((chapterIndex, rowId) in batch) {
+                val chapter = texts[rowId] ?: continue
+                emit(IndexedChapter(chapterIndex, chapter.chapterTitle, readRemainingText(chapter)))
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        // Không đệm trước: nếu đệm, người thu dừng sớm vẫn bị đọc thêm các lô sau.
+        .buffer(Channel.RENDEZVOUS)
+
+    /**
+     * Liệt kê các chương đã lập chỉ mục theo thứ tự truyện, mỗi chương một dòng.
+     *
+     * @param bookId ID sách.
+     * @return Cặp chỉ số chương và `rowId` trong chỉ mục.
+     */
+    private suspend fun orderedChapters(bookId: String): List<Pair<Int, Long>> =
+        searchDao.getIndexedChapters(bookId)
+            .mapNotNull { row -> row.chapterIndex.toIntOrNull()?.let { index -> index to row.rowId } }
+            // Lần đánh chỉ mục bị ngắt giữa chừng có thể ghi lại một chương hai lần.
+            .distinctBy { (index, _) -> index }
+            .sortedBy { (index, _) -> index }
+
+    /**
+     * Đọc phần đầu của một lô chương.
+     *
+     * @param batch Cặp chỉ số chương và `rowId`.
+     * @return Phần đầu của từng chương theo `rowId`.
+     */
+    private suspend fun readFirstParts(batch: List<Pair<Int, Long>>): Map<Long, IndexedChapterText> =
+        searchDao.getChapterTexts(batch.map { it.second }, start = 1, length = TEXT_PART_LENGTH)
+            .associateBy { it.rowId }
 
     /**
      * Đọc nốt chương dài hơn một phần (sách gộp cả truyện vào một chương).

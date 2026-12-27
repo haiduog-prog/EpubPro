@@ -19,12 +19,17 @@ import androidx.core.content.ContextCompat
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.R as ReaderR
 import com.epubpro.core.reader.filter.ContentSanitizer
+import com.epubpro.core.reader.filter.WholeParagraphFilter
 import com.epubpro.core.reader.filter.SpokenTextCleaner
 import com.epubpro.core.reader.tts.bubble.TtsBubbleCommand
 import com.epubpro.core.reader.tts.bubble.TtsBubbleRuntime
 import com.epubpro.core.reader.tts.bubble.TtsBubbleUiModel
 import com.epubpro.core.reader.tts.notification.TtsPlaybackNotificationManager
 import com.epubpro.core.reader.tts.notification.TtsPlaybackNotificationModel
+import com.epubpro.core.reader.tts.scene.SceneMusicController
+import com.epubpro.core.reader.tts.scene.SceneMusicPlayer
+import com.epubpro.core.reader.tts.scene.sceneVoiceOf
+import com.epubpro.core.storage.SceneMusicStore
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.TtsBubblePreferencesManager
 import com.epubpro.core.storage.TtsBubblePowerMode
@@ -43,6 +48,8 @@ import com.epubpro.domain.model.SleepTimerState
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
+import com.epubpro.domain.model.CharacterVoice
+import com.epubpro.core.storage.BookVoiceCastStore
 import com.epubpro.domain.model.TtsSpeechPart
 import com.epubpro.domain.model.normalizedForPlayback
 import com.epubpro.domain.repository.BookRepository
@@ -100,8 +107,21 @@ class TtsService : Service() {
     lateinit var bookRepository: BookRepository
 
     @Inject
+    lateinit var bookVoiceCastStore: BookVoiceCastStore
+
+    @Inject
     lateinit var widgetStateStore: TtsWidgetStateStore
 
+    @Inject
+    lateinit var sceneMusicStore: SceneMusicStore
+
+    private lateinit var sceneMusic: SceneMusicController
+
+    /** Phiên đang đóng không phải do người nghe bấm dừng nên nhạc nền được nhỏ dần thay vì cắt. */
+    private var sceneMusicFadesWhenIdle = false
+
+    /** Bảng giọng nhân vật của sách đang nghe, giữ trong bộ nhớ để chia câu ngay trên main thread. */
+    private val voiceCast by lazy { TtsVoiceCast(serviceScope, bookVoiceCastStore::observe) }
     private val binder = TtsBinder()
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
@@ -111,9 +131,15 @@ class TtsService : Service() {
     /** Engine đang đọc thử; `null` khi không đọc thử. */
     private var previewEngine: TtsEngine? = null
     private var previewGeneration = 0
-    /** Chữ đã lọc của các đoạn trong chương đang nghe, chỉ đúng với [filteredParagraphsSource]. */
-    private val filteredParagraphs = HashMap<IntRange, List<String>>()
+    /**
+     * Chữ đã lọc của các đoạn trong chương đang nghe (chữ hiển thị và chữ đọc), chỉ đúng với
+     * [filteredParagraphsSource].
+     */
+    private val filteredParagraphs = HashMap<IntRange, Pair<List<String>, List<String>>>()
     private var filteredParagraphsSource: Any? = null
+
+    /** Quy tắc cả đoạn của chương đang nghe, nhớ kết quả theo đoạn; tạo lại khi đổi chương hoặc đổi quy tắc. */
+    private var wholeParagraphs: WholeParagraphs? = null
     private var previewOnFinished: (() -> Unit)? = null
     private lateinit var mediaSessionManager: TtsMediaSessionManager
     private lateinit var playbackNotificationManager: TtsPlaybackNotificationManager
@@ -141,7 +167,7 @@ class TtsService : Service() {
         scope = serviceScope,
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
         isSpeaking = ::isPlaybackRunning,
-        onTimeUp = ::stopSession
+        onTimeUp = { stopSession(fadesSceneMusic = true) }
     )
 
     private val historyRecorder = TtsListeningHistoryRecorder({ id, mark -> listeningHistoryStore.record(id, mark) })
@@ -235,6 +261,20 @@ class TtsService : Service() {
         )
 
 
+        sceneMusic = SceneMusicController(
+            scope = serviceScope,
+            output = SceneMusicPlayer(
+                context = applicationContext,
+                onReady = { sceneMusic.onReadable(it) },
+                onFailed = { sceneMusic.onUnreadable(it) }
+            ),
+            nowMs = SystemClock::elapsedRealtime,
+            markUnreadable = sceneMusicStore::markUnreadable
+        )
+        serviceScope.launch {
+            sceneMusicStore.settings.collect(sceneMusic::onSettings)
+        }
+
         bubbleRuntime = TtsBubbleRuntime(
             context = applicationContext,
             scope = serviceScope,
@@ -260,6 +300,7 @@ class TtsService : Service() {
             _playerState.collect { state ->
                 playbackWakeLock.update(state)
                 playbackInterruptions.update(state)
+                syncSceneMusic()
             }
         }
         serviceScope.launch {
@@ -462,6 +503,7 @@ class TtsService : Service() {
         activeSettings = preferencesManager.getSettings().normalizedForPlayback()
         applySettingsToEngines(activeSettings)
         refreshBookVisuals(id)
+        val castLoading = voiceCast.watch(id)
 
         chapterPreparation?.cancel()
         chapterPreparation = serviceScope.async {
@@ -500,6 +542,8 @@ class TtsService : Service() {
                 showPlaybackError(getString(R.string.tts_error_chapter_empty))
                 return@launch
             }
+            castLoading.join()
+            if (loadGeneration != playbackGeneration) return@launch
             completeChapterTransition()
         }
     }
@@ -894,6 +938,8 @@ class TtsService : Service() {
     ) {
         if (!chapterTransitionPlayWhenReady) return
         chapterTransitionPlayWhenReady = false
+        // Trạng thái vẫn là Loading nên phải báo cho nhạc nền ở đây.
+        syncSceneMusic()
         pausedBySystem = autoResumeOnFocusGain
         if (abandonAudioFocus) audioFocusController.abandonFocus()
         publishWidgetState()
@@ -948,6 +994,7 @@ class TtsService : Service() {
     private fun resumeChapterTransition() {
         if (chapterTransitionPlayWhenReady) return
         chapterTransitionPlayWhenReady = true
+        syncSceneMusic()
         mediaSessionManager.updatePlaybackState(
             isPlaying = true,
             positionMs = currentTimelinePositionMs,
@@ -965,7 +1012,14 @@ class TtsService : Service() {
         stopSession()
     }
 
-    private fun stopSession() {
+    /**
+     * Đóng phiên nghe, lưu chỗ đang nghe.
+     *
+     * @param fadesSceneMusic `true` khi không phải người nghe bấm dừng (hẹn giờ) nên nhạc nền nhỏ dần.
+     */
+    private fun stopSession(fadesSceneMusic: Boolean = false) {
+        sceneMusicFadesWhenIdle = fadesSceneMusic
+        sceneMusic.onSessionEnded()
         stopPreview()
         sleepTimer.reset()
         if (_playerState.value is TtsPlayerState.Idle && !isRestoringSnapshot) {
@@ -1061,7 +1115,8 @@ class TtsService : Service() {
         ) {
             restoreSnapshotAndPlay(-1)
         } else {
-            moveToChunk(currentIndex - 1)
+            // Bỏ qua câu đã bị lọc: đứng ở đó thì máy lại tìm tới và đọc lại đúng câu vừa rời đi.
+            moveToChunk(lastSpokenIndex(chunks, currentIndex - 1) ?: -1)
         }
     }
 
@@ -1190,6 +1245,8 @@ class TtsService : Service() {
                     expectedGeneration = expectedGeneration
                 )
                 if (expectedGeneration != playbackGeneration) return@launch
+                voiceCast.watch(restored.book.id).join()
+                if (expectedGeneration != playbackGeneration) return@launch
 
                 applyRestoredPlayback(restored, snapshot, relativeMove)
                 projectionRestoreInProgress = false
@@ -1275,7 +1332,12 @@ class TtsService : Service() {
         }
         targetIndex += relativeMove
 
-        while (targetIndex < 0) {
+        while (relativeMove < 0) {
+            val spokenIndex = lastSpokenIndex(chapter.chunks, targetIndex)
+            if (spokenIndex != null) {
+                targetIndex = spokenIndex
+                break
+            }
             val previous = findPreviousNonEmptyChapter(
                 startChapterIndex = chapter.content.chapterIndex - 1,
                 expectedGeneration = expectedGeneration
@@ -1285,7 +1347,7 @@ class TtsService : Service() {
                 break
             }
             chapter = previous
-            targetIndex += chapter.chunks.size
+            targetIndex = chapter.chunks.lastIndex
         }
         while (targetIndex > chapter.chunks.lastIndex) {
             targetIndex -= chapter.chunks.size
@@ -1467,6 +1529,7 @@ class TtsService : Service() {
         currentChapterTitle = ""
         bookCoverPath = null
         preferAiContent = false
+        voiceCast.clear()
         currentCoverBitmap = null
         currentTimelinePositionMs = 0L
         currentChunkStartPositionMs = 0L
@@ -1562,6 +1625,7 @@ class TtsService : Service() {
         }
         previewEngine = testEngine
         previewOnFinished = onFinished
+        syncSceneMusic()
         speakPreviewSentence(testEngine, spoken, index = 0, generation = ++previewGeneration)
     }
 
@@ -1644,6 +1708,7 @@ class TtsService : Service() {
         previewOnFinished = null
         audioFocusController.abandonFocus()
         applySettingsToEngines(activeSettings)
+        syncSceneMusic()
         onFinished?.invoke()
     }
 
@@ -1712,6 +1777,19 @@ class TtsService : Service() {
     private class Speech(val index: Int, val shown: TtsChunk, val spoken: TtsChunk)
 
     /**
+     * Tìm ngược câu gần nhất còn chữ để đọc sau khi lọc, dùng khi lùi.
+     *
+     * @param chunks Các câu của chương.
+     * @param fromIndex Vị trí bắt đầu tìm, gồm cả vị trí này; âm thì không có gì để tìm.
+     * @return Vị trí câu, hoặc `null` khi từ đó về đầu chương không còn câu nào đọc được.
+     */
+    private fun lastSpokenIndex(chunks: List<TtsChunk>, fromIndex: Int): Int? {
+        val filterPrefs = readerPreferencesManager.getFilterPreferences()
+        val whole = wholeParagraphsFor(chunks, filterPrefs.forDisplay(), filterPrefs.forSpeech())
+        return (fromIndex.coerceAtMost(chunks.lastIndex) downTo 0).firstOrNull { whole.textsAt(it).second.isNotEmpty() }
+    }
+
+    /**
      * Tìm đoạn đầu tiên còn chữ để đọc, bỏ qua đoạn bị lọc hết hoặc chỉ có ký hiệu như `***`.
      *
      * @param chunks Các đoạn của chương.
@@ -1722,12 +1800,13 @@ class TtsService : Service() {
         val filterPrefs = readerPreferencesManager.getFilterPreferences()
         val displayRules = filterPrefs.forDisplay()
         val speechRules = filterPrefs.forSpeech()
+        val cast = voiceCast.usableFor(activeSettings)
+        val whole = wholeParagraphsFor(chunks, displayRules, speechRules)
         for (index in fromIndex..chunks.lastIndex) {
-            val shown = chunks[index].run { copy(text = ContentSanitizer.sanitize(text, displayRules)) }
-            val spoken = SpokenTextCleaner.clean(ContentSanitizer.sanitize(shown.text, speechRules))
+            val (shown, spoken) = whole.textsAt(index)
             if (spoken.isNotEmpty()) {
-                val parts = if (SpeechPlanner.isNeeded(activeSettings)) {
-                    speechParts(chunks, index, displayRules, speechRules)
+                val parts = if (SpeechPlanner.isNeeded(activeSettings, cast)) {
+                    speechParts(chunks, index, displayRules, speechRules, cast)
                 } else {
                     emptyList()
                 }
@@ -1745,13 +1824,15 @@ class TtsService : Service() {
      * @param index Câu đang xét.
      * @param displayRules Quy tắc lọc chữ hiển thị.
      * @param speechRules Quy tắc đổi cách phát âm.
+     * @param cast Bảng giọng nhân vật dùng được với giọng đang chọn.
      * @return Các phần của câu, rỗng khi đọc như thường.
      */
     private fun speechParts(
         chunks: List<TtsChunk>,
         index: Int,
         displayRules: ContentFilterPreferences,
-        speechRules: ContentFilterPreferences
+        speechRules: ContentFilterPreferences,
+        cast: List<CharacterVoice>
     ): List<TtsSpeechPart> {
         val paragraph = chunks[index].paragraphIndex
         var start = index
@@ -1768,20 +1849,78 @@ class TtsService : Service() {
             filteredParagraphsSource = source
             filteredParagraphs.clear()
         }
+        val whole = wholeParagraphsFor(chunks, displayRules, speechRules)
         val filtered = { from: Int, until: Int ->
             filteredParagraphs.getOrPut(from until until) {
-                chunks.subList(from, until).map {
-                    ContentSanitizer.sanitize(ContentSanitizer.sanitize(it.text, displayRules), speechRules)
+                val shown = (from until until).map {
+                    whole.display.textFor(it) ?: ContentSanitizer.sanitize(chunks[it].text, displayRules)
+                }
+                shown to shown.mapIndexed { offset, text ->
+                    whole.speech.textFor(from + offset) ?: ContentSanitizer.sanitize(text, speechRules)
                 }
             }
         }
+        val (displaySentences, sentences) = filtered(start, end + 1)
+        val (previousDisplayParagraph, previousParagraph) = filtered(previousStart, start)
         return SpeechPlanner.plan(
-            sentences = filtered(start, end + 1),
+            sentences = sentences,
             index = index - start,
-            previousParagraph = filtered(previousStart, start),
-            settings = activeSettings
+            previousParagraph = previousParagraph,
+            settings = activeSettings,
+            cast = cast,
+            displaySentences = displaySentences,
+            previousDisplayParagraph = previousDisplayParagraph
         )
     }
+
+    /**
+     * Bộ lọc cả đoạn đã nhớ kết quả của một chương.
+     *
+     * @property chunks Các câu của chương đã dùng để tạo.
+     * @property displayRules Quy tắc hiển thị đã dùng để tạo.
+     * @property speechRules Quy tắc phát âm đã dùng để tạo.
+     * @property display Lọc theo quy tắc hiển thị.
+     * @property speech Bỏ hoặc đổi cả đoạn khi đọc.
+     */
+    private class WholeParagraphs(
+        val chunks: List<TtsChunk>,
+        val displayRules: ContentFilterPreferences,
+        val speechRules: ContentFilterPreferences
+    ) {
+        val display = WholeParagraphFilter(chunks, displayRules)
+        val speech = WholeParagraphFilter(chunks, speechRules)
+
+        /**
+         * Lọc một câu như khi đọc.
+         *
+         * @param index Vị trí câu trong [chunks].
+         * @return Câu với chữ hiển thị, và chữ sẽ đọc (rỗng khi không có gì để đọc).
+         */
+        fun textsAt(index: Int): Pair<TtsChunk, String> {
+            val shown = chunks[index].run {
+                copy(text = display.textFor(index) ?: ContentSanitizer.sanitize(text, displayRules))
+            }
+            return shown to SpokenTextCleaner.clean(
+                speech.textFor(index) ?: ContentSanitizer.sanitize(shown.text, speechRules)
+            )
+        }
+    }
+
+    /**
+     * Lấy bộ lọc cả đoạn đang nhớ, chỉ tạo mới khi đổi chương hoặc đổi quy tắc.
+     *
+     * @param chunks Các câu của chương.
+     * @param displayRules Quy tắc lọc chữ hiển thị.
+     * @param speechRules Quy tắc đổi cách phát âm.
+     * @return Bộ lọc dùng cho chương đó.
+     */
+    private fun wholeParagraphsFor(
+        chunks: List<TtsChunk>,
+        displayRules: ContentFilterPreferences,
+        speechRules: ContentFilterPreferences
+    ): WholeParagraphs = wholeParagraphs?.takeIf {
+        it.chunks === chunks && it.displayRules == displayRules && it.speechRules == speechRules
+    } ?: WholeParagraphs(chunks, displayRules, speechRules).also { wholeParagraphs = it }
 
     private fun advancePastCurrentSentence() {
         if (sleepTimer.stopsAfterSentence) {
@@ -1802,7 +1941,7 @@ class TtsService : Service() {
             currentTimelinePositionMs = currentChunkStartPositionMs
         }
         playbackStartedAtElapsedRealtimeMs = null
-        stopSession()
+        stopSession(fadesSceneMusic = true)
     }
 
     /** Chương đã đọc xong: tự sang chương kế, trừ khi người nghe hẹn dừng ở cuối chương. */
@@ -1936,13 +2075,19 @@ class TtsService : Service() {
                     activeSettings.language
                 )
             }
-            if (previousChunks.isNotEmpty()) {
+            // Cuối chương hay có dòng rác đã lọc: lùi tới câu còn đọc được, không thì máy nhảy lại chương vừa rời.
+            val landingIndex = if (startAtBeginning) {
+                0.takeIf { previousChunks.isNotEmpty() }
+            } else {
+                lastSpokenIndex(previousChunks, previousChunks.lastIndex)
+            }
+            if (landingIndex != null) {
                 chapterPlaybackCoordinator.saveChapterProgress(previousChapter.chapterIndex)
                 if (navigationGeneration != playbackGeneration) return
                 currentChapterIndex = previousChapter.chapterIndex
                 currentChapterTitle = previousChapter.chapterTitle
                 updateActiveChunks(previousChunks)
-                currentIndex = if (startAtBeginning) 0 else chunks.lastIndex
+                currentIndex = landingIndex
                 if (startAtBeginning) markListeningPositionSaved()
                 rebuildEstimatedTimeline(activeSettings.speed)
                 preferencesManager.saveLastTtsChunkIndex(
@@ -2499,6 +2644,7 @@ class TtsService : Service() {
         hasPlaybackStartedInSession = false
         isRestoringSnapshot = false
         pendingSnapshotMove = 0
+        sceneMusicFadesWhenIdle = true
         _playerState.value = TtsPlayerState.Idle
         publishWidgetState()
         mediaSessionManager.updateStoppedState(currentTimelinePositionMs)
@@ -2601,6 +2747,25 @@ class TtsService : Service() {
         cachedTotalParagraphs = totalParagraphCount(newChunks)
         cachedWidgetParagraphIndex = -1
         cachedWidgetParagraphText = ""
+        if (::sceneMusic.isInitialized) {
+            sceneMusic.onChapter(newChunks) { readerPreferencesManager.getFilterPreferences() }
+        }
+    }
+
+    /** Báo cho nhạc nền giọng đọc đang ở đâu; rẻ, gọi được sau mọi thay đổi trạng thái. */
+    private fun syncSceneMusic() {
+        sceneMusic.onVoice(
+            sceneVoiceOf(
+                state = _playerState.value,
+                chapterPlayWhenReady = chapterTransitionPlayWhenReady,
+                isPreviewing = previewEngine != null,
+                fadesWhenIdle = sceneMusicFadesWhenIdle,
+                // Thời lượng chỉ là ước lượng nên nới gấp đôi, tránh tắt nhạc giữa câu đọc chậm.
+                overdueAtMs = (playbackStartedAtElapsedRealtimeMs ?: SystemClock.elapsedRealtime()) +
+                    2 * estimatedChunkDurationsMs.getOrElse(currentIndex) { MIN_CHUNK_DURATION_MS }
+            ),
+            chunks.getOrNull(currentIndex)?.paragraphIndex ?: 0
+        )
     }
 
     private fun publishWidgetState() {
@@ -3013,6 +3178,11 @@ class TtsService : Service() {
         if (::bubbleRuntime.isInitialized) bubbleRuntime.close()
         if (::playbackWakeLock.isInitialized) playbackWakeLock.release()
         playbackInterruptions.update(TtsPlayerState.Idle)
+        // Hết sách hoặc lỗi thì để nhạc tắt nốt; còn lại cắt ngay.
+        if (::sceneMusic.isInitialized) {
+            syncSceneMusic()
+            sceneMusic.release()
+        }
         serviceJob.cancel()
         mediaSessionManager.release()
         currentCoverBitmap = null

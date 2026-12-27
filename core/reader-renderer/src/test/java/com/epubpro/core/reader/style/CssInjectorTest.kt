@@ -299,7 +299,8 @@ class CssInjectorTest {
             )
         )
 
-        assertTrue(script.contains("new RegExp(r.pattern, 'gi')"))
+        assertTrue(script.contains("var flags = r.isCaseSensitive ? 'g' : 'gi';"))
+        assertTrue(script.contains("new RegExp(r.pattern, flags)"))
         assertFalse(script.contains("new RegExp(r.pattern, 'i');"))
         assertTrue(script.contains("FILTER_RULE_ERROR"))
         assertTrue(script.contains("hợp lệ"))
@@ -385,7 +386,7 @@ class CssInjectorTest {
         assertTrue(script.contains("var FILTER_WORD_CHAR_CLASS = '[\\\\p{L}\\\\p{M}\\\\p{N}_]';"))
         assertTrue(script.contains("var FILTER_WORD_START = '(?<!' + FILTER_WORD_CHAR_CLASS + ')';"))
         assertTrue(script.contains("var FILTER_WORD_END = '(?!' + FILTER_WORD_CHAR_CLASS + ')';"))
-        assertTrue(script.contains("regex = new RegExp(wordPattern, 'giu');"))
+        assertTrue(script.contains("regex = new RegExp(wordPattern, flags + 'u');"))
         assertTrue(script.contains("FILTER_WORD_REGEX_ERR"))
         assertTrue(script.contains("detectRegex = new RegExp(detectPatterns.join('|'), 'iu');"))
     }

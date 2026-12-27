@@ -315,6 +315,7 @@ private fun WebView.captureTransitionFrame(
  * @param highlights Các đoạn người đọc đã tô trong chương đang hiện.
  * @param onHighlightSelection Callback lưu vùng đang chọn thành đoạn đã tô; `null` khi không định vị được.
  * @param onListenFromSelection Callback nghe từ vùng đang chọn; `null` khi không định vị được.
+ * @param onIdentifyCharacter Callback tra nhân vật theo chữ đang chọn; vùng chọn `null` khi không định vị được.
  * @param onHighlightTapped Callback khi người đọc chạm vào một đoạn đã tô, kèm ID đoạn.
  * @param onAddSelectionToFilter Callback thêm đoạn văn bản đang chọn vào bộ lọc nội dung.
  * @param onCfiChanged Callback báo mã vị trí CFI thay đổi, kèm `chapterReloadToken` như [onPageChanged].
@@ -352,6 +353,7 @@ fun EpubProWebView(
     highlights: List<Highlight> = emptyList(),
     onHighlightSelection: (ReaderTextSelection?) -> Unit = {},
     onListenFromSelection: (ReaderTextSelection?) -> Unit = {},
+    onIdentifyCharacter: (selectedText: String, selection: ReaderTextSelection?) -> Unit = { _, _ -> },
     onHighlightTapped: (highlightId: String) -> Unit = {},
     onAddSelectionToFilter: (String) -> Unit = {},
     onCfiChanged: (cfi: String, reloadToken: Int) -> Unit
@@ -378,6 +380,7 @@ fun EpubProWebView(
     val currentChapterReloadToken by rememberUpdatedState(chapterReloadToken)
     val currentOnHighlightSelection by rememberUpdatedState(onHighlightSelection)
     val currentOnListenFromSelection by rememberUpdatedState(onListenFromSelection)
+    val currentOnIdentifyCharacter by rememberUpdatedState(onIdentifyCharacter)
     val currentOnHighlightTapped by rememberUpdatedState(onHighlightTapped)
     val currentOnAddSelectionToFilter by rememberUpdatedState(onAddSelectionToFilter)
     val currentOnCfiChanged by rememberUpdatedState(onCfiChanged)
@@ -711,6 +714,7 @@ fun EpubProWebView(
                     }
                     this.onHighlightSelection = { selection -> currentOnHighlightSelection(selection) }
                     this.onListenFromSelection = { selection -> currentOnListenFromSelection(selection) }
+                    this.onIdentifyCharacter = { text, selection -> currentOnIdentifyCharacter(text, selection) }
                     this.isChapterPullEnabled = {
                         !currentReaderSettings.isHorizontalPagination &&
                             transitionCover == null &&

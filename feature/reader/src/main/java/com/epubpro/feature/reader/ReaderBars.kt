@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
@@ -83,6 +84,7 @@ import com.epubpro.core.designsystem.R
  * @param onTocClick Mở mục lục.
  * @param onSearchClick Mở tìm kiếm trong sách.
  * @param onRecapClick Mở phần nhắc lại truyện đã đọc.
+ * @param onSuggestionsClick Mở bảng gợi ý lọc dòng rác của sách.
  * @param onBookBibleClick Mở hồ sơ Book Bible.
  * @param onLoadMoreChaptersClick Tải thêm chương của truyện web.
  * @param onConvertClick Mở bảng convert Hán-Việt.
@@ -110,6 +112,7 @@ internal fun ReaderTopBar(
     onTocClick: () -> Unit,
     onSearchClick: () -> Unit,
     onRecapClick: () -> Unit,
+    onSuggestionsClick: () -> Unit,
     onBookBibleClick: () -> Unit,
     onLoadMoreChaptersClick: () -> Unit,
     onConvertClick: () -> Unit,
@@ -169,6 +172,7 @@ internal fun ReaderTopBar(
                 isAutoScrollOn = isAutoScrollOn,
                 onSearchClick = onSearchClick,
                 onRecapClick = onRecapClick,
+                onSuggestionsClick = onSuggestionsClick,
                 onBookBibleClick = onBookBibleClick,
                 onLoadMoreChaptersClick = onLoadMoreChaptersClick,
                 onConvertClick = onConvertClick,
@@ -227,6 +231,7 @@ private fun ToggleAction(
  * @param isAutoScrollOn `true` khi tự cuộn đang bật.
  * @param onSearchClick Mở tìm kiếm trong sách.
  * @param onRecapClick Mở phần nhắc lại truyện đã đọc.
+ * @param onSuggestionsClick Mở bảng gợi ý lọc dòng rác của sách.
  * @param onBookBibleClick Mở hồ sơ Book Bible.
  * @param onLoadMoreChaptersClick Tải thêm chương của truyện web.
  * @param onConvertClick Mở bảng convert Hán-Việt.
@@ -241,6 +246,7 @@ private fun ReaderOverflowMenu(
     isAutoScrollOn: Boolean,
     onSearchClick: () -> Unit,
     onRecapClick: () -> Unit,
+    onSuggestionsClick: () -> Unit,
     onBookBibleClick: () -> Unit,
     onLoadMoreChaptersClick: () -> Unit,
     onConvertClick: () -> Unit,
@@ -256,6 +262,12 @@ private fun ReaderOverflowMenu(
             val closeMenu = { isExpanded = false }
             MenuAction(Icons.Default.Search, stringResource(R.string.reader_search_in_book), closeMenu, onSearchClick)
             MenuAction(Icons.Default.History, stringResource(R.string.reader_recap_title), closeMenu, onRecapClick)
+            MenuAction(
+                Icons.Default.Lightbulb,
+                stringResource(R.string.reader_suggest_title),
+                closeMenu,
+                onSuggestionsClick
+            )
             MenuAction(
                 Icons.Outlined.AutoStories,
                 stringResource(R.string.book_bible_menu_action),

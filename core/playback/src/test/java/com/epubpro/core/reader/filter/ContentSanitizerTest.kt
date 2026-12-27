@@ -214,4 +214,39 @@ class ContentSanitizerTest {
         assertEquals("Hắn mất nửa HP.", shown)
         assertEquals("Hắn mất nửa hát pê.", ContentSanitizer.sanitize(shown, prefs.forSpeech()))
     }
+
+    /** Đổi nội dung quy tắc (cùng id) phải có hiệu lực ngay dù regex đã được nhớ. */
+    @Test
+    fun cachedRules_followEveryChange() {
+        val rule = ContentFilterRule(id = "r", pattern = "máu", replacement = "HP")
+        fun spoken(vararg rules: ContentFilterRule) =
+            ContentSanitizer.sanitize("Hắn  mất máu.", ContentFilterPreferences(true, rules.toList()))
+
+        assertEquals("Hắn mất HP.", spoken(rule))
+        assertEquals("Hắn mất khí.", spoken(rule.copy(replacement = "khí")))
+        assertEquals("Hắn  mất máu.", spoken(rule.copy(isEnabled = false)))
+        assertEquals("Hắn mất HP.", spoken(rule))
+    }
+
+    /** Hai cấu hình xen kẽ và nhiều cấu hình hơn sức chứa vẫn cho kết quả đúng. */
+    @Test
+    fun cachedRules_alternatingConfigurations() {
+        val prefs = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(
+                ContentFilterRule(pattern = "HP", replacement = "hát pê", isSpeechOnly = true),
+                ContentFilterRule(pattern = "máu", replacement = "HP"),
+                ContentFilterRule(pattern = "(", isRegex = true)
+            )
+        )
+
+        repeat(3) { round ->
+            assertEquals("mất HP", ContentSanitizer.sanitize("mất máu", prefs.forDisplay()))
+            assertEquals("mất hát pê", ContentSanitizer.sanitize("mất HP", prefs.forSpeech()))
+            repeat(6) { index ->
+                val other = ContentFilterPreferences(true, listOf(ContentFilterRule(pattern = "a$index", replacement = "$round")))
+                assertEquals("$round", ContentSanitizer.sanitize("a$index", other))
+            }
+        }
+    }
 }

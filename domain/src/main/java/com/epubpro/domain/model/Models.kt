@@ -101,6 +101,15 @@ data class BookSearchProgress(
 )
 
 /**
+ * Chữ đã lập chỉ mục của một chương.
+ *
+ * @property index Chỉ số chương (bắt đầu từ 0).
+ * @property title Tên chương.
+ * @property text Toàn bộ chữ của chương.
+ */
+data class IndexedChapter(val index: Int, val title: String, val text: String)
+
+/**
  * Tiến độ chuẩn bị dữ liệu tìm kiếm của một cuốn sách.
  *
  * @property indexedChapters Số chương đã xong.

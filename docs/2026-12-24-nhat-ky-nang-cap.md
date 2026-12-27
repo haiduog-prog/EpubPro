@@ -279,3 +279,56 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Chỉ có trong Reader của sách trên kệ (gồm cả truyện web đã lưu). Reader truyện tranh và màn đọc online chưa có.
 - Kiểm tra: 7 unit test mới và 18 tình huống chạy phần JavaScript với trang giả; trên máy thử cả hai kiểu đọc: ở 900 từ/phút hết một chương mất 33 giây đúng như tính, tự sang chương, chương cuối báo hết sách, xen với giọng đọc (giọng câm), rời app quay lại, nền tối, cỡ chữ 1.3, màn hình ngang, chuyển chương hai chiều bằng tay. Trong lúc trôi, 10 giây app chỉ dựng lại đúng một lần dòng tiến độ. Chưa thử với truyện web lúc phải tải chương mới từ mạng. Cũng chưa đọc thử lâu bằng truyện thật, nên con số từ/phút có thể cần chỉnh theo cảm giác.
 - Lưu ý: một lần rời app 2 giây rồi quay lại lúc đang tự cuộn, trang hiện trắng tới khi cuộn tiếp. Thử lại hơn 110 lượt không gặp nữa nên chưa rõ nguyên nhân. Lần đó bấm nút chạy là chữ hiện lại.
+
+### 39. Giọng riêng cho lời thoại, đọc có cảm xúc
+- Cá nhân → "Giọng đọc và âm thanh" có thẻ "Giọng cho lời thoại": chọn một giọng cho câu nhân vật nói, và thêm giọng nữ dùng khi truyện cho biết rõ người nói là nữ. Có nút nghe thử một đoạn hội thoại.
+- Bật "Đọc có cảm xúc" thì giọng đọc thêm tiếng cười, thở dài, hắng giọng ở chỗ truyện nhắc tới.
+- Chỉ dùng được với giọng VieNeu (Nano, Turbo) và mặc định tắt. Người nói được đoán bằng quy tắc chữ, chỗ không rõ thì dùng giọng lời thoại chung. Chưa có giọng riêng cho từng nhân vật.
+- Kiểm tra: test mới cho cách tách lời thoại, đoán người nói và lưu cài đặt; trên Galaxy S25+ nghe hết một chương nhiều hội thoại bằng Turbo, các câu nối nhau đều. **Chưa đánh giá bằng tai** giọng và tiếng cười có tự nhiên không.
+
+### 40. "Trước đó có gì?"
+- Menu ⋮ trong Reader có mục "Trước đó có gì?": trích nguyên văn vài câu của tối đa 2 chương trước và phần đã qua của chương này, không lấy chữ từ trang đang xem trở đi. Làm ngay trên máy, không cần mạng.
+- Có nút Nghe. Đang nghe sách thì sách tạm dừng; rời app hoặc đóng bảng thì tiếng dừng.
+- Nghỉ đọc từ 2 ngày thì có thẻ nhắc ở cuối màn hình, hiện khi thanh công cụ đã ẩn.
+- Đây là trích câu chứ không phải tóm tắt, nên có thể sót tình tiết, nhất là tình tiết nằm trong lời thoại.
+- Kiểm tra: 6 unit test mới; trên Galaxy S25+ thử mở, nghe, dừng, nghe hết, rời app và nghe xen với sách. **Chưa thử** cuộc gọi đến, rút tai nghe, và chưa thấy thẻ nhắc hiện trên máy thật.
+
+### 41. Tên chương ngắn không còn làm giọng đọc im gần một phút
+- Bấm nghe ở đầu chương có tên ngắn (ví dụ "Chương 2: Miếu cổ") bằng giọng VieNeu thì im khoảng 50 giây rồi mới đọc tiếp. Giờ đọc ngay.
+- Sửa kèm: nghe thử xong thì app không còn bị hệ thống tính là đang phát; giọng đọc thử bị lỗi thì có thông báo.
+- Kiểm tra: trên Galaxy S25+ câu tên chương từ 53 giây còn khoảng 2,5 giây. Cách xử lý cho Android dưới 12 mới thử bằng cách ép chạy trên S25+, chưa thử trên máy cũ thật.
+
+Các mục 42 đến 46 đã thử trên Galaxy S25+ với một truyện 799 chương (loa để im lặng nên **chưa đánh giá bằng tai**). Chưa thử: cuộc gọi đến, rút tai nghe, máy chậm, Android cũ, nghe 30 phút để đo pin.
+
+### 42. "Người này là ai?"
+- Bôi đen tên trong Reader rồi chọn "Là ai?": app trích nguyên văn chỗ tên xuất hiện lần đầu, vài câu giới thiệu và lần gần nhất, bấm để mở tới chỗ đó. Chỉ tìm trong phần đã đọc nên không lộ truyện.
+- Đọc bản AI mà tên được viết khác bản gốc thì có thể không tìm thấy.
+
+### 43. Giọng riêng cho từng nhân vật
+- Trong trình phát toàn màn có nút "Giọng nhân vật": app liệt kê tên hay nói trong phần đã đọc, chọn giọng cho từng người, nghe thử, gộp hoặc tách các cách gọi, thêm tên bằng tay. Lưu theo từng sách và có trong bản sao lưu thư viện.
+- Chỉ dùng với giọng VieNeu. Không chắc ai nói thì dùng giọng lời thoại chung.
+- Kiểm tra: 25 câu mẫu cần nhận người nói thì nhận đúng 21, còn 4 câu bỏ trống; không câu nào gán nhầm trong 61 câu mẫu. Đây là câu tự viết, truyện thật có thể kém hơn.
+
+### 44. Gợi ý dòng rác
+- Menu ⋮ → "Gợi ý cho sách này": quét sách tìm dòng quảng cáo, link, xin phiếu và dòng lặp ở nhiều chương. App chỉ gợi ý, người đọc chọn dòng nào mới ẩn dòng đó. File sách không bị sửa.
+- Quy tắc lọc có thêm "Phân biệt chữ hoa, chữ thường" và "Chỉ khi trùng cả đoạn".
+- Sửa kèm: chỗ đang đọc hoặc dấu trang nằm đúng ở đoạn bị ẩn thì mở ở đoạn kế tiếp, không nhảy về đầu chương; bấm lùi câu bỏ qua được câu đã lọc.
+- Kiểm tra: trên câu mẫu tự viết bắt 46/48 dòng rác, không gợi ý nhầm câu nào trong 99 câu truyện. Phần JavaScript đã chạy trên Edge ở cả hai kiểu đọc.
+
+### 45. Nhạc nền theo cảnh
+- Cá nhân → "Giọng đọc và âm thanh" có thẻ "Nhạc nền theo cảnh", mặc định tắt. Người nghe tự chọn file nhạc cho bốn loại cảnh; app không kèm nhạc nào.
+- Dừng giọng đọc thì nhạc tắt ngay; hẹn giờ hoặc hết sách thì nhỏ dần. Cảnh được đoán bằng từ khóa nên có lúc không khớp.
+- Lựa chọn nhạc chỉ có nghĩa trên máy này nên không nằm trong bản sao lưu.
+- Cần nghe thử trên máy: nhạc có lấn giọng không, và máy chậm có bị nhạc bật tắt liên tục khi giọng AI chuẩn bị câu lâu hơn 5 giây không.
+
+### 46. Gợi ý cách đọc
+- Menu ⋮ → "Gợi ý cho sách này" có thêm tab "Cách đọc": tìm viết tắt trong game, từ tiếng Anh viết hoa, chữ mạng, "Lv" trước số và chữ Hán mà giọng VieNeu đọc sai; sửa cách đọc, nghe thử rồi áp dụng. Chữ trên trang giữ nguyên.
+- Danh sách lấy từ kết quả chạy bộ đọc thật trên S25+. Những thứ đọc ổn (số, ngày, tên tiếng Anh, AI, HP, SSS) không bị gợi ý.
+- Quy tắc phân biệt hoa thường nên "KO" không đổi chữ "ko". Câu ví dụ chỉ lấy từ phần đã đọc.
+- Kiểm tra: quét 200/799 chương dưới 8 giây, bàn phím không che ô gõ. Các truyện đang có trên máy ít viết tắt nên chỉ ra 2 gợi ý.
+
+### 47. Dọn màn nghe và bản 1.0.2 (versionCode 10)
+- Bỏ dải sóng ở màn nghe: không theo âm thanh thật mà chiếm chỗ của câu đang đọc. Chữ câu đang đọc to hơn (15 → 18sp).
+- Màn thấp hoặc chữ lớn: ẩn thẻ sách để câu đang đọc không bị mất. Xoay ngang: chia hai cột để không mất nút. Nền tối: mũi tên chuyển chương không còn bị đen.
+- Sửa sau review: Regex chỉ khác hoa thường (`\d` và `\D`) không còn bị coi là trùng khi khôi phục hoặc thêm quy tắc; gộp/bỏ nhân vật thì dừng nghe thử; nhận "Ko", "Đc" đầu câu.
+- Kiểm tra: unit test, 5 test WebView trên S25+, ảnh dựng màn nghe ở 4 cỡ. Bản release đã bấm thử trên S25+: nghe, xoay ngang, giọng nhân vật (chỉ mở bảng), "Là ai?", gợi ý và nghe thử cách đọc, nhạc nền phát rồi dừng cùng giọng; không crash. Chưa nghe bằng tai.

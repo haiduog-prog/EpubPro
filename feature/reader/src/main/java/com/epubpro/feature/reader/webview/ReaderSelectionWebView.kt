@@ -18,6 +18,7 @@ import org.json.JSONTokener
 private const val FILTER_SELECTION_MENU_ITEM_ID = 0x45504601
 private const val HIGHLIGHT_SELECTION_MENU_ITEM_ID = 0x45504602
 private const val LISTEN_SELECTION_MENU_ITEM_ID = 0x45504603
+private const val IDENTIFY_SELECTION_MENU_ITEM_ID = 0x45504604
 
 /** Kéo quá mép chừng này thì hiện gợi ý chuyển chương. */
 private const val PULL_HINT_DISTANCE_DP = 32f
@@ -54,6 +55,9 @@ internal class ReaderSelectionWebView(
 
     /** Bắt đầu nghe từ câu chứa chữ đầu tiên được chọn; nhận `null` khi không định vị được. */
     var onListenFromSelection: (ReaderTextSelection?) -> Unit = {}
+
+    /** Tra nhân vật trong chữ được chọn; vùng chọn là `null` khi không định vị được. */
+    var onIdentifyCharacter: (selectedText: String, selection: ReaderTextSelection?) -> Unit = { _, _ -> }
 
     /** Cho phép kéo quá mép để chuyển chương. Chỉ bật khi cuộn dọc và trang đã dựng xong. */
     var isChapterPullEnabled: () -> Boolean = { false }
@@ -179,6 +183,18 @@ internal class ReaderSelectionWebView(
     }
 
     /**
+     * Đọc cả chữ được chọn lẫn vị trí của nó, để vẫn tra được tên khi không định vị được vùng chọn.
+     *
+     * @param actionMode ActionMode cần đóng sau khi đã đọc vùng chọn.
+     */
+    private fun identifyCurrentSelection(actionMode: ActionMode) {
+        evaluateJavascript(SELECTED_TEXT_JAVASCRIPT) { encodedText ->
+            val selectedText = decodeSelectedText(encodedText)
+            describeSelection(actionMode) { onIdentifyCharacter(selectedText, it) }
+        }
+    }
+
+    /**
      * Giải mã chuỗi JSON do [evaluateJavascript] trả về thành văn bản thuần.
      *
      * @param encodedText Giá trị JSON được WebView trả về.
@@ -231,6 +247,7 @@ internal class ReaderSelectionWebView(
             when (item.itemId) {
                 HIGHLIGHT_SELECTION_MENU_ITEM_ID -> describeSelection(mode) { onHighlightSelection(it) }
                 LISTEN_SELECTION_MENU_ITEM_ID -> describeSelection(mode) { onListenFromSelection(it) }
+                IDENTIFY_SELECTION_MENU_ITEM_ID -> identifyCurrentSelection(mode)
                 FILTER_SELECTION_MENU_ITEM_ID -> addCurrentSelectionToFilter(mode)
                 else -> return delegate.onActionItemClicked(mode, item)
             }
@@ -263,7 +280,7 @@ internal class ReaderSelectionWebView(
         }
 
         /**
-         * Thêm các action của Reader (tô sáng, nghe từ đây, thay thế) nếu menu chưa có.
+         * Thêm các action của Reader (tô sáng, nghe từ đây, tra nhân vật, thay thế) nếu menu chưa có.
          *
          * @param menu Menu ActionMode hiện tại.
          * @return `true` khi menu vừa được thay đổi.
@@ -274,6 +291,7 @@ internal class ReaderSelectionWebView(
             listOf(
                 HIGHLIGHT_SELECTION_MENU_ITEM_ID to R.string.reader_action_highlight,
                 LISTEN_SELECTION_MENU_ITEM_ID to R.string.reader_action_tts_read,
+                IDENTIFY_SELECTION_MENU_ITEM_ID to R.string.reader_action_who,
                 FILTER_SELECTION_MENU_ITEM_ID to R.string.reader_action_replace
             ).forEach { (itemId, titleRes) ->
                 menu.add(Menu.NONE, itemId, Menu.NONE, titleRes)

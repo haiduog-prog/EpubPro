@@ -3,6 +3,7 @@ package com.epubpro.core.storage.backup
 import android.content.Context
 import android.net.Uri
 import com.epubpro.core.reader.engine.EpubEngine
+import com.epubpro.core.storage.BookVoiceCastStore
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
@@ -15,6 +16,7 @@ import com.epubpro.domain.model.AiRuleAction
 import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.Bookmark
+import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReaderThemeMode
 import com.epubpro.domain.model.ReadingProgress
@@ -73,6 +75,7 @@ class LibraryBackupArchiveTest {
         val names = ConvertDictionaryStore(context)
         val sources = WebNovelSourceStore(context)
         val edited = EditedBookStore(context)
+        val voices = BookVoiceCastStore(context)
         val archive: LibraryBackupArchive
 
         init {
@@ -129,7 +132,7 @@ class LibraryBackupArchiveTest {
             }
             archive = LibraryBackupArchive(
                 bookRepository, bookmarkRepository, ruleRepository, search, settings, names, sources, mock(), storage, engine,
-                edited
+                edited, voices
             )
         }
 
@@ -193,6 +196,8 @@ class LibraryBackupArchiveTest {
         old.names.saveBookName("a.epub", "张三", "Trương Tam")
         old.names.setConvertEnabled("a.epub", true)
         old.sources.save("a.epub", WebNovelSource("https://x.vn/1", "https://x.vn/9", "agent"))
+        val cast = listOf(CharacterVoice("Lâm Phong", listOf("Phong ca"), "vieneu:a"), CharacterVoice("Tô Nhi"))
+        old.voices.write("a.epub", cast)
         old.settings.updateSettings { it.copy(fontSizeSp = 23f, themeMode = ReaderThemeMode.DARK) }
         old.settings.addOrUpdateFilterRule("quảng cáo")
         val fresh = Device("moi")
@@ -208,6 +213,7 @@ class LibraryBackupArchiveTest {
         assertEquals(setOf("a.epub", "b.epub"), fresh.indexed)
         assertEquals(old.progress, fresh.progress)
         assertEquals(old.bookmarks, fresh.bookmarks)
+        assertEquals(cast, fresh.voices.read("a.epub"))
         assertEquals(old.highlights, fresh.highlights)
         assertEquals(old.rules, fresh.rules)
         assertEquals(listOf("张三" to "Trương Tam"), fresh.names.bookNames("a.epub"))

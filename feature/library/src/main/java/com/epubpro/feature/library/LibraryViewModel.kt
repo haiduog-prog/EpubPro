@@ -18,9 +18,11 @@ import com.epubpro.core.storage.BookFileTooLargeException
 import com.epubpro.core.storage.ComicPreferencesStore
 import com.epubpro.core.storage.ComicTranslationStore
 import com.epubpro.core.storage.ConvertDictionaryStore
+import com.epubpro.core.storage.DismissedSuggestionStore
 import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.LibraryPreferencesStore
+import com.epubpro.core.storage.BookVoiceCastStore
 import com.epubpro.core.storage.ListeningHistoryStore
 import com.epubpro.core.storage.OfflineComicStore
 import com.epubpro.core.storage.OnlineComicProgressStore
@@ -178,6 +180,8 @@ class LibraryViewModel @Inject constructor(
     private val comicPreferencesStore: ComicPreferencesStore,
     private val convertDictionaryStore: ConvertDictionaryStore,
     private val listeningHistoryStore: ListeningHistoryStore,
+    private val bookVoiceCastStore: BookVoiceCastStore,
+    private val dismissedSuggestionStore: DismissedSuggestionStore,
     private val comicTranslationStore: ComicTranslationStore,
     private val webNovelSourceStore: WebNovelSourceStore,
     private val onlineComicProgressStore: OnlineComicProgressStore,
@@ -829,6 +833,8 @@ class LibraryViewModel @Inject constructor(
         comicPreferencesStore.clear(book.id)
         convertDictionaryStore.clearBook(book.id)
         listeningHistoryStore.clear(book.id)
+        bookVoiceCastStore.clear(book.id)
+        dismissedSuggestionStore.clear(book.id)
         comicTranslationStore.clearBook(book.id)
         // Các bản EPUB cũ còn sót từ những lần nối chương truyện web hoặc nhập đè.
         webNovelSourceStore.purgeRetiredFiles(book.id, null) { path ->

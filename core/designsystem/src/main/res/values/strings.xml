@@ -422,6 +422,12 @@
     <string name="content_filter_action_back">Quay lại</string>
     <string name="content_filter_action_edit">Chỉnh sửa</string>
     <string name="content_filter_action_delete">Xóa quy tắc</string>
+    <string name="content_filter_case_label">Phân biệt chữ hoa, chữ thường</string>
+    <string name="content_filter_case_desc">Mẫu “AI” sẽ không đụng tới chữ “ai”.</string>
+    <string name="content_filter_whole_label">Chỉ khi trùng cả đoạn</string>
+    <string name="content_filter_whole_desc">Không đụng tới câu truyện chỉ chứa mẫu này.</string>
+    <string name="content_filter_case_badge">Phân biệt hoa thường</string>
+    <string name="content_filter_whole_badge">Trùng cả đoạn</string>
     <string name="content_filter_invalid_regex">Cú pháp Regex không hợp lệ hoặc không tương thích JavaScript</string>
 
     <!-- AI thuần Việt -->
@@ -1426,6 +1432,91 @@
     <string name="reader_recap_loading">Đang chuẩn bị phần nhắc lại…</string>
     <string name="reader_recap_not_enough">Phần đã đọc chưa đủ để nhắc lại. Đọc thêm một đoạn rồi mở lại nhé.</string>
     <string name="reader_recap_listen">Nghe</string>
+
+    <!-- Người này là ai? -->
+    <string name="reader_action_who">Là ai?</string>
+    <string name="reader_who_title">Người này là ai?</string>
+    <string name="reader_who_loading">Đang tìm trong phần bạn đã đọc…</string>
+    <string name="reader_who_progress">Đã xem %1$d/%2$d chương</string>
+    <string name="reader_who_first_seen_here">Đây là lần đầu tên này xuất hiện trong phần bạn đã đọc.</string>
+    <string name="reader_who_not_a_name">Hãy bôi đen riêng tên nhân vật.</string>
+    <string name="reader_who_failed">Chưa tra được tên này. Hãy thử lại.</string>
+    <string name="reader_who_chapter_count">Có mặt trong %1$d chương đã đọc</string>
+    <string name="reader_who_first">Lần đầu xuất hiện trong file sách này</string>
+    <string name="reader_who_more">Các câu giới thiệu</string>
+    <string name="reader_who_latest">Lần gần nhất</string>
+    <string name="reader_who_open_quote">Mở tới chỗ này</string>
+    <string name="reader_who_ai_note">Bạn đang đọc bản AI: tên được viết khác bản gốc thì có thể không tìm thấy.</string>
     <string name="reader_comeback_message">Bạn đọc lần trước cách đây %1$d&#160;ngày</string>
     <string name="reader_comeback_review">Xem lại</string>
+
+    <!-- Giọng nhân vật -->
+    <string name="reader_cast_title">Giọng nhân vật</string>
+    <string name="reader_cast_note">Tên chỉ lấy từ phần bạn đã đọc hoặc đã nghe. Nghe thử sẽ tạm dừng sách.</string>
+    <string name="reader_cast_needs_vieneu">Mỗi nhân vật một giọng chỉ dùng được khi bạn đang chọn giọng VieNeu.</string>
+    <string name="reader_cast_resume">Nghe tiếp sách</string>
+    <string name="reader_cast_add">Thêm nhân vật</string>
+    <string name="reader_cast_searching">Đang tìm tên trong phần đã đọc…</string>
+    <string name="reader_cast_search_failed">Chưa tìm được tên. Bạn vẫn có thể thêm bằng tay hoặc mở lại bảng này.</string>
+    <string name="reader_cast_empty">Chưa thấy nhân vật nào trong phần đã đọc.</string>
+    <string name="reader_cast_save_failed">Chưa lưu được thay đổi. Hãy thử lại.</string>
+    <string name="reader_cast_aliases">Còn gọi là %1$s</string>
+    <string name="reader_cast_speech_count">Nói %1$d lần</string>
+    <string name="reader_cast_voice_of">Giọng của %1$s: %2$s</string>
+    <string name="reader_cast_preview">Nghe thử giọng của %1$s</string>
+    <string name="reader_cast_preview_stop">Dừng nghe thử %1$s</string>
+    <string name="reader_cast_menu">Tùy chọn cho %1$s</string>
+    <string name="reader_cast_merge">Gộp với…</string>
+    <string name="reader_cast_merge_title">“%1$s” là cách gọi khác của ai?</string>
+    <string name="reader_cast_split">Tách “%1$s” ra</string>
+    <string name="reader_cast_remove">Bỏ khỏi danh sách</string>
+    <string name="reader_cast_sample">Xin chào, ta là %1$s. Giọng này có hợp với ta không?</string>
+
+    <!-- Gợi ý cho sách này -->
+    <string name="reader_suggest_title">Gợi ý cho sách này</string>
+    <string name="reader_suggest_junk_header">Dòng rác</string>
+    <string name="reader_suggest_note">Dòng đã áp dụng sẽ bị ẩn ở mọi sách. Sửa hoặc xóa ở Cá nhân → Lọc nội dung. File sách không bị sửa.</string>
+    <string name="reader_suggest_scanning">Đang quét sách…</string>
+    <string name="reader_suggest_progress">Đã quét %1$d/%2$d chương</string>
+    <string name="reader_suggest_sampled">Sách dài nên chỉ quét mẫu %1$d/%2$d chương, rải đều cả sách.</string>
+    <string name="reader_suggest_empty">Không thấy dòng rác nào.</string>
+    <string name="reader_suggest_failed">Chưa quét được sách này.</string>
+    <string name="reader_suggest_retry">Thử lại</string>
+    <string name="reader_suggest_detail">%1$s · Gặp ở %2$d chương</string>
+    <string name="reader_suggest_kind_promo">Quảng cáo, link</string>
+    <string name="reader_suggest_kind_repeated">Lặp lại</string>
+    <string name="reader_suggest_apply">Áp dụng (%1$d)</string>
+    <string name="reader_suggest_dismiss">Bỏ qua (%1$d)</string>
+    <string name="reader_suggest_applied">Đã áp dụng %1$d quy tắc.</string>
+    <string name="reader_suggest_save_failed">Chưa lưu được. Hãy thử lại.</string>
+    <string name="reader_suggest_old_title">Bộ lọc đang tắt</string>
+    <string name="reader_suggest_old_message">Áp dụng sẽ bật bộ lọc. Bạn còn %1$d quy tắc cũ đang bật.</string>
+    <string name="reader_suggest_old_keep">Dùng cả quy tắc cũ</string>
+    <string name="reader_suggest_old_only_new">Chỉ quy tắc mới</string>
+    <string name="reader_suggest_reading_tab">Cách đọc</string>
+    <string name="reader_suggest_tab_count">%1$s (%2$d)</string>
+    <string name="reader_suggest_reading_note">Chỉ đổi cách giọng đọc phát âm ở mọi sách, chữ trên trang giữ nguyên. Gợi ý dựa trên giọng VieNeu, giọng khác có thể đọc khác. Sửa hoặc xóa ở Cá nhân → Lọc nội dung.</string>
+    <string name="reader_suggest_reading_empty">Không thấy từ nào cần chỉnh cách đọc.</string>
+    <string name="reader_suggest_reading_chapters">Gặp ở %1$d chương</string>
+    <string name="reader_suggest_reading_unread">Có ở phần chưa đọc</string>
+    <string name="reader_suggest_reading_label">Đọc là</string>
+    <string name="reader_suggest_reading_preview">Nghe thử cách đọc %1$s</string>
+    <string name="audio_scene_title">Nhạc nền theo cảnh</string>
+    <string name="audio_scene_desc">Phát nhạc nhỏ bên dưới giọng đọc và đổi bài theo cảnh truyện.</string>
+    <string name="audio_scene_volume">Âm lượng nhạc</string>
+    <string name="audio_scene_volume_value">%1$d%%</string>
+    <string name="audio_scene_mood_calm">Yên bình</string>
+    <string name="audio_scene_mood_tense">Căng thẳng</string>
+    <string name="audio_scene_mood_battle">Chiến đấu</string>
+    <string name="audio_scene_mood_sad">Buồn</string>
+    <string name="audio_scene_no_track">Chưa chọn nhạc</string>
+    <string name="audio_scene_unnamed_track">Tệp nhạc đã chọn</string>
+    <string name="audio_scene_pick">Chọn</string>
+    <string name="audio_scene_change">Đổi</string>
+    <string name="audio_scene_pick_description">Chọn nhạc cho cảnh %1$s</string>
+    <string name="audio_scene_change_description">Đổi nhạc cho cảnh %1$s</string>
+    <string name="audio_scene_remove_description">Bỏ nhạc của cảnh %1$s</string>
+    <string name="audio_scene_unreadable">Không mở được tệp này. Hãy chọn lại.</string>
+    <string name="audio_scene_picker_missing">Máy không có ứng dụng chọn tệp.</string>
+    <string name="audio_scene_note">App đoán cảnh theo từ ngữ nên có lúc không khớp.</string>
 </resources>

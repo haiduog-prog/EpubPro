@@ -109,3 +109,13 @@
   ```
   Gán `isError = errorMessage != null`, hiển thị `supportingText` và gán `enabled = isInputValid` cho action Button.
 - **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/filter/ReplaceTextBottomSheet.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/filter/ContentFilterSettingsScreen.kt`
+
+### Quy tắc cả đoạn phải giống nhau ở trang đọc và giọng đọc
+- **Ngày**: 2026-12-26
+- **Chi tiết**: `WholeParagraphFilter` (Kotlin) và `replaceWholeParagraph` (JavaScript) so trên chữ gốc của cả đoạn, trước mọi quy tắc khác. Hai test `WholeParagraphFilterTest` và `ContentFilterWebViewTest` dùng chung bộ câu, sửa bên này thì sửa cả bên kia. Regex phải chạy được ở cả hai nơi, không dùng `\Q…\E`.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/filter/WholeParagraphFilter.kt`, `core/reader-renderer/src/main/java/com/epubpro/core/reader/style/CssInjector.kt`
+
+### Gợi ý lọc: dấu hiệu yếu không được đứng một mình
+- **Ngày**: 2026-12-26
+- **Chi tiết**: Câu truyện cũng có "ủng hộ tác giả", "đánh giá 5 sao", "xin phiếu". `JunkLineFinder` chia dấu hiệu chắc và yếu; dấu hiệu yếu cần thêm dấu hiệu khác hoặc lặp ở 3 chương. Thêm mẫu mới thì thêm cả câu truyện dễ nhầm vào `JunkSamples.story`.
+- **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/suggest/JunkLineFinder.kt`

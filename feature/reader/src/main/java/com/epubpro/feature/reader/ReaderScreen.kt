@@ -118,7 +118,12 @@ import com.epubpro.feature.reader.brightness.ExtraDimOverlay
 import com.epubpro.feature.reader.brightness.findActivity
 import com.epubpro.feature.reader.highlight.HighlightBottomSheet
 import com.epubpro.feature.reader.recap.ComeBackCard
+import com.epubpro.feature.reader.cast.CastSheetActions
+import com.epubpro.feature.reader.cast.CastVoiceSheet
 import com.epubpro.feature.reader.recap.StoryRecapSheet
+import com.epubpro.feature.reader.suggest.SuggestionSheet
+import com.epubpro.feature.reader.suggest.SuggestionSheetActions
+import com.epubpro.feature.reader.who.CharacterIntroSheet
 import com.epubpro.feature.reader.toc.TocBottomSheet
 import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.ListeningHistorySheet
@@ -206,6 +211,8 @@ fun ReaderScreen(
                         stoppedSinceStart = true
                         viewModel.onReaderHidden()
                         viewModel.stopRecapSpeech(ttsService)
+                        viewModel.stopCastPreview(ttsService)
+                        viewModel.stopSuggestionPreview(ttsService)
                     }
                     Lifecycle.Event.ON_START -> if (stoppedSinceStart) {
                         stoppedSinceStart = false
@@ -254,7 +261,11 @@ fun ReaderScreen(
     // Khai báo sau phần bind service để khi rời Reader thì dừng đọc trước lúc nhả service.
     DisposableEffect(ttsService) {
         val service = ttsService
-        onDispose { viewModel.stopRecapSpeech(service) }
+        onDispose {
+            viewModel.stopRecapSpeech(service)
+            viewModel.stopCastPreview(service)
+            viewModel.stopSuggestionPreview(service)
+        }
     }
 
     val chapterBookmarks = remember(uiState.bookBookmarks, uiState.currentChapterIndex) {
@@ -410,6 +421,7 @@ fun ReaderScreen(
                     highlights = chapterHighlights,
                     onHighlightSelection = viewModel::highlightSelection,
                     onListenFromSelection = { selection -> viewModel.listenFrom(selection?.start, ttsService) },
+                    onIdentifyCharacter = viewModel::openCharacterIntro,
                     onHighlightTapped = viewModel::openHighlight,
                     onAddSelectionToFilter = viewModel::addSelectionToContentFilter,
                     onCfiChanged = viewModel::updateCfiPosition
@@ -483,6 +495,7 @@ fun ReaderScreen(
                 onTocClick = { showTocDrawer = true },
                 onSearchClick = { uiState.book?.let { onOpenSearch(it.id, null) } },
                 onRecapClick = viewModel::openStoryRecap,
+                onSuggestionsClick = viewModel::openSuggestionSheet,
                 onBookBibleClick = {
                     onOpenBookBible(uiState.book?.id.orEmpty(), uiState.currentChapterIndex + 1)
                 },
@@ -838,6 +851,42 @@ fun ReaderScreen(
             )
         }
 
+        uiState.suggestionSheet?.let { suggestionState ->
+            val playerState = liveState.select { it.ttsPlayerState }
+            val isBookPlaying = playerState is TtsPlayerState.Playing || playerState is TtsPlayerState.Preparing
+            SuggestionSheet(
+                state = suggestionState.copy(canResumeBook = suggestionState.canResumeBook && !isBookPlaying),
+                actions = SuggestionSheetActions(
+                    onToggle = viewModel::toggleSuggestion,
+                    onApply = {
+                        // Dòng đang nghe thử có thể biến mất cùng nút dừng của nó.
+                        viewModel.stopSuggestionPreview(ttsService)
+                        viewModel.applySuggestions()
+                    },
+                    onDismissSelected = {
+                        viewModel.stopSuggestionPreview(ttsService)
+                        viewModel.dismissSelectedSuggestions()
+                    },
+                    onApplyChoice = viewModel::confirmApplySuggestions,
+                    onCancelChoice = viewModel::cancelApplySuggestions,
+                    onRetry = viewModel::openSuggestionSheet,
+                    onSelectTab = { viewModel.selectSuggestionTab(it, ttsService) },
+                    onEditReading = viewModel::editReading,
+                    onPreview = { viewModel.toggleSuggestionPreview(it, ttsService) },
+                    onResumeBook = { viewModel.resumeBookAfterSuggestionPreview(ttsService) }
+                ),
+                onDismiss = { viewModel.closeSuggestionSheet(ttsService) }
+            )
+        }
+
+        uiState.characterIntro?.let { introState ->
+            CharacterIntroSheet(
+                state = introState,
+                onQuoteClick = viewModel::openCharacterQuote,
+                onDismiss = viewModel::closeCharacterIntro
+            )
+        }
+
         // Tts Setup Bottom Sheet
         if (uiState.showTtsSetupBottomSheet) {
             TtsSetupBottomSheet(
@@ -915,8 +964,47 @@ fun ReaderScreen(
                             viewModel.onChapterSelected(listeningChapterIndex + 1)
                         }
                     },
-                    onOpenHistory = viewModel::openListeningHistory
+                    onOpenHistory = viewModel::openListeningHistory,
+                    onOpenCast = {
+                        val settings = uiState.ttsSettings
+                        viewModel.openCastSheet(settings.playableDialogueVoice(settings.voiceId) != null)
+                    }
                 )
+                uiState.castSheet?.let { castState ->
+                    val settings = uiState.ttsSettings
+                    val voices = remember(ttsService, settings.isAiVoice, settings.voiceId) {
+                        ttsService?.getAvailableVoices(true, "vi")
+                            ?.filter { settings.playableDialogueVoice(it.id) != null }
+                            .orEmpty()
+                    }
+                    val isBookPlaying = playerState is TtsPlayerState.Playing ||
+                        playerState is TtsPlayerState.Preparing
+                    CastVoiceSheet(
+                        state = castState.copy(canResumeBook = castState.canResumeBook && !isBookPlaying),
+                        voices = voices,
+                        actions = CastSheetActions(
+                            onVoiceSelected = viewModel::assignCastVoice,
+                            onPreview = { viewModel.toggleCastPreview(it, ttsService) },
+                            onMerge = { from, into ->
+                                // Dòng đang nghe thử biến mất cùng nút dừng của nó.
+                                viewModel.stopCastPreview(ttsService)
+                                viewModel.mergeCastNames(from, into)
+                            },
+                            onSplit = viewModel::splitCastAlias,
+                            onRemove = {
+                                viewModel.stopCastPreview(ttsService)
+                                viewModel.removeCastName(it)
+                            },
+                            onAdd = viewModel::addCastName,
+                            onResumeBook = { viewModel.resumeBookAfterCastPreview(ttsService) },
+                            onOpenSetup = {
+                                viewModel.closeCastSheet(ttsService)
+                                viewModel.openTtsSetupBottomSheet()
+                            }
+                        ),
+                        onDismiss = { viewModel.closeCastSheet(ttsService) }
+                    )
+                }
                 uiState.listeningHistory?.let { marks ->
                     ListeningHistorySheet(
                         marks = marks,

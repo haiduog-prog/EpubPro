@@ -1,5 +1,6 @@
 package com.epubpro.core.storage.backup
 
+import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.ContentFilterPreferences
@@ -102,8 +103,14 @@ private fun highlightKey(highlight: Highlight): Triple<Int, String, String> =
 private fun restoredId(id: String, isSameBook: Boolean): String = if (isSameBook) id else UUID.randomUUID().toString()
 
 /** Hai quy tắc trùng khóa này là cùng một quy tắc, dù chữ thay thế khác nhau. */
-private fun filterKey(rule: ContentFilterRule) =
-    Triple(rule.isRegex, rule.isSpeechOnly, rule.pattern.lowercase(Locale.ROOT))
+private fun filterKey(rule: ContentFilterRule) = listOf(
+    rule.isRegex,
+    rule.isSpeechOnly,
+    rule.isCaseSensitive,
+    rule.isWholeParagraph,
+    // Regex thì hoa thường đổi nghĩa mẫu: \d và \D trái ngược nhau.
+    if (rule.isCaseSensitive || rule.isRegex) rule.pattern else rule.pattern.lowercase(Locale.ROOT)
+)
 
 /**
  * Thêm các quy tắc lọc chưa có, giữ nguyên quy tắc đang dùng.
@@ -125,5 +132,20 @@ internal fun mergeFilters(current: ContentFilterPreferences, backedUp: ContentFi
         ContentFilterPreferences(isFilterEnabled = backedUp.isFilterEnabled, rules = added)
     } else {
         current.copy(rules = current.rules + added)
+    }
+}
+
+/**
+ * Thêm những nhân vật trong bản sao lưu mà máy chưa có; lựa chọn đang có trong máy được giữ nguyên.
+ *
+ * @param current Bảng đang có trong máy.
+ * @param incoming Bảng trong bản sao lưu.
+ * @return Bảng trong máy, nối thêm người còn thiếu. Người đã có tên hoặc cách gọi nào trùng thì coi là đã có.
+ */
+internal fun mergeVoiceCast(current: List<CharacterVoice>, incoming: List<CharacterVoice>): List<CharacterVoice> {
+    val known = current.flatMapTo(HashSet()) { person -> person.allNames.map(CharacterVoice::nameKey) }
+    return current + incoming.filter { person ->
+        val keys = person.allNames.map(CharacterVoice::nameKey)
+        keys.none { it in known }.also { isMissing -> if (isMissing) known += keys }
     }
 }

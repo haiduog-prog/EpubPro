@@ -1,7 +1,7 @@
 # Android Text-to-Speech & Background Media Architecture
 
 > Tổng hợp kiến thức về hệ thống TTS Engine, Sherpa-ONNX, VieNeu-TTS v3-Nano / v3 Turbo (`sea-g2p`), Foreground Service, MediaSessionCompat và đồng bộ Highlight trong WebView EPUB Reader.
-> Cập nhật lần cuối: 2026-12-08
+> Cập nhật lần cuối: 2026-12-26
 
 ---
 
@@ -443,9 +443,9 @@
 ---
 ## Patterns
 
-### Tối Ưu Compose Cho TTS UI: Single-Canvas Visualizer & `produceState` Không Key Theo Lambda
+### Tối Ưu Compose Cho TTS UI: `produceState` Không Key Theo Lambda
 - **Ngày**: 2026-11-25
-- **Chi tiết**: Với `AudioVisualizer`, dùng 1 `Canvas` duy nhất và 1 `phaseState` đọc trong draw scope thay vì 24 `animateFloat` + 24 `Canvas` trong `Row`, đồng thời chỉ khởi tạo `rememberInfiniteTransition` khi `isPlaying == true` để dừng frame clock khi tạm dừng. Với `TtsSetupBottomSheet`, bọc callback đọc danh sách giọng bằng `rememberUpdatedState` và chỉ truyền `key1 = isAiVoice, key2 = language` vào `produceState` (bỏ lambda khỏi key) để tránh nạp lại trên IO và nháy UI mỗi lần recompose.
+- **Chi tiết**: Dải sóng `AudioVisualizer` đã bỏ (2026-12-27): chuyển động không theo âm thanh thật, chiếm 52dp của câu đang đọc và vẽ lại liên tục; đừng thêm lại. Với `TtsSetupBottomSheet`, bọc callback đọc danh sách giọng bằng `rememberUpdatedState` và chỉ truyền `key1 = isAiVoice, key2 = language` vào `produceState` (bỏ lambda khỏi key) để tránh nạp lại trên IO và nháy UI mỗi lần recompose.
 - **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/tts/TtsAudioPlayerScreen.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/tts/TtsSetupBottomSheet.kt`
 
 ### Cầu nối JNI `jbyteArray` UTF-8 thay `GetStringUTFChars` (2026-11-13)
@@ -548,3 +548,36 @@
 - **Ngày**: 2026-08-11
 - **Chi tiết**: Mọi chuyển chương phải phát tín hiệu Loading trước khi dừng engine và chờ I/O. State này khóa Previous/Next cạnh tranh, cập nhật MediaSession thành buffering nhưng vẫn giữ tiêu đề và text chunk cuối để notification/bubble không nhấp nháy placeholder. Sau khi load xong, chỉ generation hiện tại mới được commit index/chunk và chuyển sang play.
 - **Files liên quan**: `core/reader/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`
+
+### Câu ngắn hơn đệm AudioTrack không bao giờ phát
+- **Ngày**: 2026-12-26
+- **Vấn đề**: Nghe bằng VieNeu Turbo từ đầu chương có tên ngắn thì im khoảng 50 giây, log `Chunk failure kind=TIMEOUT`, rồi mới đọc tiếp.
+- **Root cause**: `AudioTrack` ở `MODE_STREAM` mặc định chỉ bắt đầu phát khi đệm đầy (Turbo 2 giây). Câu đầu ngắn hơn đệm nên đầu phát đứng yên, `awaitFramePlayed` trả `false`, wrapper không gọi `onChunkDone` lẫn `onError`, phải chờ watchdog.
+- **Fix**: `VieNeuPcmPlayer.writeSilence` hạ `setStartThresholdInFrames` khi lời đã ghi xong (API 31+), `ensureStarted` trả ngưỡng về đầy đệm cho câu kế. Dưới API 31 thì `awaitFramePlayed` lấp phần đệm trống bằng im lặng sau 300 ms đứng yên.
+- **Lưu ý**: Luồng nào gọi `engine.speak` ngoài phiên nghe sách phải tự có hẹn giờ, vì engine có thể im lặng mà không báo gì (`TtsService.startPreviewWatchdog`). Đọc xong phải đóng track, nếu không hệ thống vẫn coi app đang phát.
+- **Files liên quan**: `core/tts/src/main/java/com/epubpro/core/tts/VieNeuPcmPlayer.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`
+
+### Nhiều giọng trong một câu
+- **Ngày**: 2026-12-26
+- **Chi tiết**: Một câu vẫn là một `TtsChunk` để giữ nguyên highlight, tiến độ và snapshot; `parts` mang chữ kèm giọng của từng phần. `SpeechPlanner` là nơi duy nhất đoán lời thoại, người nói và thẻ cảm xúc. Khoá prefetch phải gồm `parts`, nếu không đổi giọng vẫn phát âm thanh cũ.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/SpeechPlanner.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/VoicedChunks.kt`
+
+### Đo mốc phát trên máy thật
+- **Ngày**: 2026-12-26
+- **Chi tiết**: Dùng `adb logcat | grep EpubPro_JS_TTS_HL` để lấy giờ chuyển câu. Không dựa vào `uiautomator dump` lúc đang phát: giao diện luôn động nên lệnh này có thể thất bại và để lại file cũ.
+
+### Nhạc nền chạy cùng giọng đọc
+- **Ngày**: 2026-12-26
+- **Chi tiết**: `SceneMusicPlayer` không xin audio focus vì focus của giọng đã bao cả app; xin thêm thì sách tự tạm dừng. Engine chỉ báo lúc bắt đầu và lúc xong câu, nên `Playing` chưa chắc đang có tiếng: `SceneVoice.Speaking.overdueAtMs` (gấp đôi thời lượng ước lượng) dùng để nhận ra giọng treo. Trạng thái đổi mà `_playerState` không đổi (bấm dừng lúc sang chương, nghe thử) phải tự gọi `syncSceneMusic()`.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/scene/`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`
+
+### Lùi câu phải bỏ qua câu đã bị lọc
+- **Ngày**: 2026-12-26
+- **Root cause**: `nextSpeech` chỉ tìm về phía trước, nên lùi vào câu đã lọc thì máy lại đọc đúng câu vừa rời, và lùi vào cuối chương có dòng rác thì bật lại chương cũ.
+- **Fix**: `lastSpokenIndex` tìm ngược câu còn chữ; dùng ở `previousChunk`, `advanceToPreviousChapter` và `loadRestoredPlayback`.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`
+
+### `sea-g2p` đánh vần từ tiếng Anh viết HOA (2026-12-27)
+- **Đo trên S25+:** `BOSS`, `SKILL`, `WARNING` bị đánh vần từng chữ, viết thường thì đọc đúng; `EXP` "e ích phê", `CP` "cổ phần", `TP` "thành phố", `ko` "kâu", `j` "giây", chữ Hán bị bỏ im lặng. Số, ngày, La Mã, tên tiếng Anh, AI/HP/CEO/SSS đọc ổn.
+- **Cách xử lý:** `ReadingFinder` gợi ý quy tắc `isSpeechOnly + isCaseSensitive`. Mẫu `Lv` nuốt khoảng trắng trước số nên chữ thay thế phải có dấu cách cuối; màn sửa quy tắc tự thêm lại.
+- **Test:** `onChunkStart` của `VieNeuTurboTtsEngineWrapper` được gọi ngay trước khi ghi mảnh đầu, nên test phải chờ lần ghi, không so ngay.

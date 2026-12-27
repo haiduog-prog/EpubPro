@@ -61,7 +61,15 @@ import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.ReaderResumeSnapshotStore
 import com.epubpro.core.storage.TtsPlaybackSnapshot
+import com.epubpro.core.storage.BookVoiceCastStore
 import com.epubpro.core.storage.ListeningHistoryStore
+import com.epubpro.domain.model.CharacterVoice
+import com.epubpro.feature.reader.cast.CastEditor
+import com.epubpro.feature.reader.cast.CastNameSource
+import com.epubpro.feature.reader.cast.CastSheetState
+import com.epubpro.feature.reader.cast.NameCandidate
+import com.epubpro.feature.reader.cast.StoryMark
+import com.epubpro.feature.reader.cast.StoryNameFinder
 import com.epubpro.core.storage.TtsPlaybackSnapshotStore
 import com.epubpro.core.storage.TtsPreferencesManager
 import com.epubpro.core.storage.TtsWidgetPlaybackStatus
@@ -89,6 +97,8 @@ import com.epubpro.domain.model.withoutClock
 import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookRepository
+import com.epubpro.domain.repository.BookSearchIndexer
+import com.epubpro.domain.repository.SearchRepository
 import com.epubpro.domain.repository.BookmarkRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -96,6 +106,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -105,17 +116,32 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import org.jsoup.Jsoup
 import kotlin.math.abs
+import com.epubpro.core.storage.DismissedSuggestion
+import com.epubpro.core.storage.DismissedSuggestionStore
 import com.epubpro.feature.reader.recap.RecapChapter
+import com.epubpro.feature.reader.suggest.JunkLineFinder
+import com.epubpro.feature.reader.suggest.ReadingFinder
+import com.epubpro.feature.reader.suggest.SuggestionTab
+import com.epubpro.feature.reader.suggest.withReadingRules
+import com.epubpro.feature.reader.suggest.SuggestionSheetState
+import com.epubpro.feature.reader.suggest.rulesRevivedByEnabling
+import com.epubpro.feature.reader.suggest.withJunkRules
 import com.epubpro.feature.reader.recap.StoryRecap
 import com.epubpro.feature.reader.recap.StoryRecapBuilder
 import com.epubpro.feature.reader.recap.StoryRecapState
 import com.epubpro.feature.reader.recap.daysAwayForComeBack
 import com.epubpro.feature.reader.webview.ReaderTextPosition
 import com.epubpro.feature.reader.webview.ReaderTextSelection
+import com.epubpro.feature.reader.who.CharacterIntroFinder
+import com.epubpro.feature.reader.who.CharacterIntroState
+import com.epubpro.feature.reader.who.CharacterQuote
+import com.epubpro.feature.reader.who.CharacterSearchMode
+import com.epubpro.feature.reader.who.StoryNameMatcher
 
 private const val WIDGET_TEXT_MAX_CHARS = 800
 private const val SANITIZED_CHAPTER_CACHE_MAX_BYTES = 4 * 1024 * 1024
@@ -211,6 +237,8 @@ data class ReaderUiState(
     val showTtsPlayerScreen: Boolean = false,
     /** Các chỗ đã nghe tới, mới nhất trước; `null` khi bảng lịch sử nghe đang đóng. */
     val listeningHistory: List<ListeningMark>? = null,
+    /** Bảng "Giọng nhân vật"; `null` khi không mở. */
+    val castSheet: CastSheetState? = null,
     val ttsSettings: TtsSettings = TtsSettings(),
     val ttsPlayerState: TtsPlayerState = TtsPlayerState.Idle,
     val showAiBottomSheet: Boolean = false,
@@ -253,7 +281,11 @@ data class ReaderUiState(
     val daysSinceLastRead: Int? = null,
     /** Bảng "Trước đó có gì?"; `null` khi đang đóng. */
     val storyRecap: StoryRecapState? = null,
-    val isRecapSpeaking: Boolean = false
+    val isRecapSpeaking: Boolean = false,
+    /** Bảng "Người này là ai?"; `null` khi đang đóng. */
+    val characterIntro: CharacterIntroState? = null,
+    /** Bảng "Gợi ý cho sách này"; `null` khi đang đóng. */
+    val suggestionSheet: SuggestionSheetState? = null
 ) {
     /** Đoạn đã tô mà người đọc vừa chạm vào để xem hoặc sửa ghi chú; `null` khi không mở đoạn nào. */
     val openedHighlight: Highlight?
@@ -444,9 +476,10 @@ internal fun ContentFilterPreferences.withEnabledReplaceRule(
     if (normalizedPattern.isEmpty()) return this
     if (isRegex && !isJavaScriptCompatibleRegex(normalizedPattern)) return this
 
+    // Quy tắc cả đoạn là việc khác với thay chữ trong câu; quy tắc phân biệt hoa thường chỉ trùng khi đúng y chữ.
     val matchingRule = rules.firstOrNull { rule ->
-        rule.isRegex == isRegex && rule.isSpeechOnly == isSpeechOnly &&
-            rule.pattern.equals(normalizedPattern, ignoreCase = true)
+        !rule.isWholeParagraph && rule.isRegex == isRegex && rule.isSpeechOnly == isSpeechOnly &&
+            rule.pattern.equals(normalizedPattern, ignoreCase = !isRegex && !rule.isCaseSensitive)
     }
     if (matchingRule != null) {
         return copy(
@@ -510,6 +543,8 @@ class ReaderViewModel @Inject constructor(
     private val widgetStateStore: TtsWidgetStateStore,
     private val playbackSnapshotStore: TtsPlaybackSnapshotStore,
     private val listeningHistoryStore: ListeningHistoryStore,
+    private val voiceCastStore: BookVoiceCastStore,
+    private val dismissedSuggestionStore: DismissedSuggestionStore,
     private val resumeSnapshotStore: ReaderResumeSnapshotStore,
     private val bookBibleRepository: BookBibleRepository,
     private val convertStore: ConvertDictionaryStore,
@@ -519,7 +554,9 @@ class ReaderViewModel @Inject constructor(
     private val webNextChapterLoader: WebNovelNextChapterLoader,
     private val webPaceStore: WebNovelSitePaceStore,
     private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
-    private val onlineReadingProgressRepository: OnlineReadingProgressRepository
+    private val onlineReadingProgressRepository: OnlineReadingProgressRepository,
+    private val searchRepository: SearchRepository,
+    private val searchIndexer: BookSearchIndexer
 ) : ViewModel() {
 
     val bookId: String = checkNotNull(savedStateHandle["bookId"])
@@ -562,8 +599,15 @@ class ReaderViewModel @Inject constructor(
     private var cachedTtsChunks: Pair<String, List<TtsChunk>>? = null
 
     private var recapJob: Job? = null
+    private var characterIntroJob: Job? = null
+    private var suggestionJob: Job? = null
     /** Số thứ tự lần nghe phần nhắc lại, để lời gọi lại của lần cũ không đổi nút của lần mới. */
     private var recapSpeechGeneration = 0
+    private var castScanJob: Job? = null
+    private var castWatchJob: Job? = null
+    private var castEditJob: Job? = null
+    private var castPreviewGeneration = 0
+    private var suggestionPreviewGeneration = 0
     private var isComeBackChecked = false
 
     /** Điểm người đọc chọn để nghe, giữ lại trong lúc họ thiết lập giọng đọc lần đầu. */
@@ -1574,7 +1618,7 @@ class ReaderViewModel @Inject constructor(
         val recap = (_uiState.value.storyRecap as? StoryRecapState.Ready)?.recap ?: return
         val generation = ++recapSpeechGeneration
         _uiState.update { it.copy(isRecapSpeaking = true) }
-        val sentences = recap.spokenSentences(_uiState.value.filterPreferences.forSpeech())
+        val sentences = recap.spokenSentences(preferencesManager.getFilterPreferences())
         ttsService.speakPreview(sentences, ttsPreferencesManager.getSettings()) {
             if (generation == recapSpeechGeneration) _uiState.update { it.copy(isRecapSpeaking = false) }
         }
@@ -1626,6 +1670,605 @@ class ReaderViewModel @Inject constructor(
             RecapChapter(title, sentences)
         }
         return withContext(Dispatchers.Default) { StoryRecapBuilder.build(chapters) }
+    }
+
+    /** Mở bảng "Gợi ý cho sách này" và quét sách ở nền để tìm dòng rác và từ đọc sai. */
+    fun openSuggestionSheet() {
+        val stateAtClick = _uiState.value
+        if (stateAtClick.chapters.isEmpty()) return
+        // Đang nạp chương thì bản đang đọc chưa chắc đã đúng, đợi nạp xong rồi mới quét.
+        val pendingLoad = chapterLoadJob?.takeIf { it.isActive }
+        suggestionJob?.cancel()
+        _uiState.update { it.copy(suggestionSheet = SuggestionSheetState(), daysSinceLastRead = null) }
+        suggestionJob = viewModelScope.launch {
+            try {
+                pendingLoad?.join()
+                scanSuggestions(if (pendingLoad == null) stateAtClick else _uiState.value)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("EpubPro_VM", "Failed to scan for suggestions", error)
+                updateSuggestionSheet { it.copy(isScanning = false, failed = true) }
+            }
+        }
+    }
+
+    /**
+     * Quét từng chương theo đúng bản đang đọc, một lượt cho cả hai loại gợi ý; chương hỏng được bỏ qua.
+     *
+     * @param state Sách và bản đang đọc.
+     * @throws IllegalStateException Khi chưa có file sách hoặc không đọc được chương nào.
+     */
+    private suspend fun scanSuggestions(state: ReaderUiState) {
+        val file = checkNotNull(bookFile)
+        val preferences = preferencesManager.getFilterPreferences()
+        val dismissed = dismissedSuggestionStore.read(bookId)
+        val finder = JunkLineFinder(preferences, dismissed)
+        val readingFinder = ReadingFinder(preferences, dismissed)
+        val sample = JunkLineFinder.sampleChapters(state.chapters.size)
+        updateSuggestionSheet { it.copy(total = sample.size, chapterCount = state.chapters.size) }
+        var readChapters = 0
+        sample.forEachIndexed { position, index ->
+            val header = state.chapters[index]
+            try {
+                val html = loadRecapChapterHtml(file, header.entryName, index, state.contentVersion)
+                withContext(Dispatchers.Default) {
+                    val paragraphs = TtsTextParser.paragraphTexts(html)
+                    finder.addChapter(header.title, paragraphs)
+                    val readCount = when {
+                        index < state.currentChapterIndex -> paragraphs.size
+                        index == state.currentChapterIndex -> state.firstVisibleParagraphIndex
+                        else -> 0
+                    }
+                    readingFinder.addChapter(paragraphs, readCount)
+                }
+                readChapters++
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("EpubPro_VM", "Skipping unreadable chapter $index while scanning", error)
+            }
+            updateSuggestionSheet { it.copy(scanned = position + 1) }
+        }
+        check(readChapters > 0) { "No readable chapter" }
+        // Từ điển nặng nên chỉ nạp khi cần; không có thì chữ Hán vẫn được gợi ý, chỉ để trống cách đọc.
+        val converter = try {
+            if (readingFinder.hasHan) hanVietConverter ?: convertStore.createConverter(bookId) else null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("EpubPro_VM", "No Han-Viet dictionary for suggestions", error)
+            null
+        }
+        val (items, readings) = withContext(Dispatchers.Default) {
+            finder.suggestions() to readingFinder.suggestions { run ->
+                converter?.convert(run, sentenceStart = false)?.text
+                    ?.takeIf { text -> text.codePoints().noneMatch(Character::isIdeographic) }
+            }
+        }
+        updateSuggestionSheet { it.copy(isScanning = false, items = items, readings = readings) }
+    }
+
+    /**
+     * Đóng bảng gợi ý, hủy việc đang quét và dừng nghe thử.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun closeSuggestionSheet(ttsService: TtsService?) {
+        suggestionJob?.cancel()
+        stopSuggestionPreview(ttsService)
+        _uiState.update { it.copy(suggestionSheet = null) }
+    }
+
+    /**
+     * Chọn hoặc bỏ chọn một gợi ý của tab đang mở.
+     *
+     * @param key Khóa của gợi ý.
+     */
+    fun toggleSuggestion(key: String) = updateSuggestionSheet {
+        fun Set<String>.toggled() = if (key in this) this - key else this + key
+        if (it.tab == SuggestionTab.JUNK) {
+            it.copy(selected = it.selected.toggled())
+        } else {
+            it.copy(selectedReadings = it.selectedReadings.toggled())
+        }
+    }
+
+    /**
+     * Đổi tab của bảng gợi ý; dòng đang nghe thử bị dừng vì không còn thấy nút dừng.
+     *
+     * @param tab Tab mới.
+     * @param ttsService Service TTS đang bind.
+     */
+    fun selectSuggestionTab(tab: SuggestionTab, ttsService: TtsService?) {
+        stopSuggestionPreview(ttsService)
+        updateSuggestionSheet { it.copy(tab = tab) }
+    }
+
+    /**
+     * Ghi cách đọc người đọc đang gõ; gõ vào ô vốn trống thì chọn luôn dòng đó.
+     *
+     * @param key Khóa của gợi ý.
+     * @param text Chữ trong ô.
+     */
+    fun editReading(key: String, text: String) = updateSuggestionSheet { sheet ->
+        val wasBlank = sheet.readings.firstOrNull { it.key == key }?.let { sheet.readingText(it).isBlank() } == true
+        sheet.copy(
+            edited = sheet.edited + (key to text),
+            selectedReadings = if (wasBlank && text.isNotBlank()) sheet.selectedReadings + key else sheet.selectedReadings
+        )
+    }
+
+    /**
+     * Nghe thử cách đọc của một dòng; đang nghe dòng đó thì dừng. Sách đang đọc sẽ tạm dừng.
+     *
+     * @param key Khóa của gợi ý.
+     * @param ttsService Service TTS đang bind.
+     */
+    fun toggleSuggestionPreview(key: String, ttsService: TtsService?) {
+        val sheet = _uiState.value.suggestionSheet ?: return
+        if (sheet.previewingKey == key) {
+            stopSuggestionPreview(ttsService)
+            return
+        }
+        val item = sheet.readings.firstOrNull { it.key == key } ?: return
+        val reading = sheet.readingText(item)
+        if (reading.isBlank()) return
+        ttsService ?: return
+        val wasPlaying = TtsService.playerState.value.let {
+            it is TtsPlayerState.Playing || it is TtsPlayerState.Preparing || it is TtsPlayerState.Loading
+        }
+        val generation = ++suggestionPreviewGeneration
+        updateSuggestionSheet {
+            it.copy(previewingKey = key, canResumeBook = it.canResumeBook || wasPlaying)
+        }
+        ttsService.speakPreview(listOf(item.previewText(reading)), ttsPreferencesManager.getSettings()) {
+            if (generation == suggestionPreviewGeneration) updateSuggestionSheet { it.copy(previewingKey = null) }
+        }
+    }
+
+    /**
+     * Dừng nghe thử cách đọc nếu đang nghe.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun stopSuggestionPreview(ttsService: TtsService?) {
+        if (_uiState.value.suggestionSheet?.previewingKey == null) return
+        suggestionPreviewGeneration++
+        ttsService?.stopPreview()
+        updateSuggestionSheet { it.copy(previewingKey = null) }
+    }
+
+    /**
+     * Nghe tiếp sách sau khi nghe thử cách đọc.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun resumeBookAfterSuggestionPreview(ttsService: TtsService?) {
+        stopSuggestionPreview(ttsService)
+        updateSuggestionSheet { it.copy(canResumeBook = false) }
+        ttsService?.resume()
+    }
+
+    /** Áp dụng các gợi ý đã chọn; bộ lọc đang tắt mà còn quy tắc cũ thì hỏi trước. */
+    fun applySuggestions() {
+        val revived = preferencesManager.getFilterPreferences().rulesRevivedByEnabling()
+        if (revived > 0) {
+            updateSuggestionSheet { it.copy(revivedRules = revived) }
+        } else {
+            confirmApplySuggestions(keepOldRules = true)
+        }
+    }
+
+    /**
+     * Thêm quy tắc cho các gợi ý đã chọn của tab đang mở: xóa cả đoạn (dòng rác) hoặc đổi cách đọc. Trang cập nhật
+     * như khi thêm quy tắc từ vùng bôi đen.
+     *
+     * @param keepOldRules `false` thì tắt riêng từng quy tắc cũ.
+     */
+    fun confirmApplySuggestions(keepOldRules: Boolean) {
+        val sheet = _uiState.value.suggestionSheet ?: return
+        if (sheet.tab == SuggestionTab.JUNK) {
+            val chosen = sheet.items.filter { it.key in sheet.selected }
+            if (chosen.isEmpty()) return
+            preferencesManager.updateFilterPreferences { it.withJunkRules(chosen, keepOldRules) }
+            updateSuggestionSheet {
+                it.copy(
+                    items = it.items - chosen.toSet(),
+                    selected = emptySet(),
+                    appliedCount = chosen.size,
+                    revivedRules = 0
+                )
+            }
+        } else {
+            val chosen = sheet.applicableReadings
+            if (chosen.isEmpty()) return
+            val rules = chosen.map { it to it.replacementFor(sheet.readingText(it)) }
+            preferencesManager.updateFilterPreferences { it.withReadingRules(rules, keepOldRules) }
+            updateSuggestionSheet {
+                it.copy(
+                    readings = it.readings - chosen.toSet(),
+                    selectedReadings = it.selectedReadings - chosen.map { item -> item.key }.toSet(),
+                    appliedReadingCount = chosen.size,
+                    revivedRules = 0
+                )
+            }
+        }
+    }
+
+    /** Đóng câu hỏi về quy tắc cũ, chưa áp dụng gì. */
+    fun cancelApplySuggestions() = updateSuggestionSheet { it.copy(revivedRules = 0) }
+
+    /** Bỏ qua các gợi ý đã chọn của tab đang mở để lần quét sau không hiện lại. */
+    fun dismissSelectedSuggestions() {
+        val sheet = _uiState.value.suggestionSheet ?: return
+        val junk = if (sheet.tab == SuggestionTab.JUNK) sheet.items.filter { it.key in sheet.selected } else emptyList()
+        val readings = if (sheet.tab == SuggestionTab.READING) {
+            sheet.readings.filter { it.key in sheet.selectedReadings }
+        } else {
+            emptyList()
+        }
+        val dismissed = junk.map { DismissedSuggestion(it.pattern, it.isRegex) } +
+            readings.map { DismissedSuggestion(it.pattern, it.isRegex, isReading = true) }
+        if (dismissed.isEmpty()) return
+        viewModelScope.launch {
+            val saved = try {
+                // Vẫn lưu xong khi người đọc rời màn ngay sau khi bấm.
+                withContext(NonCancellable) { dismissedSuggestionStore.add(bookId, dismissed) }
+                true
+            } catch (error: IOException) {
+                Log.e("EpubPro_VM", "Failed to save dismissed suggestions", error)
+                false
+            }
+            updateSuggestionSheet {
+                if (saved) {
+                    it.copy(
+                        items = it.items - junk.toSet(),
+                        selected = it.selected - junk.map { item -> item.key }.toSet(),
+                        readings = it.readings - readings.toSet(),
+                        selectedReadings = it.selectedReadings - readings.map { item -> item.key }.toSet(),
+                        saveFailed = false
+                    )
+                } else {
+                    it.copy(saveFailed = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Sửa bảng gợi ý nếu đang mở.
+     *
+     * @param transform Nhận trạng thái hiện tại, trả trạng thái mới.
+     */
+    private fun updateSuggestionSheet(transform: (SuggestionSheetState) -> SuggestionSheetState) {
+        _uiState.update { state ->
+            state.suggestionSheet?.let { state.copy(suggestionSheet = transform(it)) } ?: state
+        }
+    }
+
+    /**
+     * Mở bảng "Giọng nhân vật": hiện bảng đã lưu và quét phần đã đọc để gợi ý tên.
+     *
+     * @param canAssign Giọng đang chọn gán được giọng nhân vật; `false` thì bảng chỉ giải thích nên không quét.
+     */
+    fun openCastSheet(canAssign: Boolean) {
+        val stateAtClick = _uiState.value
+        if (stateAtClick.chapters.isEmpty()) return
+        castScanJob?.cancel()
+        castWatchJob?.cancel()
+        _uiState.update { it.copy(castSheet = CastSheetState(isSearching = canAssign)) }
+        castWatchJob = viewModelScope.launch {
+            voiceCastStore.observe(bookId).collect { cast -> updateCastSheet { it.copy(cast = cast) } }
+        }
+        if (!canAssign) return
+        // Đang nạp chương thì chỉ số chương và HTML chưa khớp nhau, phải đợi để không lấy nhầm chữ chưa đọc.
+        val pendingLoad = chapterLoadJob?.takeIf { it.isActive }
+        castScanJob = viewModelScope.launch {
+            val suggestions = try {
+                pendingLoad?.join()
+                findStoryNames(if (pendingLoad == null) stateAtClick else _uiState.value)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("EpubPro_VM", "Failed to scan character names", error)
+                null
+            }
+            updateCastSheet {
+                it.copy(isSearching = false, searchFailed = suggestions == null, suggestions = suggestions.orEmpty())
+            }
+        }
+    }
+
+    /**
+     * Đóng bảng giọng nhân vật, hủy việc đang quét và dừng nghe thử.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun closeCastSheet(ttsService: TtsService?) {
+        castScanJob?.cancel()
+        castWatchJob?.cancel()
+        stopCastPreview(ttsService)
+        _uiState.update { it.copy(castSheet = null) }
+    }
+
+    /**
+     * Gán giọng cho một nhân vật.
+     *
+     * @param name Tên nhân vật.
+     * @param voiceId Giọng mới; `null` là giống giọng lời thoại.
+     */
+    fun assignCastVoice(name: String, voiceId: String?) = editCast { CastEditor.assignVoice(it, name, voiceId) }
+
+    /**
+     * Gộp hai tên là một người.
+     *
+     * @param source Tên thành cách gọi khác.
+     * @param target Tên giữ lại.
+     */
+    fun mergeCastNames(source: String, target: String) = editCast { CastEditor.merge(it, source, target) }
+
+    /**
+     * Tách một cách gọi khác thành người riêng.
+     *
+     * @param alias Cách gọi cần tách.
+     */
+    fun splitCastAlias(alias: String) = editCast { CastEditor.split(it, alias) }
+
+    /**
+     * Bỏ một người khỏi danh sách và không gợi ý lại khi bảng còn mở.
+     *
+     * @param name Tên người cần bỏ.
+     */
+    fun removeCastName(name: String) {
+        val person = _uiState.value.castSheet?.cast?.firstOrNull { it.name == name }
+        val keys = (person?.allNames ?: listOf(name)).map(CharacterVoice::nameKey)
+        updateCastSheet { it.copy(hidden = it.hidden + keys) }
+        editCast { CastEditor.remove(it, name) }
+    }
+
+    /**
+     * Thêm một nhân vật bị sót.
+     *
+     * @param name Tên người đọc gõ.
+     */
+    fun addCastName(name: String) {
+        updateCastSheet { it.copy(hidden = it.hidden - CharacterVoice.nameKey(name)) }
+        editCast { CastEditor.add(it, name) }
+    }
+
+    /**
+     * Nghe thử giọng của một nhân vật; đang nghe thử người đó thì dừng. Sách đang đọc sẽ tạm dừng.
+     *
+     * @param person Nhân vật đã gán giọng.
+     * @param ttsService Service TTS đang bind.
+     */
+    fun toggleCastPreview(person: CharacterVoice, ttsService: TtsService?) {
+        val sheet = _uiState.value.castSheet ?: return
+        if (sheet.previewingName == person.name) {
+            stopCastPreview(ttsService)
+            return
+        }
+        val voiceId = person.voiceId ?: return
+        ttsService ?: return
+        val wasPlaying = TtsService.playerState.value.let {
+            // Loading: đang sang chương, nghe thử lúc này cũng làm sách tạm dừng.
+            it is TtsPlayerState.Playing || it is TtsPlayerState.Preparing || it is TtsPlayerState.Loading
+        }
+        val generation = ++castPreviewGeneration
+        updateCastSheet {
+            it.copy(previewingName = person.name, canResumeBook = it.canResumeBook || wasPlaying)
+        }
+        ttsService.speakPreview(
+            listOf(context.getString(R.string.reader_cast_sample, person.name)),
+            ttsPreferencesManager.getSettings().copy(voiceId = voiceId)
+        ) {
+            if (generation == castPreviewGeneration) updateCastSheet { it.copy(previewingName = null) }
+        }
+    }
+
+    /**
+     * Dừng nghe thử giọng nhân vật nếu đang nghe.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun stopCastPreview(ttsService: TtsService?) {
+        if (_uiState.value.castSheet?.previewingName == null) return
+        castPreviewGeneration++
+        ttsService?.stopPreview()
+        updateCastSheet { it.copy(previewingName = null) }
+    }
+
+    /**
+     * Nghe tiếp sách sau khi nghe thử.
+     *
+     * @param ttsService Service TTS đang bind.
+     */
+    fun resumeBookAfterCastPreview(ttsService: TtsService?) {
+        stopCastPreview(ttsService)
+        updateCastSheet { it.copy(canResumeBook = false) }
+        ttsService?.resume()
+    }
+
+    /**
+     * Sửa trạng thái bảng giọng nhân vật nếu bảng còn mở.
+     *
+     * @param transform Phép sửa.
+     */
+    private fun updateCastSheet(transform: (CastSheetState) -> CastSheetState) {
+        _uiState.update { state -> state.castSheet?.let { state.copy(castSheet = transform(it)) } ?: state }
+    }
+
+    /**
+     * Sửa bảng nhân vật đã lưu của sách; không ghi được thì báo trên bảng.
+     *
+     * @param transform Nhận bảng đang lưu, trả bảng mới.
+     */
+    private fun editCast(transform: (List<CharacterVoice>) -> List<CharacterVoice>) {
+        val previousEdit = castEditJob
+        castEditJob = viewModelScope.launch {
+            // Lưu theo đúng thứ tự bấm, và vẫn lưu xong khi người đọc rời màn ngay sau đó.
+            val saved = withContext(NonCancellable) {
+                previousEdit?.join()
+                runCatching { voiceCastStore.update(bookId, transform) }.isSuccess
+            }
+            updateCastSheet { it.copy(saveFailed = !saved) }
+        }
+    }
+
+    /**
+     * Quét phần đã đọc hoặc đã nghe để gợi ý tên nhân vật.
+     *
+     * @param state Bản đang đọc và chỗ đang xem.
+     * @return Tên gợi ý.
+     * @throws IllegalStateException Khi chưa có file sách.
+     */
+    private suspend fun findStoryNames(state: ReaderUiState): List<NameCandidate> {
+        val file = checkNotNull(bookFile)
+        val mark = CastNameSource.mark(
+            state.ttsPlayerState,
+            bookId,
+            StoryMark(state.currentChapterIndex, state.firstVisibleParagraphIndex, state.firstVisibleParagraphFraction)
+        )
+        val paragraphs = CastNameSource.paragraphsBefore(mark) { index ->
+            val header = state.chapters.getOrNull(index)
+            val html = when {
+                header == null -> ""
+                index == state.currentChapterIndex -> state.displayedChapterHtml
+                else -> loadRecapChapterHtml(file, header.entryName, index, state.contentVersion)
+            }
+            withContext(Dispatchers.Default) { StoryRecapBuilder.sentences(html, state.filterPreferences) }
+        }
+        return withContext(Dispatchers.Default) { StoryNameFinder.find(paragraphs) }
+    }
+
+    /**
+     * Mở bảng "Người này là ai?" cho chữ đang bôi đen, chỉ tra trong phần đứng trước chỗ bôi đen.
+     *
+     * @param selectedText Chữ được bôi đen.
+     * @param selection Vị trí vùng chọn; `null` khi không định vị được, lúc đó lấy đầu trang làm mốc.
+     */
+    fun openCharacterIntro(selectedText: String, selection: ReaderTextSelection?) {
+        val stateAtClick = _uiState.value
+        if (stateAtClick.chapters.isEmpty()) return
+        characterIntroJob?.cancel()
+        val matcher = StoryNameMatcher.from(selectedText.ifBlank { selection?.text.orEmpty() })
+        if (matcher == null) {
+            _uiState.update { it.copy(characterIntro = CharacterIntroState.NotAName, daysSinceLastRead = null) }
+            return
+        }
+        // Đang nạp chương thì chỉ số chương và HTML chưa khớp nhau, phải đợi để không lấy nhầm chữ chưa đọc.
+        val pendingLoad = chapterLoadJob?.takeIf { it.isActive }
+        _uiState.update { it.copy(characterIntro = CharacterIntroState.Loading(), daysSinceLastRead = null) }
+        characterIntroJob = viewModelScope.launch {
+            val result = try {
+                pendingLoad?.join()
+                val state = if (pendingLoad == null) stateAtClick else _uiState.value
+                // Chương đã đổi thì vùng chọn thuộc chương cũ, không dùng làm mốc cho chương mới.
+                val mark = selection?.start?.takeIf { state.currentChapterIndex == stateAtClick.currentChapterIndex }
+                    ?: ReaderTextPosition(state.firstVisibleParagraphIndex, state.firstVisibleParagraphFraction)
+                findCharacterIntro(matcher, state, mark)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("EpubPro_VM", "Failed to look up character", error)
+                CharacterIntroState.Failed
+            }
+            _uiState.update { it.copy(characterIntro = result) }
+        }
+    }
+
+    /** Đóng bảng "Người này là ai?" và hủy việc đang tìm. */
+    fun closeCharacterIntro() {
+        characterIntroJob?.cancel()
+        _uiState.update { it.copy(characterIntro = null) }
+    }
+
+    /**
+     * Đóng bảng rồi mở tới chỗ của câu trích, vẫn quay về được chỗ đang đọc.
+     *
+     * @param quote Câu người đọc bấm vào.
+     */
+    fun openCharacterQuote(quote: CharacterQuote) {
+        closeCharacterIntro()
+        openSavedPlace(quote.chapterIndex, ReaderTextPosition(quote.paragraphIndex, quote.fraction).toLocator())
+    }
+
+    /**
+     * Lập nốt chỉ mục nếu cần rồi tra tên trong phần đã đọc.
+     *
+     * @param matcher Tên cần tra.
+     * @param state Bản đang đọc và chương đang xem.
+     * @param mark Mốc chặn lộ truyện trong chương đang xem.
+     * @return Trạng thái để hiển thị.
+     */
+    private suspend fun findCharacterIntro(
+        matcher: StoryNameMatcher,
+        state: ReaderUiState,
+        mark: ReaderTextPosition
+    ): CharacterIntroState {
+        val file = bookFile ?: return CharacterIntroState.Failed
+        val mode = when {
+            // Kể cả khi đang đọc bản AI: chỉ mục của sách này là chữ Hán nên không tra được tên tiếng Việt.
+            state.convertEnabled && state.convertedChapterHtml != null -> CharacterSearchMode.CONVERTED
+            state.contentVersion == ReaderContentVersion.AI -> CharacterSearchMode.AI
+            else -> CharacterSearchMode.ORIGINAL
+        }
+        if (mode != CharacterSearchMode.CONVERTED && !isIndexedBefore(state.currentChapterIndex)) {
+            searchIndexer.fillGaps(bookId).collect { progress ->
+                showCharacterIntroProgress(progress.indexedChapters, progress.totalChapters, isIndexing = true)
+            }
+            // Lập không xong thì không biết tên đã xuất hiện hay chưa, đừng báo là lần đầu.
+            if (!isIndexedBefore(state.currentChapterIndex)) return CharacterIntroState.Failed
+            _uiState.update { it.copy(characterIntro = CharacterIntroState.Loading()) }
+        }
+        val finder = CharacterIntroFinder(
+            chapterTitle = { index ->
+                state.chapters[index].title.ifBlank {
+                    context.getString(R.string.reader_chapter_number_format, index + 1)
+                }
+            },
+            loadSentences = { index ->
+                val html = loadRecapChapterHtml(file, state.chapters[index].entryName, index, state.contentVersion)
+                withContext(Dispatchers.Default) { StoryRecapBuilder.sentences(html, state.filterPreferences) }
+            },
+            indexedChapters = { range -> searchRepository.readIndexedChapters(bookId, range) }
+        )
+        val currentSentences = withContext(Dispatchers.Default) {
+            StoryRecapBuilder.sentences(state.displayedChapterHtml, state.filterPreferences)
+        }
+        val intro = finder.find(
+            matcher = matcher,
+            mode = mode,
+            currentIndex = state.currentChapterIndex,
+            currentSentences = currentSentences,
+            mark = mark,
+            displayRules = state.filterPreferences,
+            onProgress = { scanned, total -> showCharacterIntroProgress(scanned, total, isIndexing = false) }
+        )
+        val isAiVersion = state.contentVersion == ReaderContentVersion.AI
+        return intro?.let { CharacterIntroState.Ready(it, isAiVersion) }
+            ?: CharacterIntroState.FirstSeenHere(isAiVersion)
+    }
+
+    /**
+     * Cho biết các chương trước một chương đã có đủ dữ liệu tìm kiếm hay chưa.
+     *
+     * @param chapterIndex Chương đang đọc.
+     * @return `true` khi đủ, kể cả khi không có chương nào đứng trước.
+     */
+    private suspend fun isIndexedBefore(chapterIndex: Int): Boolean =
+        chapterIndex == 0 || searchRepository.getIndexedChapterIndices(bookId).containsAll((0 until chapterIndex).toList())
+
+    /**
+     * Cập nhật tiến độ trên bảng đang tìm.
+     *
+     * @param done Số chương đã xong.
+     * @param total Tổng số chương.
+     * @param isIndexing `true` khi đang lập dữ liệu tìm kiếm.
+     */
+    private fun showCharacterIntroProgress(done: Int, total: Int, isIndexing: Boolean) {
+        _uiState.update { it.copy(characterIntro = CharacterIntroState.Loading(done, total, isIndexing)) }
     }
 
     /**

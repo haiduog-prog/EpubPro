@@ -1,5 +1,6 @@
 package com.epubpro.domain.model
 
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
@@ -92,6 +93,34 @@ data class TtsSpeechPart(
     val text: String,
     val voiceId: String? = null
 )
+
+/**
+ * Một nhân vật trong truyện và giọng đọc dành cho lời thoại của người đó, lưu riêng theo sách.
+ *
+ * @property name Tên chính của nhân vật, giữ nguyên chữ hoa thường như trong truyện.
+ * @property aliases Các cách gọi khác của cùng người này.
+ * @property voiceId Giọng đã gán; `null` là có trong danh sách nhưng chưa gán giọng.
+ */
+data class CharacterVoice(
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val voiceId: String? = null
+) {
+    /** Tên chính và các cách gọi khác. */
+    val allNames: List<String>
+        get() = listOf(name) + aliases
+
+    companion object {
+        /**
+         * Khóa để so hai tên: cùng chữ dù khác cách ghép dấu hay chữ hoa thường thì là một tên.
+         *
+         * @param name Tên cần so.
+         * @return Tên đã chuẩn hóa NFC, bỏ khoảng trắng hai đầu và viết thường.
+         */
+        fun nameKey(name: String): String =
+            Normalizer.normalize(name.trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
+    }
+}
 
 data class TtsVoice(
     val id: String,

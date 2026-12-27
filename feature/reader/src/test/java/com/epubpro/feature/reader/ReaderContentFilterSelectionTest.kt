@@ -122,6 +122,35 @@ class ReaderContentFilterSelectionTest {
         assertEquals("hát pi", updated.forSpeech().rules.single().replacement)
     }
 
+    /** Thay chữ từ vùng bôi đen không được ghi đè quy tắc xóa cả đoạn cùng mẫu, và giữ cờ hoa thường. */
+    @Test
+    fun selectionReplaceKeepsWholeParagraphAndCaseSensitiveRulesApart() {
+        val original = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(
+                ContentFilterRule(id = "whole", pattern = "Cảm ơn", isWholeParagraph = true),
+                ContentFilterRule(id = "case", pattern = "AI", isCaseSensitive = true)
+            )
+        )
+
+        val updated = original.withEnabledReplaceRule("cảm ơn", "đa tạ")
+            .withEnabledReplaceRule("ai", "người nào")
+            .withEnabledReplaceRule("AI", "ây ai")
+
+        assertEquals(listOf("Cảm ơn", "AI", "cảm ơn", "ai"), updated.rules.map { it.pattern })
+        assertEquals("", updated.rules[0].replacement)
+    }
+
+    /** Regex chỉ khác hoa thường là hai mẫu trái nghĩa, không được ghi đè nhau. */
+    @Test
+    fun regexRulesDifferingOnlyInCaseAreKeptApart() {
+        val updated = ContentFilterPreferences()
+            .withEnabledReplaceRule("\\d+", "số", isRegex = true)
+            .withEnabledReplaceRule("\\D+", "chữ", isRegex = true)
+
+        assertEquals(listOf("số", "chữ"), updated.rules.map { it.replacement })
+    }
+
     /** Kiểm tra quy tắc Regex sai cú pháp không làm thay đổi preferences. */
     @Test
     fun invalidRegexReplaceRule_keepsPreferencesUnchanged() {

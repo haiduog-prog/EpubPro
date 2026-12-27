@@ -1,10 +1,12 @@
 package com.epubpro.core.storage.backup
 
+import android.util.Log
 import com.epubpro.core.comic.ComicArchive
 import com.epubpro.core.comic.ComicPageDecoder
 import com.epubpro.core.comic.ComicReadLimits
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.engine.EpubReadLimits
+import com.epubpro.core.storage.BookVoiceCastStore
 import com.epubpro.core.storage.ConvertDictionaryStore
 import com.epubpro.core.storage.EditedBookStore
 import com.epubpro.core.storage.EpubStorageManager
@@ -59,7 +61,8 @@ class LibraryBackupArchive @Inject constructor(
     private val webLibrary: WebNovelLibrary,
     private val storage: EpubStorageManager,
     private val engine: EpubEngine,
-    private val editedBooks: EditedBookStore
+    private val editedBooks: EditedBookStore,
+    private val voiceCasts: BookVoiceCastStore
 ) {
     /**
      * Tính dung lượng các file sách đang có trong máy, để người dùng biết trước file sao lưu nặng cỡ nào.
@@ -242,7 +245,8 @@ class LibraryBackupArchive @Inject constructor(
                 isConvertEnabled = convertDictionaries.isConvertEnabled(book.id),
                 webSource = webSources.get(book.id),
                 hasEditedNames = editedBooks.hasEditedNames(book.id),
-                hasEditedCover = editedBooks.hasEditedCover(book.id)
+                hasEditedCover = editedBooks.hasEditedCover(book.id),
+                voiceCast = voiceCasts.read(book.id)
             )
         }
         return LibraryBackup(
@@ -370,6 +374,14 @@ class LibraryBackupArchive @Inject constructor(
         merge.bookmarks.forEach { bookmarks.addBookmark(it) }
         merge.highlights.forEach { bookmarks.addHighlight(it) }
         merge.progress?.let { books.saveReadingProgress(it) }
+        if (item.voiceCast.isNotEmpty()) {
+            try {
+                voiceCasts.update(target.id) { mergeVoiceCast(it, item.voiceCast) }
+            } catch (error: IOException) {
+                // Bảng giọng gán lại được, đừng vì nó mà bỏ dở việc khôi phục các sách sau.
+                Log.w("LibraryBackup", "Failed to restore the voice cast", error)
+            }
+        }
         return merge.bookmarks.size + merge.highlights.size
     }
 

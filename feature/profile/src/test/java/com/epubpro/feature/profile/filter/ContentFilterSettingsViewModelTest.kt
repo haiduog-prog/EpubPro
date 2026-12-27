@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.ReaderPreferencesManager
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ContentFilterRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -58,6 +60,22 @@ class ContentFilterSettingsViewModelTest {
         assertTrue(viewModel.uiState.value.preferences.isFilterEnabled)
     }
 
+    /** Cách đọc của "Lv" cần dấu cách cuối; sửa chữ thì tự thêm lại, đổi mẫu hoặc xóa trắng thì không. */
+    @Test
+    fun onSaveEditedRule_keepsTrailingSpaceOfReadingRule() {
+        val rule = ContentFilterRule(pattern = "Lv", replacement = "cấp ", isRegex = true, isSpeechOnly = true)
+        fun edited(pattern: String, replacement: String): String {
+            preferencesManager.updateFilterPreferences { ContentFilterPreferences(true, listOf(rule)) }
+            ContentFilterSettingsViewModel(preferencesManager, mock())
+                .onSaveEditedRule(rule.id, pattern, replacement, isRegex = true, isSpeechOnly = true)
+            return preferencesManager.getFilterPreferences().rules.single().replacement
+        }
+
+        assertEquals("cấp độ ", edited("Lv", "cấp độ"))
+        assertEquals("cấp độ", edited("Level", "cấp độ"))
+        assertEquals("", edited("Lv", ""))
+    }
+
     /** Đảm bảo mẫu trống không thay đổi cấu hình lọc. */
     @Test
     fun onAddRule_blankPattern_keepsMasterFilterOff() {
@@ -73,6 +91,23 @@ class ContentFilterSettingsViewModelTest {
         assertFalse(saved.isFilterEnabled)
         assertTrue(saved.rules.isEmpty())
         assertEquals("Từ khóa trống", viewModel.uiState.value.errorMessage)
+    }
+
+    /** Mẫu đã có thì cập nhật chữ thay thế; Regex khác hoa thường là mẫu khác. */
+    @Test
+    fun onAddRule_samePatternUpdatesButRegexCaseIsDifferent() {
+        val viewModel = ContentFilterSettingsViewModel(preferencesManager, mock())
+
+        listOf(Triple("hạc", "sếu", false), Triple("HẠC", "cò", false), Triple("\\s", "1", true), Triple("\\S", "2", true))
+            .forEach { (pattern, replacement, isRegex) ->
+                viewModel.onPatternInputChanged(pattern)
+                viewModel.onReplacementInputChanged(replacement)
+                viewModel.onRegexModeChanged(isRegex)
+                viewModel.onAddRule()
+            }
+
+        val saved = preferencesManager.getFilterPreferences().rules
+        assertEquals(listOf("cò", "1", "2"), saved.map { it.replacement })
     }
 
     /**

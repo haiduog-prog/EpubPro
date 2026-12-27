@@ -1,7 +1,9 @@
 package com.epubpro.feature.profile.filter
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,10 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.theme.EpubProTheme
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 
@@ -172,6 +176,13 @@ fun ContentFilterSettingsScreen(
                             onCheckedChange = viewModel::onSpeechOnlyChanged
                         )
 
+                        MatchOptionRows(
+                            isCaseSensitive = uiState.isCaseSensitive,
+                            onCaseSensitiveChange = viewModel::onCaseSensitiveChanged,
+                            isWholeParagraph = uiState.isWholeParagraph,
+                            onWholeParagraphChange = viewModel::onWholeParagraphChanged
+                        )
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -258,8 +269,16 @@ fun ContentFilterSettingsScreen(
         EditFilterRuleBottomSheet(
             rule = ruleToEdit,
             onDismiss = viewModel::onDismissEditRule,
-            onSaveRule = { pattern, replacement, isRegex, isSpeechOnly ->
-                viewModel.onSaveEditedRule(ruleToEdit.id, pattern, replacement, isRegex, isSpeechOnly)
+            onSaveRule = { edited ->
+                viewModel.onSaveEditedRule(
+                    ruleToEdit.id,
+                    edited.pattern,
+                    edited.replacement,
+                    edited.isRegex,
+                    edited.isSpeechOnly,
+                    edited.isCaseSensitive,
+                    edited.isWholeParagraph
+                )
             }
         )
     }
@@ -288,6 +307,53 @@ private fun ReplacementPlaceholder(isSpeechOnly: Boolean) {
  */
 @Composable
 private fun SpeechOnlySwitchRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    OptionSwitchRow(
+        label = stringResource(R.string.replace_text_speech_only_label),
+        description = stringResource(R.string.replace_text_speech_only_desc),
+        checked = checked,
+        onCheckedChange = onCheckedChange
+    )
+}
+
+/**
+ * Hai công tắc về cách so mẫu: phân biệt hoa thường và trùng cả đoạn.
+ *
+ * @param isCaseSensitive Trạng thái phân biệt hoa thường.
+ * @param onCaseSensitiveChange Gọi khi người dùng đổi.
+ * @param isWholeParagraph Trạng thái chỉ khớp cả đoạn.
+ * @param onWholeParagraphChange Gọi khi người dùng đổi.
+ */
+@Composable
+private fun MatchOptionRows(
+    isCaseSensitive: Boolean,
+    onCaseSensitiveChange: (Boolean) -> Unit,
+    isWholeParagraph: Boolean,
+    onWholeParagraphChange: (Boolean) -> Unit
+) {
+    OptionSwitchRow(
+        label = stringResource(R.string.content_filter_case_label),
+        description = stringResource(R.string.content_filter_case_desc),
+        checked = isCaseSensitive,
+        onCheckedChange = onCaseSensitiveChange
+    )
+    OptionSwitchRow(
+        label = stringResource(R.string.content_filter_whole_label),
+        description = stringResource(R.string.content_filter_whole_desc),
+        checked = isWholeParagraph,
+        onCheckedChange = onWholeParagraphChange
+    )
+}
+
+/**
+ * Một công tắc có giải thích ngắn; cả dòng bấm được.
+ *
+ * @param label Tên tùy chọn.
+ * @param description Giải thích.
+ * @param checked Trạng thái hiện tại.
+ * @param onCheckedChange Gọi khi người dùng đổi.
+ */
+@Composable
+private fun OptionSwitchRow(label: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -297,11 +363,11 @@ private fun SpeechOnlySwitchRow(checked: Boolean, onCheckedChange: (Boolean) -> 
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.replace_text_speech_only_label),
+                text = label,
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
-                text = stringResource(R.string.replace_text_speech_only_desc),
+                text = description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -396,6 +462,24 @@ private fun RuleItemRow(
                     )
                 }
 
+                if (rule.isCaseSensitive) {
+                    Text(
+                        text = stringResource(R.string.content_filter_case_badge),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
+                if (rule.isWholeParagraph) {
+                    Text(
+                        text = stringResource(R.string.content_filter_whole_badge),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
                 if (rule.isRegex) {
                     Text(
                         text = stringResource(R.string.content_filter_regex_badge),
@@ -438,19 +522,39 @@ private fun RuleItemRow(
  *
  * @param rule Quy tắc cần chỉnh sửa.
  * @param onDismiss Callback khi đóng BottomSheet.
- * @param onSaveRule Callback lưu quy tắc sau khi chỉnh sửa.
+ * @param onSaveRule Callback nhận quy tắc sau khi chỉnh sửa.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EditFilterRuleBottomSheet(
     rule: ContentFilterRule,
     onDismiss: () -> Unit,
-    onSaveRule: (pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean) -> Unit
+    onSaveRule: (ContentFilterRule) -> Unit
 ) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        EditFilterRuleContent(rule = rule, onSaveRule = onSaveRule)
+    }
+}
+
+/**
+ * Nội dung cuộn được của bảng sửa quy tắc.
+ *
+ * @param rule Quy tắc cần chỉnh sửa.
+ * @param onSaveRule Callback nhận quy tắc sau khi chỉnh sửa.
+ */
+@Composable
+private fun EditFilterRuleContent(rule: ContentFilterRule, onSaveRule: (ContentFilterRule) -> Unit) {
     var pattern by remember(rule.pattern) { mutableStateOf(rule.pattern) }
     var replacement by remember(rule.replacement) { mutableStateOf(rule.replacement) }
     var isRegex by remember(rule.isRegex) { mutableStateOf(rule.isRegex) }
     var isSpeechOnly by remember(rule.isSpeechOnly) { mutableStateOf(rule.isSpeechOnly) }
+    var isCaseSensitive by remember(rule.isCaseSensitive) { mutableStateOf(rule.isCaseSensitive) }
+    var isWholeParagraph by remember(rule.isWholeParagraph) { mutableStateOf(rule.isWholeParagraph) }
 
     val invalidRegexMessage = stringResource(R.string.content_filter_invalid_regex)
     val errorMessage = remember(pattern, isRegex) {
@@ -462,95 +566,120 @@ private fun EditFilterRuleBottomSheet(
 
     val isInputValid = pattern.isNotBlank() && errorMessage == null
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 8.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+        Text(
+            text = stringResource(R.string.replace_text_edit_title),
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.Bold
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = stringResource(R.string.replace_text_edit_title),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold
-                ),
+                text = stringResource(R.string.replace_text_original_label),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+            )
+            OutlinedTextField(
+                value = pattern,
+                onValueChange = { pattern = it },
+                isError = errorMessage != null,
+                supportingText = errorMessage?.let { error ->
+                    { Text(text = error, color = MaterialTheme.colorScheme.error) }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.replace_text_original_label),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                )
-                OutlinedTextField(
-                    value = pattern,
-                    onValueChange = { pattern = it },
-                    isError = errorMessage != null,
-                    supportingText = errorMessage?.let { error ->
-                        { Text(text = error, color = MaterialTheme.colorScheme.error) }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.replace_text_replacement_label),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+            )
+            OutlinedTextField(
+                value = replacement,
+                onValueChange = { replacement = it },
+                placeholder = { ReplacementPlaceholder(isSpeechOnly) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.replace_text_replacement_label),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                )
-                OutlinedTextField(
-                    value = replacement,
-                    onValueChange = { replacement = it },
-                    placeholder = { ReplacementPlaceholder(isSpeechOnly) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+        SpeechOnlySwitchRow(checked = isSpeechOnly, onCheckedChange = { isSpeechOnly = it })
 
-            SpeechOnlySwitchRow(checked = isSpeechOnly, onCheckedChange = { isSpeechOnly = it })
+        MatchOptionRows(
+            isCaseSensitive = isCaseSensitive,
+            onCaseSensitiveChange = { isCaseSensitive = it },
+            isWholeParagraph = isWholeParagraph,
+            onWholeParagraphChange = { isWholeParagraph = it }
+        )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = stringResource(R.string.replace_text_regex_label),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Switch(
-                    checked = isRegex,
-                    onCheckedChange = { isRegex = it }
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.replace_text_regex_label),
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Switch(
+                checked = isRegex,
+                onCheckedChange = { isRegex = it }
+            )
+        }
 
-            Button(
-                onClick = {
-                    if (isInputValid) {
-                        onSaveRule(pattern.trim(), replacement, isRegex, isSpeechOnly)
-                    }
-                },
-                enabled = isInputValid,
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.replace_text_save_button),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                )
-            }
+        Button(
+            onClick = {
+                if (isInputValid) {
+                    onSaveRule(
+                        rule.copy(
+                            pattern = pattern.trim(),
+                            replacement = replacement,
+                            isRegex = isRegex,
+                            isSpeechOnly = isSpeechOnly,
+                            isCaseSensitive = isCaseSensitive,
+                            isWholeParagraph = isWholeParagraph
+                        )
+                    )
+                }
+            },
+            enabled = isInputValid,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.replace_text_save_button),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+            )
+        }
+    }
+}
+
+/** Xem trước phần sửa một quy tắc cả đoạn. */
+@Preview(name = "Sáng 360dp", widthDp = 360)
+@Preview(name = "Tối 360dp", widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Chữ 1.3x", widthDp = 360, fontScale = 1.3f)
+@Composable
+fun EditFilterRulePreview() {
+    EpubProTheme(darkTheme = isSystemInDarkTheme()) {
+        Surface {
+            EditFilterRuleContent(
+                rule = ContentFilterRule(pattern = "Cầu nguyệt phiếu!", isWholeParagraph = true),
+                onSaveRule = {}
+            )
         }
     }
 }

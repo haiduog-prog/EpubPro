@@ -30,6 +30,8 @@ fun isJavaScriptCompatibleRegex(pattern: String): Boolean {
  * @param isRegex `true` nếu mẫu tìm kiếm là biểu thức chính quy (Regex).
  * @param isEnabled `true` nếu quy tắc đang được kích hoạt sử dụng.
  * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm, chữ trên trang giữ nguyên.
+ * @param isCaseSensitive `true` nếu chỉ khớp đúng chữ hoa, chữ thường như mẫu.
+ * @param isWholeParagraph `true` nếu chỉ khớp khi toàn bộ đoạn trùng mẫu (đã chuẩn hóa khoảng trắng và NFC).
  */
 data class ContentFilterRule(
     val id: String = UUID.randomUUID().toString(),
@@ -37,7 +39,9 @@ data class ContentFilterRule(
     val replacement: String = "",
     val isRegex: Boolean = false,
     val isEnabled: Boolean = true,
-    val isSpeechOnly: Boolean = false
+    val isSpeechOnly: Boolean = false,
+    val isCaseSensitive: Boolean = false,
+    val isWholeParagraph: Boolean = false
 )
 
 /**

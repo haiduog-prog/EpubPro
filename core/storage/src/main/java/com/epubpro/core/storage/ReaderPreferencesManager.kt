@@ -275,6 +275,8 @@ class ReaderPreferencesManager @Inject constructor(
                 put("isRegex", rule.isRegex)
                 put("isEnabled", rule.isEnabled)
                 put("isSpeechOnly", rule.isSpeechOnly)
+                put("isCaseSensitive", rule.isCaseSensitive)
+                put("isWholeParagraph", rule.isWholeParagraph)
             }
             rulesArray.put(obj)
         }
@@ -305,7 +307,8 @@ class ReaderPreferencesManager @Inject constructor(
 
         updateFilterPreferences { current ->
             val existing = current.rules.firstOrNull { rule ->
-                rule.isRegex == isRegex && rule.pattern.equals(normalizedPattern, ignoreCase = true)
+                !rule.isWholeParagraph && rule.isRegex == isRegex &&
+                    rule.pattern.equals(normalizedPattern, ignoreCase = !isRegex && !rule.isCaseSensitive)
             }
 
             val updatedRules = if (existing != null) {
@@ -350,7 +353,9 @@ class ReaderPreferencesManager @Inject constructor(
                         replacement = obj.optString("replacement", ""),
                         isRegex = obj.optBoolean("isRegex", false),
                         isEnabled = obj.optBoolean("isEnabled", true),
-                        isSpeechOnly = obj.optBoolean("isSpeechOnly", false)
+                        isSpeechOnly = obj.optBoolean("isSpeechOnly", false),
+                        isCaseSensitive = obj.optBoolean("isCaseSensitive", false),
+                        isWholeParagraph = obj.optBoolean("isWholeParagraph", false)
                     )
                 )
             }

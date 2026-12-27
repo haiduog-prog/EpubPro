@@ -1,6 +1,7 @@
 package com.epubpro.core.reader.tts
 
 import com.epubpro.core.reader.filter.SpokenTextCleaner
+import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.TtsSpeechPart
 import java.text.Normalizer
@@ -19,11 +20,14 @@ object SpeechPlanner {
      * Cho biết với cài đặt này có gì khác cách đọc thường hay không, để khỏi phải xét đoạn văn khi không cần.
      *
      * @param settings Cài đặt đọc đang dùng.
-     * @return `true` khi đang dùng giọng VieNeu và có giọng lời thoại dùng được hoặc đã bật đọc có cảm xúc.
+     * @param cast Bảng giọng nhân vật của sách đang đọc.
+     * @return `true` khi đang dùng giọng VieNeu và có giọng lời thoại hoặc giọng nhân vật dùng được, hoặc đã bật đọc
+     *   có cảm xúc.
      */
-    fun isNeeded(settings: TtsSettings): Boolean =
+    fun isNeeded(settings: TtsSettings, cast: List<CharacterVoice> = emptyList()): Boolean =
         isVieNeu(settings) && (
             settings.readsWithEmotion ||
+                cast.any { settings.playableDialogueVoice(it.voiceId) != null } ||
                 settings.playableDialogueVoice(settings.dialogueVoiceId) != null ||
                 settings.playableDialogueVoice(settings.femaleDialogueVoiceId) != null
             )
@@ -52,15 +56,22 @@ object SpeechPlanner {
      * @param index Vị trí câu cần đọc trong [sentences].
      * @param previousParagraph Các câu của đoạn liền trước; dùng khi đoạn đó dẫn vào lời thoại bằng dấu `:`.
      * @param settings Cài đặt đọc đang dùng.
+     * @param cast Bảng giọng nhân vật; người nói được nhận ra thì giọng của người đó được ưu tiên.
+     * @param displaySentences Cùng các câu của đoạn nhưng là chữ hiển thị (chưa qua quy tắc phát âm), để tìm tên
+     *   đúng như trong truyện.
+     * @param previousDisplayParagraph Chữ hiển thị của đoạn liền trước.
      * @return Các phần theo thứ tự đọc, hoặc danh sách rỗng khi câu được đọc như thường.
      */
     fun plan(
         sentences: List<String>,
         index: Int,
         previousParagraph: List<String>,
-        settings: TtsSettings
+        settings: TtsSettings,
+        cast: List<CharacterVoice> = emptyList(),
+        displaySentences: List<String> = sentences,
+        previousDisplayParagraph: List<String> = previousParagraph
     ): List<TtsSpeechPart> {
-        if (!isNeeded(settings) || index !in sentences.indices) return emptyList()
+        if (!isNeeded(settings, cast) || index !in sentences.indices) return emptyList()
         val paragraph = sentences.joinToString(" ")
         val dialogue = dialogueRanges(paragraph)
         if (dialogue.isEmpty()) return emptyList()
@@ -68,13 +79,12 @@ object SpeechPlanner {
         val sentenceStart = sentences.take(index).sumOf { it.length + 1 }
         val sentenceEnd = sentenceStart + sentences[index].length
         val narration = narrationOf(paragraph, dialogue, previousParagraph)
-        val leadsDialogue = paragraph.substring(0, dialogue.first().first).any { it.isLetter() } ||
-            segments(paragraph.length, dialogue).none { segment ->
-                !segment.isDialogue && paragraph.substring(segment.start, segment.end).any { it.isLetter() }
-            }
+        val leadsDialogue = leadsDialogue(paragraph, dialogue)
         val femaleVoice = settings.playableDialogueVoice(settings.femaleDialogueVoiceId)
         val commonVoice = settings.playableDialogueVoice(settings.dialogueVoiceId)
-        val dialogueVoice = if (isFemaleSpeaker(narration, leadsDialogue)) femaleVoice ?: commonVoice else commonVoice
+        val characterVoice = characterVoice(displaySentences, previousDisplayParagraph, cast, settings)
+        val dialogueVoice = characterVoice
+            ?: if (isFemaleSpeaker(narration, leadsDialogue)) femaleVoice ?: commonVoice else commonVoice
         val emotion = if (settings.readsWithEmotion) emotionTag(narration) else null
 
         val parts = ArrayList<TtsSpeechPart>()
@@ -240,7 +250,18 @@ object SpeechPlanner {
      * @return Lời dẫn trong đoạn; đoạn không có thì câu cuối của đoạn trước nếu đoạn đó kết thúc bằng `:`.
      *   Đã chuẩn hóa NFC và chữ thường.
      */
-    private fun narrationOf(paragraph: String, dialogue: List<IntRange>, previousParagraph: List<String>): String {
+    private fun narrationOf(paragraph: String, dialogue: List<IntRange>, previousParagraph: List<String>): String =
+        casedNarrationOf(paragraph, dialogue, previousParagraph).lowercase(Locale.ROOT)
+
+    /**
+     * Như [narrationOf] nhưng giữ chữ hoa thường, để tìm tên riêng.
+     *
+     * @param paragraph Cả đoạn.
+     * @param dialogue Các khoảng lời thoại của đoạn.
+     * @param previousParagraph Các câu của đoạn liền trước.
+     * @return Lời dẫn đã chuẩn hóa NFC, mỗi khúc một dòng.
+     */
+    private fun casedNarrationOf(paragraph: String, dialogue: List<IntRange>, previousParagraph: List<String>): String {
         var narration = segments(paragraph.length, dialogue)
             .filterNot { it.isDialogue }
             .joinToString("\n") { paragraph.substring(it.start, it.end) }
@@ -248,8 +269,21 @@ object SpeechPlanner {
             val lead = previousParagraph.lastOrNull { it.isNotBlank() }?.trimEnd()
             narration = lead?.takeIf { it.endsWith(':') }.orEmpty()
         }
-        return Normalizer.normalize(narration, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+        return Normalizer.normalize(narration, Normalizer.Form.NFC)
     }
+
+    /**
+     * Cho biết khúc lời dẫn đầu tiên có đứng trước lời thoại hay không.
+     *
+     * @param paragraph Cả đoạn.
+     * @param dialogue Các khoảng lời thoại, không rỗng.
+     * @return `true` khi có chữ trước lời thoại đầu, hoặc cả đoạn không có lời dẫn (lời dẫn lấy từ đoạn trước).
+     */
+    private fun leadsDialogue(paragraph: String, dialogue: List<IntRange>): Boolean =
+        paragraph.substring(0, dialogue.first().first).any { it.isLetter() } ||
+            segments(paragraph.length, dialogue).none { segment ->
+                !segment.isDialogue && paragraph.substring(segment.start, segment.end).any { it.isLetter() }
+            }
 
     /**
      * Đoán người nói là nữ qua chủ ngữ của mệnh đề có động từ nói gần lời thoại nhất. Đại từ đứng sau tên riêng hoặc
@@ -283,6 +317,180 @@ object SpeechPlanner {
         return position >= 0 && !LISTENING_CLAUSE.containsMatchIn(clauses[position]) &&
             FEMALE_SUBJECT.containsMatchIn(clauses[position])
     }
+
+    /**
+     * Mệnh đề mang chủ ngữ của từng động từ nói trong lời dẫn một đoạn, bỏ phần trong lời thoại và mệnh đề chỉ kể
+     * việc nghe. Mệnh đề nói không có chủ ngữ thì lấy mệnh đề trước nó. Dùng khi tìm tên nhân vật.
+     *
+     * @param paragraph Cả đoạn.
+     * @return Các mệnh đề đã chuẩn hóa NFC, giữ chữ hoa thường.
+     */
+    fun speechClauses(paragraph: String): List<String> {
+        val normalized = Normalizer.normalize(paragraph, Normalizer.Form.NFC)
+        return casedNarrationOf(normalized, dialogueRanges(normalized), emptyList())
+            .split('\n')
+            .flatMap { line ->
+                val clauses = line.split(CLAUSE_BREAK).filter { clause -> clause.any { it.isLetter() } }
+                clauses.indices.filter { isSpeechClause(clauses[it]) }.mapNotNull { subjectClause(clauses, it) }
+            }
+    }
+
+    /**
+     * Những vị trí chủ ngữ có thể bắt đầu trong một mệnh đề: sau từ nối, rồi sau từng danh xưng đứng trước tên.
+     *
+     * @param lowerClause Mệnh đề đã viết thường.
+     * @return Các vị trí theo thứ tự từ trái sang.
+     */
+    fun subjectStarts(lowerClause: String): List<Int> {
+        var position = SUBJECT_PREFIX.find(lowerClause)?.value?.length ?: 0
+        val starts = mutableListOf(position)
+        while (true) {
+            position += TITLE.matchAt(lowerClause, position)?.value?.length ?: break
+            starts += position
+        }
+        return starts
+    }
+
+    /**
+     * Tìm giọng của nhân vật đang nói trong đoạn. Thà bỏ sót còn hơn gán nhầm người: tên phải là chủ ngữ của mệnh đề
+     * nói sát lời thoại, và đoạn không có dấu hiệu nào cho thấy còn người nói khác.
+     *
+     * @param sentences Chữ hiển thị các câu của đoạn.
+     * @param previousParagraph Chữ hiển thị của đoạn liền trước.
+     * @param cast Bảng giọng nhân vật.
+     * @param settings Cài đặt đọc đang dùng.
+     * @return Giọng của người nói, hoặc `null` khi không chắc hay người đó chưa được gán giọng dùng được.
+     */
+    private fun characterVoice(
+        sentences: List<String>,
+        previousParagraph: List<String>,
+        cast: List<CharacterVoice>,
+        settings: TtsSettings
+    ): String? {
+        val names = cast.mapNotNull { person ->
+            settings.playableDialogueVoice(person.voiceId)?.let { voice -> person.allNames to voice }
+        }.flatMap { (all, voice) ->
+            all.map { Normalizer.normalize(it.trim(), Normalizer.Form.NFC) to voice }
+        }.filter { it.first.isNotEmpty() }.sortedByDescending { it.first.length }
+        if (names.isEmpty()) return null
+
+        val paragraph = Normalizer.normalize(sentences.joinToString(" "), Normalizer.Form.NFC)
+        val dialogue = dialogueRanges(paragraph)
+        if (dialogue.isEmpty()) return null
+        val narration = casedNarrationOf(paragraph, dialogue, previousParagraph)
+        if (SHARED_SPEECH.containsMatchIn(narration.lowercase(Locale.ROOT))) return null
+        val lines = narration.split('\n').map { line ->
+            line.trim() to line.split(CLAUSE_BREAK).filter { clause -> clause.any { it.isLetter() } }
+        }
+
+        val leads = leadsDialogue(paragraph, dialogue)
+        val lead = lines.first()
+        val leadSpeaks = leads && lead.second.any { isSpeechClause(it) }
+        // "Tô Nhi lắc đầu:" dẫn vào lời của người ở đầu câu, không phải của người được nhắc sau đó.
+        if (leads && !leadSpeaks && lead.first.endsWith(':')) return null
+        val speaker = if (leadSpeaks && (lead.first.endsWith(':') || lead.first.endsWith(','))) {
+            subjectClause(lead.second, lead.second.indexOfLast { isSpeechClause(it) })
+        } else {
+            val trailing = if (leadSpeaks) lines.drop(1) else lines
+            val line = trailing.firstOrNull { (_, clauses) -> clauses.any { isSpeechClause(it) } } ?: return null
+            val clauses = line.second
+            val position = clauses.indexOfFirst { isSpeechClause(it) }
+            // "“…” Lâm Phong nghe vậy, đáp" là đáp lại lời vừa nghe, lời trong ngoặc là của người khác.
+            if (clauses.take(position + 1).any { HEARING.containsMatchIn(it.lowercase(Locale.ROOT)) }) return null
+            // "“…” Lâm Phong cười nói:" mở ra lời thoại kế tiếp, lời đứng trước có thể là của người khác.
+            if (line.first.endsWith(':')) return null
+            subjectClause(clauses, position)
+        } ?: return null
+
+        val voice = subjectVoice(speaker, names) ?: return null
+        if (dialogue.size > 1 && lines.any { (_, clauses) -> clauses.any { hasOtherSpeaker(it, names, voice) } }) {
+            return null
+        }
+        return voice.second
+    }
+
+    /**
+     * Cho biết mệnh đề có động từ nói của người đang nói hay không.
+     *
+     * @param clause Mệnh đề giữ chữ hoa thường.
+     * @return `true` khi có động từ nói và không phải mệnh đề kể việc nghe.
+     */
+    private fun isSpeechClause(clause: String): Boolean {
+        val lower = clause.lowercase(Locale.ROOT)
+        return SPEECH_VERB.containsMatchIn(lower) && !LISTENING_CLAUSE.containsMatchIn(lower)
+    }
+
+    /**
+     * Lùi từ mệnh đề nói không có chủ ngữ tới mệnh đề mang chủ ngữ của nó.
+     *
+     * @param clauses Các mệnh đề của một khúc lời dẫn.
+     * @param speech Vị trí mệnh đề nói; âm nếu không có.
+     * @return Mệnh đề chứa chủ ngữ, hoặc `null` khi không có.
+     */
+    private fun subjectClause(clauses: List<String>, speech: Int): String? {
+        var position = speech
+        while (position > 0 && SUBJECTLESS_SPEECH.containsMatchIn(clauses[position].lowercase(Locale.ROOT))) position--
+        return clauses.getOrNull(position)?.takeUnless { LISTENING_CLAUSE.containsMatchIn(it.lowercase(Locale.ROOT)) }
+    }
+
+    /**
+     * Tìm trong bảng tên người làm chủ ngữ của mệnh đề. Tên dài được xét trước; tên đứng liền một từ viết hoa khác,
+     * đi kèm người thứ hai, hay chỉ là người bị nhắc tới thì không tính.
+     *
+     * @param clause Mệnh đề giữ chữ hoa thường, đã chuẩn hóa NFC.
+     * @param names Tên kèm giọng, tên dài trước.
+     * @return Tên và giọng của chủ ngữ, hoặc `null` khi không chắc.
+     */
+    private fun subjectVoice(clause: String, names: List<Pair<String, String>>): Pair<String, String>? {
+        val lower = clause.lowercase(Locale.ROOT)
+        if (lower.length != clause.length) return null
+        subjectStarts(lower).forEach { start ->
+            val found = names.firstOrNull { (name, _) ->
+                clause.startsWith(name, start) && clause.getOrNull(start + name.length)?.isWordPart() != true
+            } ?: return@forEach
+            val end = start + found.first.length
+            val rest = lower.substring(end)
+            if (clause.substring(end).trimStart().firstOrNull()?.isUpperCase() == true) return null
+            if (NOT_THE_SUBJECT.containsMatchIn(rest)) return null
+            val verb = SPEECH_VERB.find(rest)?.range?.first ?: 0
+            if (OTHER_ACTOR.containsMatchIn(rest.substring(0, verb))) return null
+            val between = clause.substring(end, end + verb).split(WHITESPACE)
+            return found.takeUnless { between.any { word -> word.firstOrNull()?.isUpperCase() == true } }
+        }
+        return null
+    }
+
+    /**
+     * Trong đoạn có nhiều lời thoại, cho biết mệnh đề này có dấu hiệu của một người nói khác hay không.
+     *
+     * @param clause Mệnh đề lời dẫn giữ chữ hoa thường.
+     * @param names Tên kèm giọng, tên dài trước.
+     * @param speaker Tên và giọng của người nói đã nhận ra.
+     * @return `true` khi mệnh đề có chủ ngữ khác, hoặc kể việc người đang xét nghe người khác.
+     */
+    private fun hasOtherSpeaker(
+        clause: String,
+        names: List<Pair<String, String>>,
+        speaker: Pair<String, String>
+    ): Boolean {
+        val lower = clause.lowercase(Locale.ROOT)
+        if (HEARING.containsMatchIn(lower)) return true
+        if (SUBJECTLESS_SPEECH.containsMatchIn(lower)) return false
+        val first = clause.firstOrNull { it.isLetter() } ?: return false
+        if (!first.isUpperCase() && !SPEECH_VERB.containsMatchIn(lower) && !PRONOUN_SUBJECT.containsMatchIn(lower)) {
+            return false
+        }
+        // Cách gọi khác của cùng người có cùng giọng nên vẫn là người đó.
+        return subjectVoice(clause, names)?.second != speaker.second
+    }
+
+    /**
+     * Cho biết ký tự có thuộc một từ hay không.
+     *
+     * @return `true` với chữ, số và dấu ghép.
+     */
+    private fun Char.isWordPart(): Boolean =
+        isLetterOrDigit() || Character.getType(this) == Character.NON_SPACING_MARK.toInt()
 
     /**
      * Chọn thẻ cảm xúc theo dấu hiệu xuất hiện sớm nhất trong lời dẫn.
@@ -345,6 +553,31 @@ object SpeechPlanner {
         "nói|hỏi|đáp|trả lời|kêu|gọi|quát|hét|thì thầm|lẩm bẩm|cười|than|thở dài|mắng|bảo|lên tiếng|" +
             """đạo(?!\s+(?:lữ|hữu|trưởng|sĩ|nhân|quán|cô|pháp|tâm))"""
     private val SPEECH_VERB = words(SPEECH_VERBS)
+    /** Từ nối đứng trước chủ ngữ. */
+    private val SUBJECT_PREFIX = Regex("""^[^\p{L}]*(?:(?:rồi|và|nhưng|còn|thì|một|vị)\s+)*""")
+    /** Danh xưng thường đứng ngay trước tên. */
+    private val TITLE = Regex(
+        """(?:trưởng lão|sư huynh|sư tỷ|sư đệ|sư muội|công tử|tiểu thư|cô nương|thiếu gia|thiếu chủ|""" +
+            """lão|tiểu|đại|cậu|chú|bác|anh|chị|ông|bà|cô)\s+"""
+    )
+    /** Sau tên mà có những từ này thì người nói là người khác, hoặc nhiều người cùng nói. */
+    private val NOT_THE_SUBJECT = Regex(
+        """^\s+(?:và|cùng|với|của|phụ thân|mẫu thân|phụ mẫu|cha|mẹ|sư phụ|sư tôn|sư nương|gia gia|nãi nãi|""" +
+            """ca ca|tỷ tỷ|đệ đệ|muội muội|phu nhân|thê tử|phu quân|con trai|con gái|thúc thúc|nhị thúc|tam thúc|""" +
+            """đại bá|nữ nhi|nhi tử|đồ đệ|đồ nhi|đệ tử|sư huynh|sư tỷ|sư đệ|sư muội|thủ hạ|thuộc hạ|thị nữ|""" +
+            """nha hoàn|bên cạnh|sau lưng|đối diện|trước mặt|trước người)(?![\p{L}\p{M}\p{N}])"""
+    )
+    /** Đứng giữa tên và động từ nói thì động từ đó không chắc là của người này. */
+    private val OTHER_ACTOR = words(
+        "nghe|thấy|để|khiến|làm cho|bị|được|chờ|đợi|chưa|không|chẳng|định|toan|muốn|sai|nhớ|từng|truyền|vang|" +
+            "giọng|tiếng|tai|thì|có người"
+    )
+    private val SHARED_SPEECH = words("đồng thanh|đồng loạt|cùng nói|cùng hỏi|cả hai|hai người|mọi người")
+    private val HEARING = words("nghe|thấy")
+    private val PRONOUN_SUBJECT = Regex(
+        """^[^\p{L}]*(?:(?:rồi|và|nhưng|còn)\s+)?(?:hắn|nàng|y|gã|chàng|lão|cô|anh|ông|bà|nó|họ|người)""" +
+            """(?![\p{L}\p{M}\p{N}])"""
+    )
     /** Mệnh đề mở đầu ngay bằng động từ nói, chủ ngữ nằm ở mệnh đề trước. */
     private val SUBJECTLESS_SPEECH = Regex(
         """^\s*(?:(?:rồi|liền|khẽ|lại|mới|và|bèn|đột nhiên|bỗng|nhẹ nhàng|lạnh lùng)\s+)*""" +

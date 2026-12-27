@@ -587,6 +587,8 @@ fun AudioSettingsScreen(
                 )
             }
 
+            SceneMusicSection()
+
             AudioBubbleSettingsCard(
                 isEnabled = uiState.isBubbleEnabled,
                 isEnablePending = uiState.isBubbleEnablePending,

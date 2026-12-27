@@ -2,6 +2,7 @@ package com.epubpro.core.reader.engine
 
 import android.content.Context
 import com.epubpro.domain.model.BookSearchProgress
+import com.epubpro.domain.model.IndexedChapter
 import com.epubpro.domain.repository.SearchRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -144,6 +145,8 @@ class EpubEngineLongBookIndexTest {
         val titles = mutableListOf<String>()
 
         override fun searchInBook(bookId: String, query: String): Flow<BookSearchProgress> = emptyFlow()
+
+        override fun readIndexedChapters(bookId: String, chapters: IntRange): Flow<IndexedChapter> = emptyFlow()
 
         override suspend fun getIndexedChapterIndices(bookId: String): Set<Int> = indexed.toSet()
 

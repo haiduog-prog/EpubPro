@@ -144,7 +144,7 @@ internal fun StoryRecapContent(
  * @param text Chữ hiển thị.
  */
 @Composable
-private fun RecapMessage(text: String) {
+internal fun RecapMessage(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,

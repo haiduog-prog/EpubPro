@@ -1,5 +1,6 @@
 package com.epubpro.core.storage.backup
 
+import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.core.storage.WebNovelSource
 import com.epubpro.domain.model.AiRule
 import com.epubpro.domain.model.AiRuleAction
@@ -11,6 +12,7 @@ import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReadingProgress
+import java.text.Normalizer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -102,6 +104,36 @@ class LibraryBackupMergeTest {
 
         assertEquals(listOf("a.epub"), decoded.books.map { it.book.id })
         assertEquals(listOf("b1"), decoded.books.single().bookmarks.map { it.id })
+    }
+
+    /** Giọng nhân vật đi và về đủ; bản cũ không có trường này vẫn đọc được, mục hỏng chỉ mất riêng mục đó. */
+    @Test
+    fun codecKeepsVoiceCast() {
+        val cast = listOf(CharacterVoice("Lâm Phong", listOf("Phong ca"), "vieneu:a"), CharacterVoice("Tô Nhi"))
+        val item = BackedUpBook(book("a.epub").copy(filePath = ""), voiceCast = cast)
+        val json = JSONObject(LibraryBackupCodec.encode(LibraryBackup(1L, listOf(item))))
+
+        assertEquals(cast, LibraryBackupCodec.decode(json.toString()).books.single().voiceCast)
+
+        val saved = json.getJSONArray("books").getJSONObject(0)
+        saved.getJSONArray("cast").put(JSONObject().put("voice", "x")).put(3)
+        assertEquals(cast, LibraryBackupCodec.decode(json.toString()).books.single().voiceCast)
+        saved.remove("cast")
+        assertEquals(emptyList<CharacterVoice>(), LibraryBackupCodec.decode(json.toString()).books.single().voiceCast)
+    }
+
+    /** Khôi phục chỉ thêm người còn thiếu; tên so theo NFC, không kể hoa thường, kể cả qua cách gọi khác. */
+    @Test
+    fun voiceCastOnlyAddsMissingPeople() {
+        val current = listOf(CharacterVoice("Lâm Phong", listOf("Phong ca"), "vieneu:a"))
+        val incoming = listOf(
+            CharacterVoice(Normalizer.normalize("lâm phong", Normalizer.Form.NFD), voiceId = "vieneu:b"),
+            CharacterVoice("Phong Ca", voiceId = "vieneu:b"),
+            CharacterVoice("Tô Nhi", voiceId = "vieneu:c")
+        )
+
+        assertEquals(current + incoming.last(), mergeVoiceCast(current, incoming))
+        assertEquals(current + incoming.last(), mergeVoiceCast(mergeVoiceCast(current, incoming), incoming))
     }
 
     /** Trùng mã thắng trùng tên; tên so không kể hoa thường, khoảng trắng, cách tổ hợp dấu; khác loại thì không ghép. */
@@ -196,6 +228,10 @@ class LibraryBackupMergeTest {
             listOf(false, true),
             mergeFilters(current, ContentFilterPreferences(true, listOf(speech))).rules.map { it.isSpeechOnly }
         )
+
+        // Regex chỉ khác hoa thường là hai mẫu trái nghĩa.
+        val opposite = listOf("\\d+", "\\D+").map { ContentFilterRule(pattern = it, isRegex = true) }
+        assertEquals(2, mergeFilters(ContentFilterPreferences(), ContentFilterPreferences(true, opposite)).rules.size)
     }
 }
 

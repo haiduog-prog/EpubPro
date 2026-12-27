@@ -6,6 +6,7 @@ import com.epubpro.domain.model.AiRuleAction
 import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.BookSourceFormat
+import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
@@ -50,6 +51,7 @@ internal data class LibraryBackup(
  * @property webSource Trang nguồn của truyện lưu từ web, để tải thêm chương.
  * @property hasEditedNames Người dùng đã tự sửa tên sách hoặc tác giả.
  * @property hasEditedCover Người dùng đã tự chọn ảnh bìa, nên bìa trong bản sao lưu được ưu tiên hơn bìa trong file.
+ * @property voiceCast Nhân vật và giọng đã gán cho sách.
  */
 internal data class BackedUpBook(
     val book: Book,
@@ -64,7 +66,8 @@ internal data class BackedUpBook(
     val isConvertEnabled: Boolean = false,
     val webSource: WebNovelSource? = null,
     val hasEditedNames: Boolean = false,
-    val hasEditedCover: Boolean = false
+    val hasEditedCover: Boolean = false,
+    val voiceCast: List<CharacterVoice> = emptyList()
 )
 
 /** File được chọn không phải bản sao lưu của ứng dụng, hoặc đã hỏng. */
@@ -164,6 +167,9 @@ internal object LibraryBackupCodec {
             })
             .put("editedNames", item.hasEditedNames)
             .put("editedCover", item.hasEditedCover)
+            .put("cast", item.voiceCast.toJsonArray {
+                JSONObject().put("name", it.name).put("aliases", JSONArray(it.aliases)).putOpt("voice", it.voiceId)
+            })
     }
 
     /**
@@ -200,7 +206,25 @@ internal object LibraryBackupCodec {
             isConvertEnabled = json.optBoolean("convert"),
             webSource = json.optJSONObject("web")?.let(::decodeWebSource),
             hasEditedNames = json.optBoolean("editedNames"),
-            hasEditedCover = json.optBoolean("editedCover")
+            hasEditedCover = json.optBoolean("editedCover"),
+            voiceCast = json.optJSONArray("cast").mapObjects(::decodeCharacter)
+        )
+    }
+
+    /**
+     * Đọc một nhân vật.
+     *
+     * @param json Object JSON.
+     * @return Nhân vật, hoặc `null` nếu tên rỗng.
+     * @throws JSONException Khi thiếu tên.
+     */
+    private fun decodeCharacter(json: JSONObject): CharacterVoice? {
+        val name = json.getString("name").takeIf { it.isNotBlank() } ?: return null
+        val aliases = json.optJSONArray("aliases")
+        return CharacterVoice(
+            name = name,
+            aliases = List(aliases?.length() ?: 0) { aliases?.optString(it).orEmpty() }.filter { it.isNotBlank() },
+            voiceId = json.stringOrNull("voice")
         )
     }
 
@@ -342,6 +366,8 @@ internal object LibraryBackupCodec {
                 .put("regex", it.isRegex)
                 .put("enabled", it.isEnabled)
                 .put("speechOnly", it.isSpeechOnly)
+                .put("caseSensitive", it.isCaseSensitive)
+                .put("wholeParagraph", it.isWholeParagraph)
         })
 
     /** Đọc quy tắc lọc nội dung; mỗi quy tắc nhận mã mới. */
@@ -353,7 +379,9 @@ internal object LibraryBackupCodec {
                 replacement = it.optString("replacement"),
                 isRegex = it.optBoolean("regex"),
                 isEnabled = it.optBoolean("enabled", true),
-                isSpeechOnly = it.optBoolean("speechOnly")
+                isSpeechOnly = it.optBoolean("speechOnly"),
+                isCaseSensitive = it.optBoolean("caseSensitive"),
+                isWholeParagraph = it.optBoolean("wholeParagraph")
             )
         }
     )

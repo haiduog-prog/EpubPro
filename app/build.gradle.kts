@@ -19,8 +19,8 @@ android {
     defaultConfig {
         applicationId = "com.epubpro.app"
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.0.1"
+        versionCode = 10
+        versionName = "1.0.2"
 
         ndk {
             abiFilters.addAll(setOf("arm64-v8a", "armeabi-v7a"))

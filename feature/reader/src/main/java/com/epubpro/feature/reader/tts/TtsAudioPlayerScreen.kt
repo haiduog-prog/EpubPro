@@ -1,10 +1,10 @@
 package com.epubpro.feature.reader.tts
 
+import android.content.res.Configuration
 import android.text.format.DateUtils.formatElapsedTime
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,14 +32,17 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.theme.EpubProTheme
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.epubpro.core.reader.tts.TtsTimeline
 import com.epubpro.domain.model.SleepTimerOption
 import com.epubpro.domain.model.SleepTimerState
+import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
 import kotlinx.coroutines.delay
@@ -63,6 +66,7 @@ import kotlinx.coroutines.delay
  * @param onPreviousChapter Về đầu chương, hoặc về chương trước nếu đang ở đầu chương.
  * @param onNextChapter Sang chương sau.
  * @param onOpenHistory Mở lịch sử nghe.
+ * @param onOpenCast Mở bảng giọng nhân vật.
  * @param onOpenSetup Mở phần thiết lập giọng đọc.
  * @param onSelectSleepTimer Đặt hẹn giờ.
  * @param onSeek Nhảy tới một thời điểm trong chương, tính bằng mili giây.
@@ -87,11 +91,110 @@ fun TtsAudioPlayerScreen(
     onOpenHistory: () -> Unit,
     onOpenSetup: () -> Unit,
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
-    onSeek: (positionMs: Long) -> Unit
+    onSeek: (positionMs: Long) -> Unit,
+    onOpenCast: () -> Unit
+) {
+    val controls: @Composable () -> Unit = {
+        ChapterSwitcher(
+            title = chapterTitle,
+            hasNextChapter = hasNextChapter,
+            onPreviousChapter = onPreviousChapter,
+            onNextChapter = onNextChapter
+        )
+        ChapterProgress(playerState = playerState, timeline = timeline, onSeek = onSeek)
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        PlaybackButtons(
+            isPlaying = playerState is TtsPlayerState.Playing || playerState is TtsPlayerState.Preparing,
+            onSkipPrevious = onSkipPrevious,
+            onPlayPause = onPlayPause,
+            onSkipNext = onSkipNext
+        )
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        QuickActions(
+            speed = settings.speed,
+            isAiVoice = settings.isAiVoice,
+            sleepTimer = sleepTimer,
+            onOpenSetup = onOpenSetup,
+            onSelectSleepTimer = onSelectSleepTimer
+        )
+    }
+    val sentence: @Composable (Modifier) -> Unit = { modifier ->
+        SentenceCard(playerState = playerState, onRetry = onPlayPause, onChooseVoice = onOpenSetup, modifier = modifier)
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        val fontScale = LocalDensity.current.fontScale
+        if (maxWidth > maxHeight && maxHeight < MIN_HEIGHT_FOR_ONE_COLUMN) {
+            // Điện thoại xoay ngang: xếp dọc thì nút điều khiển rơi ra ngoài màn.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    PlayerHeader(onCollapse = onCollapse, onOpenCast = onOpenCast, onOpenHistory = onOpenHistory)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    sentence(Modifier.fillMaxWidth().weight(1f))
+                }
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                ) { controls() }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                PlayerHeader(onCollapse = onCollapse, onOpenCast = onOpenCast, onOpenHistory = onOpenHistory)
+
+                // Màn thấp hoặc chữ lớn: bỏ thẻ sách để câu đang đọc còn chỗ hiện ra.
+                if (this@BoxWithConstraints.maxHeight >= HEIGHT_AROUND_SENTENCE + MIN_SENTENCE_HEIGHT * fontScale) {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    BookCard(title = bookTitle, author = author, coverPath = coverPath)
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+                sentence(Modifier.fillMaxWidth().weight(1f))
+                Spacer(modifier = Modifier.height(12.dp))
+                controls()
+            }
+        }
+    }
+}
+
+/**
+ * Thẻ câu đang đọc, hoặc lý do lỗi khi giọng đọc hỏng.
+ *
+ * @param playerState Trạng thái giọng đọc.
+ * @param onRetry Đọc lại từ đúng chỗ đang nghe.
+ * @param onChooseVoice Mở phần thiết lập giọng đọc.
+ * @param modifier Kích thước của thẻ.
+ */
+@Composable
+private fun SentenceCard(
+    playerState: TtsPlayerState,
+    onRetry: () -> Unit,
+    onChooseVoice: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val bgColor = MaterialTheme.colorScheme.background
-    val surfaceColor = MaterialTheme.colorScheme.surface
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -104,147 +207,85 @@ fun TtsAudioPlayerScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgColor)
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(
+        if (playerState is TtsPlayerState.Error) {
+            PlaybackErrorContent(
+                message = playerState.message,
+                onRetry = onRetry,
+                onChooseVoice = onChooseVoice
+            )
+        } else Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(20.dp)
         ) {
-            PlayerHeader(onCollapse = onCollapse, onOpenHistory = onOpenHistory)
+            val currentText = when {
+                playerState is TtsPlayerState.Loading -> stringResource(R.string.tts_loading_status)
+                currentChunkText.isEmpty() -> stringResource(R.string.tts_ready_hint)
+                else -> currentChunkText
+            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            val currentChunkInfo = if (currentChunkText.isEmpty()) {
+                ""
+            } else {
+                stringResource(R.string.tts_player_position_format, currentChunkIndex + 1, totalChunks)
+            }
 
-            BookCard(title = bookTitle, author = author, coverPath = coverPath)
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Current Playing Paragraph Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = surfaceColor),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (playerState is TtsPlayerState.Error) {
-                    PlaybackErrorContent(
-                        message = playerState.message,
-                        onRetry = onPlayPause,
-                        onChooseVoice = onOpenSetup
-                    )
-                } else BoxWithConstraints {
-                    // Màn thấp hoặc chữ lớn: nhường chỗ của dải sóng cho câu đang đọc.
-                    val showVisualizer = maxHeight >= MIN_HEIGHT_FOR_VISUALIZER * LocalDensity.current.fontScale
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp)
-                    ) {
-                        val currentText = when {
-                            playerState is TtsPlayerState.Loading -> stringResource(R.string.tts_loading_status)
-                            currentChunkText.isEmpty() -> stringResource(R.string.tts_ready_hint)
-                            else -> currentChunkText
-                        }
-
-                        val currentChunkInfo = if (currentChunkText.isEmpty()) {
-                            ""
-                        } else {
-                            stringResource(R.string.tts_player_position_format, currentChunkIndex + 1, totalChunks)
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(text = "“ ", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = primaryColor)
-                                Text(
-                                    text = stringResource(
-                                        when {
-                                            currentChunkText.isEmpty() -> R.string.tts_ready_status
-                                            playerState is TtsPlayerState.Paused -> R.string.tts_bubble_paused
-                                            else -> R.string.reader_reading_now
-                                        }
-                                    ),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = primaryColor
-                                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "“ ", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = primaryColor)
+                    Text(
+                        text = stringResource(
+                            when {
+                                currentChunkText.isEmpty() -> R.string.tts_ready_status
+                                playerState is TtsPlayerState.Paused -> R.string.tts_bubble_paused
+                                else -> R.string.reader_reading_now
                             }
-                            Text(text = currentChunkInfo, fontSize = 12.sp, color = onSurfaceVariantColor)
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Câu dài hoặc chữ lớn thì cuộn để đọc hết; sang câu mới lại bắt đầu từ dòng đầu.
-                        val sentenceScroll = key(currentText) { rememberScrollState() }
-                        Text(
-                            text = currentText,
-                            fontSize = 15.sp,
-                            color = onSurfaceColor,
-                            lineHeight = 22.sp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(sentenceScroll)
-                        )
-
-                        if (showVisualizer) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            AudioVisualizer(isPlaying = playerState is TtsPlayerState.Playing)
-                        }
-                    }
+                        ),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryColor
+                    )
                 }
+                Text(text = currentChunkInfo, fontSize = 12.sp, color = onSurfaceVariantColor)
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            ChapterSwitcher(
-                title = chapterTitle,
-                hasNextChapter = hasNextChapter,
-                onPreviousChapter = onPreviousChapter,
-                onNextChapter = onNextChapter
-            )
-            ChapterProgress(playerState = playerState, timeline = timeline, onSeek = onSeek)
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            PlaybackButtons(
-                isPlaying = playerState is TtsPlayerState.Playing || playerState is TtsPlayerState.Preparing,
-                onSkipPrevious = onSkipPrevious,
-                onPlayPause = onPlayPause,
-                onSkipNext = onSkipNext
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            QuickActions(
-                speed = settings.speed,
-                isAiVoice = settings.isAiVoice,
-                sleepTimer = sleepTimer,
-                onOpenSetup = onOpenSetup,
-                onSelectSleepTimer = onSelectSleepTimer
+            // Câu dài hoặc chữ lớn thì cuộn để đọc hết; sang câu mới lại bắt đầu từ dòng đầu.
+            val sentenceScroll = key(currentText) { rememberScrollState() }
+            Text(
+                text = currentText,
+                fontSize = 18.sp,
+                color = onSurfaceColor,
+                lineHeight = 28.sp,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(sentenceScroll)
             )
         }
     }
 }
 
 /**
- * Hàng trên cùng: nút thu nhỏ, tiêu đề và nút lịch sử nghe.
+ * Hàng trên cùng: nút thu nhỏ, tiêu đề, nút giọng nhân vật và lịch sử nghe.
  *
  * @param onCollapse Thu nhỏ màn nghe.
+ * @param onOpenCast Mở bảng giọng nhân vật.
  * @param onOpenHistory Mở lịch sử nghe.
  */
 @Composable
-private fun PlayerHeader(onCollapse: () -> Unit, onOpenHistory: () -> Unit) {
+private fun PlayerHeader(onCollapse: () -> Unit, onOpenCast: () -> Unit, onOpenHistory: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -257,15 +298,25 @@ private fun PlayerHeader(onCollapse: () -> Unit, onOpenHistory: () -> Unit) {
                 modifier = Modifier.size(32.dp)
             )
         }
-        Spacer(modifier = Modifier.weight(1f))
+        // Bù cho hai nút bên phải để tiêu đề vẫn nằm giữa.
+        Spacer(modifier = Modifier.width(48.dp))
         Text(
             text = stringResource(R.string.tts_player_header),
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            letterSpacing = 1.sp
+            letterSpacing = 1.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.weight(1f)
         )
-        Spacer(modifier = Modifier.weight(1f))
+        IconButton(onClick = onOpenCast) {
+            Icon(
+                imageVector = Icons.Default.Groups,
+                contentDescription = stringResource(R.string.reader_cast_title),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         IconButton(onClick = onOpenHistory) {
             Icon(
                 imageVector = Icons.Default.History,
@@ -459,8 +510,9 @@ private fun ChapterSwitcher(
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit
 ) {
+    val arrowColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onPreviousChapter) {
+        IconButton(onClick = onPreviousChapter, colors = arrowColors) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = stringResource(R.string.reader_prev_chapter)
@@ -475,7 +527,7 @@ private fun ChapterSwitcher(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onNextChapter, enabled = hasNextChapter) {
+        IconButton(onClick = onNextChapter, enabled = hasNextChapter, colors = arrowColors) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = stringResource(R.string.reader_next_chapter)
@@ -655,8 +707,14 @@ private fun sleepTimerLabel(option: SleepTimerOption): String = when (option) {
     else -> stringResource(R.string.tts_sleep_timer_minutes, option.minutes)
 }
 
-/** Thẻ câu phải cao từng này, ở cỡ chữ gốc, mới đủ chỗ cho dải sóng. */
-private val MIN_HEIGHT_FOR_VISUALIZER = 160.dp
+/** Thấp hơn mức này khi xoay ngang thì chia hai cột. */
+private val MIN_HEIGHT_FOR_ONE_COLUMN = 560.dp
+
+/** Chiều cao mọi phần quanh thẻ câu, kể cả thẻ sách. */
+private val HEIGHT_AROUND_SENTENCE = 570.dp
+
+/** Thẻ câu cần cao từng này, ở cỡ chữ gốc, để hiện được vài dòng. */
+private val MIN_SENTENCE_HEIGHT = 170.dp
 
 /** Khoảng chờ ngắn nhất giữa hai lần đọc lại vị trí, phòng khi vị trí đứng yên sát mốc tròn giây. */
 private const val MIN_CLOCK_TICK_MS = 200L
@@ -707,57 +765,41 @@ private fun PlaybackErrorContent(message: String, onRetry: () -> Unit, onChooseV
     }
 }
 
+/** Xem trước màn nghe: sáng, tối, chữ phóng to trên máy thấp và xoay ngang. */
+@Preview(name = "Sáng", widthDp = 412, heightDp = 892)
+@Preview(name = "Tối", widthDp = 412, heightDp = 892, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Chữ 1.3x, máy thấp", widthDp = 360, heightDp = 640, fontScale = 1.3f)
+@Preview(name = "Xoay ngang", widthDp = 780, heightDp = 360)
 @Composable
-fun AudioVisualizer(isPlaying: Boolean) {
-    val visualizerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
-    val barTargets = remember {
-        FloatArray(24) { index -> 18f + ((index * 7 + 5) % 22).toFloat() }
-    }
-    val phaseState = if (isPlaying) {
-        val infiniteTransition = rememberInfiniteTransition(label = "tts_visualizer")
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
+fun TtsAudioPlayerPreview() {
+    val sentence = "Sau đó phái người hấp dẫn hấp huyết biên bức lại đây, không cần đổ máu cũng có thể tiêu diệt chúng, " +
+        "chỉ cần một đoạn thời gian là có thể chiếm cứ Hắc hồ."
+    EpubProTheme(darkTheme = isSystemInDarkTheme()) {
+        TtsAudioPlayerScreen(
+            bookTitle = "Ma Thú Lãnh Chúa",
+            author = "Cao Pha",
+            coverPath = null,
+            chapterTitle = "Chương 107: Hấp huyết biên bức",
+            hasNextChapter = true,
+            playerState = TtsPlayerState.Playing(
+                currentChunkIndex = 16,
+                totalChunks = 101,
+                currentChunk = TtsChunk(id = 16, paragraphIndex = 11, text = sentence)
             ),
-            label = "tts_visualizer_phase"
+            settings = TtsSettings(),
+            sleepTimer = SleepTimerState(),
+            timeline = { TtsTimeline(positionMs = 126_000L, durationMs = 735_000L) },
+            onCollapse = {},
+            onPlayPause = {},
+            onSkipNext = {},
+            onSkipPrevious = {},
+            onPreviousChapter = {},
+            onNextChapter = {},
+            onOpenHistory = {},
+            onOpenSetup = {},
+            onSelectSleepTimer = {},
+            onSeek = {},
+            onOpenCast = {}
         )
-    } else {
-        null
-    }
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-    ) {
-        val barCount = barTargets.size
-        val barWidthPx = 4.dp.toPx()
-        val spacingPx = 5.dp.toPx()
-        val totalWidth = barCount * barWidthPx + (barCount - 1) * spacingPx
-        val startX = ((size.width - totalWidth) / 2f).coerceAtLeast(0f)
-        val corner = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
-        val barColor = visualizerColor
-        val phase = phaseState?.value ?: 0f
-
-        for (index in 0 until barCount) {
-            val heightDp = if (isPlaying) {
-                val wave = (kotlin.math.sin(phase + index * 0.55f) + 1f) * 0.5f
-                8f + (barTargets[index] - 8f) * wave
-            } else {
-                8f
-            }
-            val barHeightPx = heightDp.dp.toPx().coerceAtMost(size.height)
-            val x = startX + index * (barWidthPx + spacingPx)
-            val y = (size.height - barHeightPx) / 2f
-            drawRoundRect(
-                color = barColor,
-                topLeft = androidx.compose.ui.geometry.Offset(x, y),
-                size = androidx.compose.ui.geometry.Size(barWidthPx, barHeightPx),
-                cornerRadius = corner
-            )
-        }
     }
 }

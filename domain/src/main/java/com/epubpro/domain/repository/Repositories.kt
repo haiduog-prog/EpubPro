@@ -95,6 +95,15 @@ interface SearchRepository {
     fun searchInBook(bookId: String, query: String): Flow<BookSearchProgress>
 
     /**
+     * Đọc chữ đã lập chỉ mục của một khoảng chương, theo lô nên hủy sớm thì các lô sau không bị đọc.
+     *
+     * @param bookId ID sách.
+     * @param chapters Khoảng chỉ số chương cần đọc (tăng dần).
+     * @return Luồng phát lần lượt theo thứ tự chương, mỗi chương một lần; chương không có trong chỉ mục thì bỏ qua.
+     */
+    fun readIndexedChapters(bookId: String, chapters: IntRange): Flow<IndexedChapter>
+
+    /**
      * Liệt kê các chương đã có dữ liệu tìm kiếm.
      *
      * @param bookId ID sách.

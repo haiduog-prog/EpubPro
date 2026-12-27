@@ -23,6 +23,8 @@ data class ContentFilterSettingsUiState(
     val newReplacementInput: String = "",
     val isRegexMode: Boolean = false,
     val isSpeechOnly: Boolean = false,
+    val isCaseSensitive: Boolean = false,
+    val isWholeParagraph: Boolean = false,
     val errorMessage: String? = null,
     val editingRule: ContentFilterRule? = null
 )
@@ -114,6 +116,24 @@ class ContentFilterSettingsViewModel @Inject constructor(
     }
 
     /**
+     * Chọn quy tắc sắp thêm có phân biệt chữ hoa, chữ thường hay không.
+     *
+     * @param isCaseSensitive `true` nếu chỉ khớp đúng chữ như mẫu.
+     */
+    fun onCaseSensitiveChanged(isCaseSensitive: Boolean) {
+        _uiState.update { it.copy(isCaseSensitive = isCaseSensitive) }
+    }
+
+    /**
+     * Chọn quy tắc sắp thêm chỉ khớp khi trùng cả đoạn hay khớp cả bên trong đoạn.
+     *
+     * @param isWholeParagraph `true` nếu chỉ khớp khi trùng cả đoạn.
+     */
+    fun onWholeParagraphChanged(isWholeParagraph: Boolean) {
+        _uiState.update { it.copy(isWholeParagraph = isWholeParagraph) }
+    }
+
+    /**
      * Bắt đầu chỉnh sửa một quy tắc lọc/thay thế bằng cách mở BottomSheet.
      *
      * @param rule Quy tắc được chọn để chỉnh sửa.
@@ -137,13 +157,17 @@ class ContentFilterSettingsViewModel @Inject constructor(
      * @param replacement Chuỗi mới thay thế (để trống để xóa).
      * @param isRegex `true` nếu quy tắc sử dụng Regex.
      * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm.
+     * @param isCaseSensitive `true` nếu phân biệt chữ hoa, chữ thường.
+     * @param isWholeParagraph `true` nếu chỉ khớp khi trùng cả đoạn.
      */
     fun onSaveEditedRule(
         ruleId: String,
         pattern: String,
         replacement: String,
         isRegex: Boolean,
-        isSpeechOnly: Boolean
+        isSpeechOnly: Boolean,
+        isCaseSensitive: Boolean = false,
+        isWholeParagraph: Boolean = false
     ) {
         val trimmedPattern = pattern.trim()
         val error = validatePattern(trimmedPattern, isRegex)
@@ -152,11 +176,16 @@ class ContentFilterSettingsViewModel @Inject constructor(
         preferencesManager.updateFilterPreferences { prefs ->
             val updatedRules = prefs.rules.map { rule ->
                 if (rule.id == ruleId) {
+                    // Mẫu cách đọc như "Lv" nuốt khoảng trắng trước số; dấu cách cuối không nhìn thấy nên dễ bị xóa mất.
+                    val needsSpace = isRegex && isSpeechOnly && trimmedPattern == rule.pattern &&
+                        rule.replacement.endsWith(' ') && replacement.isNotBlank()
                     rule.copy(
                         pattern = trimmedPattern,
-                        replacement = replacement,
+                        replacement = if (needsSpace) replacement.trimEnd() + " " else replacement,
                         isRegex = isRegex,
-                        isSpeechOnly = isSpeechOnly
+                        isSpeechOnly = isSpeechOnly,
+                        isCaseSensitive = isCaseSensitive,
+                        isWholeParagraph = isWholeParagraph
                     )
                 } else rule
             }
@@ -187,13 +216,23 @@ class ContentFilterSettingsViewModel @Inject constructor(
             replacement = replacement,
             isRegex = currentState.isRegexMode,
             isEnabled = true,
-            isSpeechOnly = currentState.isSpeechOnly
+            isSpeechOnly = currentState.isSpeechOnly,
+            isCaseSensitive = currentState.isCaseSensitive,
+            isWholeParagraph = currentState.isWholeParagraph
         )
 
         // Thêm quy tắc là người dùng muốn lọc ngay: bật luôn công tắc tổng, giống luồng "Thay thế"
         // trong Reader (withEnabledReplaceRule). Nếu không, quy tắc mới không có tác dụng gì.
         preferencesManager.updateFilterPreferences { prefs ->
-            prefs.copy(isFilterEnabled = true, rules = prefs.rules + newRule)
+            val duplicate = prefs.rules.firstOrNull { it.matchesSameAs(newRule) }
+            val rules = if (duplicate == null) {
+                prefs.rules + newRule
+            } else {
+                prefs.rules.map {
+                    if (it.id == duplicate.id) it.copy(replacement = replacement, isEnabled = true) else it
+                }
+            }
+            prefs.copy(isFilterEnabled = true, rules = rules)
         }
 
         _uiState.update {
@@ -202,10 +241,24 @@ class ContentFilterSettingsViewModel @Inject constructor(
                 newReplacementInput = "",
                 isRegexMode = false,
                 isSpeechOnly = false,
+                isCaseSensitive = false,
+                isWholeParagraph = false,
                 errorMessage = null
             )
         }
     }
+
+    /**
+     * Cho biết hai quy tắc khớp đúng cùng những chữ, chỉ có thể khác chữ thay thế.
+     *
+     * @param other Quy tắc cần so.
+     * @return `true` khi cùng mẫu và cùng các cờ.
+     */
+    private fun ContentFilterRule.matchesSameAs(other: ContentFilterRule): Boolean =
+        isRegex == other.isRegex && isSpeechOnly == other.isSpeechOnly &&
+            isCaseSensitive == other.isCaseSensitive && isWholeParagraph == other.isWholeParagraph &&
+            // Regex thì hoa thường đổi nghĩa mẫu: \s và \S trái ngược nhau.
+            pattern.equals(other.pattern, ignoreCase = !isCaseSensitive && !isRegex)
 
     /**
      * Bật hoặc tắt trạng thái kích hoạt của một quy tắc theo ID.

@@ -1,6 +1,7 @@
 package com.epubpro.feature.reader.recap
 
 import com.epubpro.core.reader.filter.ContentSanitizer
+import com.epubpro.core.reader.filter.WholeParagraphFilter
 import com.epubpro.core.reader.tts.SpeechPlanner
 import com.epubpro.core.reader.tts.TtsSentenceSegmenter
 import com.epubpro.core.reader.tts.TtsTextParser
@@ -35,11 +36,14 @@ data class StoryRecap(val sections: List<RecapSection>, val latest: List<String>
     /**
      * Các câu để nghe theo thứ tự truyện, không đọc tên chương, đã áp quy tắc phát âm như khi nghe sách.
      *
-     * @param speechRules Quy tắc đổi cách phát âm của người đọc.
+     * @param preferences Cấu hình lọc đầy đủ của người đọc (chưa qua [ContentFilterPreferences.forDisplay]).
+     *        Câu trích đã qua quy tắc hiển thị nên ở đây chỉ áp quy tắc phát âm.
      * @return Các câu cần đọc.
      */
-    fun spokenSentences(speechRules: ContentFilterPreferences): List<String> =
-        (sections.flatMap { it.sentences } + latest).map { ContentSanitizer.sanitize(it, speechRules) }
+    fun spokenSentences(preferences: ContentFilterPreferences): List<String> {
+        val speechRules = preferences.forSpeech()
+        return (sections.flatMap { it.sentences } + latest).map { ContentSanitizer.sanitize(it, speechRules) }
+    }
 }
 
 /**
@@ -54,9 +58,15 @@ object StoryRecapBuilder {
      * @param displayRules Bộ lọc hiển thị của người đọc.
      * @return Các câu theo thứ tự truyện; câu bị lọc hết vẫn giữ với chữ rỗng.
      */
-    fun sentences(html: String, displayRules: ContentFilterPreferences): List<TtsChunk> =
-        TtsSentenceSegmenter.segment(TtsTextParser.parseHtmlToChunks(html))
-            .map { it.copy(text = ContentSanitizer.sanitize(it.text, displayRules)) }
+    fun sentences(html: String, displayRules: ContentFilterPreferences): List<TtsChunk> {
+        val sentences = TtsSentenceSegmenter.segment(TtsTextParser.parseHtmlToChunks(html))
+        val wholeParagraphs = WholeParagraphFilter(sentences, displayRules)
+        return sentences.mapIndexed { index, sentence ->
+            sentence.copy(
+                text = wholeParagraphs.textFor(index) ?: ContentSanitizer.sanitize(sentence.text, displayRules)
+            )
+        }
+    }
 
     /**
      * Chỉ giữ những câu nằm hẳn trước trang đang xem.
@@ -89,11 +99,8 @@ object StoryRecapBuilder {
      */
     fun build(chapters: List<RecapChapter>): StoryRecap? {
         val all = chapters.flatMapIndexed { chapterPosition, chapter ->
-            chapter.sentences.groupBy { it.paragraphIndex }.values.flatMapIndexed paragraphs@{ position, paragraph ->
+            storyParagraphs(chapter.sentences, chapter.title).flatMap { paragraph ->
                 val texts = paragraph.map { it.text }
-                if (position < HEADING_PARAGRAPHS && isHeading(texts.joinToString(" "), chapter.title)) {
-                    return@paragraphs emptyList()
-                }
                 val dialogue = SpeechPlanner.dialogueSentences(texts)
                 texts.mapIndexed { index, text -> Sentence(chapterPosition, text.trim(), index in dialogue) }
             }
@@ -134,25 +141,37 @@ object StoryRecapBuilder {
     }
 
     /**
+     * Gom câu theo đoạn và bỏ đoạn đầu chương chỉ ghi lại tên chương.
+     *
+     * @param sentences Các câu của chương theo thứ tự.
+     * @param title Tên chương trong mục lục.
+     * @return Các đoạn còn lại, mỗi đoạn là các câu theo thứ tự.
+     */
+    internal fun storyParagraphs(sentences: List<TtsChunk>, title: String): List<List<TtsChunk>> =
+        sentences.groupBy { it.paragraphIndex }.values.filterIndexed { position, paragraph ->
+            position >= HEADING_PARAGRAPHS || !isHeading(paragraph.joinToString(" ") { it.text }, title)
+        }
+
+    /**
      * Nhận ra đoạn chỉ ghi lại tên chương ở đầu chương, vì tên đó đã có sẵn trên từng phần trích.
      *
      * @param paragraph Chữ của cả đoạn.
      * @param title Tên chương trong mục lục.
      * @return `true` nếu đoạn trùng tên chương hoặc có dạng "Chương 5: …".
      */
-    private fun isHeading(paragraph: String, title: String): Boolean {
-        val words = headingWords(paragraph)
-        return words.isNotEmpty() && words == headingWords(title) ||
+    internal fun isHeading(paragraph: String, title: String): Boolean {
+        val words = words(paragraph)
+        return words.isNotEmpty() && words == words(title) ||
             paragraph.length <= MAX_HEADING_LENGTH && NUMBERED_HEADING.containsMatchIn(paragraph.trim())
     }
 
     /**
-     * Tách các từ để so tên chương mà không vướng dấu câu hay chữ hoa.
+     * Tách các từ để so chữ mà không vướng dấu câu hay chữ hoa.
      *
      * @param text Chữ cần tách.
      * @return Các từ chữ thường theo thứ tự.
      */
-    private fun headingWords(text: String): List<String> =
+    internal fun words(text: String): List<String> =
         WORD.findAll(Normalizer.normalize(text, Normalizer.Form.NFC)).map { it.value.lowercase(Locale.ROOT) }.toList()
 
     /**
@@ -213,7 +232,7 @@ object StoryRecapBuilder {
      * @param second Từ có nghĩa của câu thứ hai.
      * @return Số từ chung chia cho tổng số từ khác nhau (`0..1`).
      */
-    private fun similarity(first: Set<String>, second: Set<String>): Double {
+    internal fun similarity(first: Set<String>, second: Set<String>): Double {
         val shared = first.count { it in second }
         val union = first.size + second.size - shared
         return if (union == 0) 0.0 else shared.toDouble() / union

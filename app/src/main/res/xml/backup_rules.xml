@@ -8,4 +8,5 @@
     <exclude domain="sharedpref" path="server_settings_prefs.xml" />
     <exclude domain="sharedpref" path="online_reading_progress_prefs.xml" />
     <exclude domain="sharedpref" path="reading_progress_pending_sync_prefs.xml" />
+    <exclude domain="sharedpref" path="scene_music_prefs.xml" />
 </full-backup-content>

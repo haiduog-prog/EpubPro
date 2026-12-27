@@ -1,6 +1,7 @@
 package com.epubpro.feature.reader.recap
 
 import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.TtsChunk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +53,22 @@ class StoryRecapBuilderTest {
             recap.sections.flatMap { it.sentences } + recap.latest,
             recap.spokenSentences(ContentFilterPreferences(isFilterEnabled = false))
         )
+    }
+
+    @Test
+    fun `speaks with pronunciation rules and keeps the shown text`() {
+        val recap = StoryRecap(listOf(RecapSection("Một", listOf("Hắn mất nửa HP."))), listOf("HP còn rất ít."))
+        val preferences = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(
+                ContentFilterRule(pattern = "HP", replacement = "hát pê", isSpeechOnly = true),
+                ContentFilterRule(pattern = "Hắn", replacement = "Nàng")
+            )
+        )
+
+        assertEquals(listOf("Hắn mất nửa hát pê.", "hát pê còn rất ít."), recap.spokenSentences(preferences))
+        assertEquals(listOf("Hắn mất nửa HP."), recap.sections.single().sentences)
+        assertEquals(listOf("HP còn rất ít."), recap.latest)
     }
 
     @Test
@@ -120,5 +137,19 @@ class StoryRecapBuilderTest {
         assertNull("chưa từng đọc", days(0L))
         assertNull("mở tới chỗ chỉ định", days(now - 5 * day, requested = true))
         assertNull("đầu sách", days(now - 5 * day, atStart = true))
+    }
+
+    /** Câu trích và "Người này là ai?" bỏ cả đoạn khớp quy tắc, không đổi chỉ số các đoạn sau. */
+    @Test
+    fun wholeParagraphRulesDropTheParagraphWithoutShiftingIndexes() {
+        val rules = ContentFilterPreferences(
+            isFilterEnabled = true,
+            rules = listOf(ContentFilterRule(pattern = "Cầu phiếu. Cảm ơn.", isWholeParagraph = true))
+        )
+
+        val sentences = StoryRecapBuilder.sentences("<p>Cầu phiếu. Cảm ơn.</p><p>Cảm ơn.</p>", rules)
+
+        assertEquals(listOf("", "", "Cảm ơn."), sentences.map { it.text })
+        assertEquals(listOf(0, 0, 1), sentences.map { it.paragraphIndex })
     }
 }

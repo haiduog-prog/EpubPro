@@ -70,13 +70,40 @@ class TtsServiceNativeEngineContractTest {
     @Test
     fun `session teardown drops the chapter preparation reference`() {
         listOf(
-            "private fun stopSession()" to "private fun moveToChunk",
+            "private fun stopSession(" to "private fun moveToChunk",
             "private fun finishPlayback()" to "private fun showPlaybackError",
             "private fun cancelSnapshotRestoreToIdle()" to "private fun pauseFromSystem"
         ).forEach { (start, end) ->
             val body = source.substringAfter(start).substringBefore(end)
             assertTrue("$start must call cancelChapterPreparation()", body.contains("cancelChapterPreparation()"))
         }
+    }
+
+    @Test
+    fun `scene music follows every voice change that keeps the player state`() {
+        listOf("pauseChapterTransition", "resumeChapterTransition").forEach { name ->
+            val body = source.substringAfter("private fun $name(").substringBefore("private fun ")
+            assertAppearsInOrder(body, "chapterTransitionPlayWhenReady = ", "syncSceneMusic()")
+        }
+        assertAppearsInOrder(
+            source.substringAfter("override fun onDestroy()"),
+            "syncSceneMusic()",
+            "sceneMusic.release()"
+        )
+    }
+
+    @Test
+    fun `going back looks for a sentence that is still spoken`() {
+        val skip = source.substringAfter("fun previousChunk()").substringBefore("fun seekToChunk")
+        assertTrue(skip.contains("lastSpokenIndex(chunks, currentIndex - 1)"))
+        val chapter = source
+            .substringAfter("private suspend fun advanceToPreviousChapter(")
+            .substringBefore("private ")
+        assertTrue(chapter.contains("lastSpokenIndex(previousChunks, previousChunks.lastIndex)"))
+        val restore = source
+            .substringAfter("private suspend fun loadRestoredPlayback(")
+            .substringBefore("private suspend fun loadSegmentedChapter")
+        assertTrue(restore.contains("lastSpokenIndex(chapter.chunks, targetIndex)"))
     }
 
     @Test

@@ -173,6 +173,9 @@ class VieNeuTurboTtsEngineWrapperTest {
         wrapper.speak(chunk, onChunkStart = { started.countDown() }, onChunkDone = { done.countDown() }, onError = { error = it })
 
         assertTrue("onChunkStart chưa gọi khi mảnh đầu đã có", started.await(5, TimeUnit.SECONDS))
+        // onChunkStart được gọi ngay trước khi ghi mảnh đầu ở luồng khác, nên phải chờ lần ghi đó.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (100 !in player.writtenSizes && System.nanoTime() < deadline) Thread.sleep(5)
         assertEquals(listOf(100), player.writtenSizes.filter { it == 100 || it == 200 })
         assertFalse(done.await(200, TimeUnit.MILLISECONDS))
 
