@@ -218,6 +218,19 @@ fun BookListeningHost(
         }
     }
 
+    val latestService by rememberUpdatedState(ttsService)
+    val latestSettings by rememberUpdatedState(ttsSettings)
+    DisposableEffect(state) {
+        state.onPreview = { reading ->
+            if (reading.isNullOrBlank()) {
+                latestService?.stopPreview()
+            } else {
+                latestService?.speakPreview(listOf(reading.trim()), latestSettings) {}
+            }
+        }
+        onDispose { state.onPreview = null }
+    }
+
     val book = state.book
     val listeningForBook = remember(nowListening, book?.id) {
         book?.id?.let { id -> nowListening?.takeIf { it.bookId == id } }

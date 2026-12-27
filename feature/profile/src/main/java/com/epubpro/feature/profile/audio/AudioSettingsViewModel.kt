@@ -117,6 +117,7 @@ data class AudioSettingsUiState(
     val bubblePowerMode: TtsBubblePowerMode = TtsBubblePowerMode.ALWAYS_ON,
     val mediaButtonsSkipChapter: Boolean = false,
     val rewindsAfterBreak: Boolean = true,
+    val fadesBeforeSleep: Boolean = false,
     val dialogueVoiceId: String? = null,
     val femaleDialogueVoiceId: String? = null,
     val readsWithEmotion: Boolean = false,
@@ -221,6 +222,7 @@ class AudioSettingsViewModel internal constructor(
             bubblePowerMode = initialBubblePreferences.powerMode,
             mediaButtonsSkipChapter = preferencesManager.mediaButtonsSkipChapter,
             rewindsAfterBreak = preferencesManager.rewindsAfterBreak,
+            fadesBeforeSleep = preferencesManager.fadesBeforeSleep,
         ),
     )
     val uiState: StateFlow<AudioSettingsUiState> = _uiState.asStateFlow()
@@ -972,6 +974,16 @@ class AudioSettingsViewModel internal constructor(
     fun setRewindsAfterBreak(rewinds: Boolean) {
         preferencesManager.rewindsAfterBreak = rewinds
         _uiState.value = _uiState.value.copy(rewindsAfterBreak = rewinds)
+    }
+
+    /**
+     * Chọn giọng đọc có nhỏ dần trước khi hẹn giờ dừng không.
+     *
+     * @param fades `true` để nhỏ dần trong nửa phút cuối.
+     */
+    fun setFadesBeforeSleep(fades: Boolean) {
+        preferencesManager.fadesBeforeSleep = fades
+        _uiState.value = _uiState.value.copy(fadesBeforeSleep = fades)
     }
 
     fun disableBubble() {

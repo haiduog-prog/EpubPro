@@ -113,7 +113,6 @@ import com.epubpro.domain.model.BookBibleSourceType
 import com.epubpro.domain.model.Bookmark
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
-import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReadingProgress
@@ -125,6 +124,8 @@ import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.model.withoutClock
+import com.epubpro.domain.model.findReplaceRule
+import com.epubpro.domain.model.withEnabledReplaceRule
 import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookRepository
@@ -164,7 +165,6 @@ import com.epubpro.feature.reader.suggest.SuggestionTab
 import com.epubpro.feature.reader.suggest.withReadingRules
 import com.epubpro.feature.reader.suggest.SuggestionSheetState
 import com.epubpro.feature.reader.suggest.rulesRevivedByEnabling
-import com.epubpro.feature.reader.suggest.withEnabledPart
 import com.epubpro.feature.reader.suggest.withJunkRules
 import com.epubpro.feature.reader.recap.StoryRecap
 import com.epubpro.feature.reader.recap.StoryRecapBuilder
@@ -503,59 +503,6 @@ internal fun shouldPersistReadingProgress(state: ReaderUiState, isFlush: Boolean
         return isFlush && state.initialPageRequest <= 1
     }
     return true
-}
-
-/**
- * Thêm/cập nhật quy tắc thay thế từ ngữ và bật phần tương ứng: từ điển phát âm hoặc lọc chữ trên trang.
- *
- * @param pattern Chuỗi từ gốc hoặc mẫu Regex cần tìm kiếm.
- * @param replacement Chuỗi mới thay thế (để trống nếu muốn xóa).
- * @param isRegex `true` nếu mẫu tìm kiếm là biểu thức chính quy.
- * @param isSpeechOnly `true` nếu chỉ đổi cách giọng đọc phát âm.
- * @param bookId Sách duy nhất dùng cách đọc này; `null` là mọi sách. Bị bỏ qua khi không phải quy tắc phát âm.
- * @return Cấu hình bộ lọc mới sau khi đã cập nhật.
- */
-internal fun ContentFilterPreferences.withEnabledReplaceRule(
-    pattern: String,
-    replacement: String = "",
-    isRegex: Boolean = false,
-    isSpeechOnly: Boolean = false,
-    bookId: String? = null
-): ContentFilterPreferences {
-    val normalizedPattern = pattern.trim()
-    if (normalizedPattern.isEmpty()) return this
-    if (isRegex && !isJavaScriptCompatibleRegex(normalizedPattern)) return this
-
-    // Quy tắc cả đoạn là việc khác với thay chữ trong câu; quy tắc phân biệt hoa thường chỉ trùng khi đúng y chữ.
-    val scope = bookId.takeIf { isSpeechOnly }
-    val matchingRule = rules.firstOrNull { rule ->
-        !rule.isWholeParagraph && rule.bookId == scope && rule.isRegex == isRegex && rule.isSpeechOnly == isSpeechOnly &&
-            rule.pattern.equals(normalizedPattern, ignoreCase = !isRegex && !rule.isCaseSensitive)
-    }
-    if (matchingRule != null) {
-        return withEnabledPart(isSpeechOnly).copy(
-            rules = rules.map { rule ->
-                if (rule.id == matchingRule.id) {
-                    rule.copy(
-                        replacement = replacement,
-                        isRegex = isRegex,
-                        isEnabled = true
-                    )
-                } else rule
-            }
-        )
-    }
-
-    return withEnabledPart(isSpeechOnly).copy(
-        rules = rules + ContentFilterRule(
-            pattern = normalizedPattern,
-            replacement = replacement,
-            isRegex = isRegex,
-            isEnabled = true,
-            isSpeechOnly = isSpeechOnly,
-            bookId = scope
-        )
-    )
 }
 
 /**
@@ -3930,6 +3877,23 @@ class ReaderViewModel @Inject constructor(
         }
         dismissReplaceTextBottomSheet()
     }
+
+    /**
+     * Tìm quy tắc sẽ bị thay nếu lưu bảng thay thế với các lựa chọn này.
+     *
+     * @param pattern Từ gốc.
+     * @param isRegex `true` nếu là biểu thức chính quy.
+     * @param isSpeechOnly `true` nếu chỉ đổi cách phát âm.
+     * @param isBookOnly `true` nếu chỉ dùng cho sách đang mở.
+     * @return Quy tắc đang có, hoặc `null`.
+     */
+    fun existingReplaceRule(
+        pattern: String,
+        isRegex: Boolean,
+        isSpeechOnly: Boolean,
+        isBookOnly: Boolean
+    ): ContentFilterRule? = preferencesManager.getFilterPreferences()
+        .findReplaceRule(pattern, isRegex, isSpeechOnly, bookId.takeIf { isBookOnly })
 
     /**
      * Đọc thử một cách phát âm bằng giọng của sách; sách đang nghe thì tạm dừng.

@@ -119,9 +119,26 @@ open class VieNeuPcmPlayer(
         requestAudioFocusLocked()
         appliedSpeed = 1.0f
         if (speedControlled) applyPlaybackSpeedLocked(created)
+        created.setVolume(gain)
         created.play()
         track = created
         epoch.incrementAndGet()
+    }
+
+    @Volatile
+    private var gain: Float = 1.0f
+
+    /**
+     * Đặt độ to, áp dụng ngay cho track đang phát và mọi track tạo sau.
+     *
+     * @param gain Từ `0f` tới `1f`.
+     */
+    open fun setGain(gain: Float) {
+        val clamped = gain.coerceIn(0f, 1f)
+        synchronized(trackLock) {
+            this.gain = clamped
+            track?.setVolume(clamped)
+        }
     }
 
     @Volatile

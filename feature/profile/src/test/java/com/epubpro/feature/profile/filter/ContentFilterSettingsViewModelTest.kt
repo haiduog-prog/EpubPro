@@ -13,6 +13,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -78,6 +79,50 @@ class ContentFilterSettingsViewModelTest {
         viewModel.onTogglePronunciation(false)
         assertTrue(preferencesManager.getFilterPreferences().isFilterEnabled)
         assertFalse(preferencesManager.getFilterPreferences().isPronunciationEnabled)
+    }
+
+    /** Đang nhập trùng quy tắc đã có thì báo trước, lưu là đổi chính quy tắc đó. */
+    @Test
+    fun duplicateIsShownBeforeSaving() {
+        val rule = ContentFilterRule(pattern = "HP", replacement = "hát pê", isSpeechOnly = true)
+        preferencesManager.updateFilterPreferences { ContentFilterPreferences(rules = listOf(rule)) }
+        val viewModel = viewModel()
+        viewModel.onPatternInputChanged("hp ")
+        assertEquals(null, viewModel.uiState.value.duplicateRule)
+        viewModel.onSpeechOnlyChanged(true)
+        assertEquals(rule, viewModel.uiState.value.duplicateRule)
+        viewModel.onReplacementInputChanged("máu")
+        viewModel.onAddRule()
+        assertEquals(listOf(rule.copy(replacement = "máu")), preferencesManager.getFilterPreferences().rules)
+    }
+
+    /** Nhập file gộp vào từ điển, báo số từ và số mục bỏ qua; file lạ thì không đổi gì. */
+    @Test
+    fun importingTellsWhatChanged() = runTest {
+        val viewModel = viewModel()
+        assertEquals(null, viewModel.importText("một đoạn văn"))
+        assertEquals(
+            FilterNotice(R.string.pronunciation_imported_skipped, listOf(2, 0, 1)),
+            viewModel.importText("Klein=Clai\nHP=hát pê\nhỏng")
+        )
+        assertEquals(FilterNotice(R.string.pronunciation_imported, listOf(0, 1)), viewModel.importText("HP=máu"))
+        assertTrue(preferencesManager.getFilterPreferences().isPronunciationEnabled)
+    }
+
+    /** Tìm theo từ gốc, cách đọc hoặc tên sách, gõ không dấu cũng ra. */
+    @Test
+    fun searchMatchesWordReadingAndBook() {
+        val rules = listOf(
+            ContentFilterRule(pattern = "HP", replacement = "hát pê"),
+            ContentFilterRule(pattern = "Klein", replacement = "Clai", bookId = "a")
+        )
+        fun found(query: String) = rules.matching(query, mapOf("a" to "Quỷ Bí")).map { it.pattern }
+
+        assertEquals(listOf("HP", "Klein"), found(" "))
+        assertEquals(listOf("HP"), found("hat"))
+        assertEquals(listOf("Klein"), found("quy bi"))
+        assertEquals(listOf("Klein"), found("k"))
+        assertEquals(emptyList<String>(), found("zz"))
     }
 
     /** Sửa quy tắc riêng của sách giữ phạm vi, trừ khi người dùng bỏ hoặc quy tắc thôi là quy tắc phát âm. */

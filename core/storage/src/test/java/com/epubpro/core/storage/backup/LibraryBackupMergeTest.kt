@@ -80,7 +80,11 @@ class LibraryBackupMergeTest {
         val item = BackedUpBook(
             book("a.epub").copy(filePath = ""), listening = place, voice = voice, pronunciations = listOf(reading)
         )
-        val online = OnlineListening("online:n1", place.copy(bookId = "online:n1", sleepTimerStart = null), null)
+        val online = OnlineListening("online:n1", place.copy(bookId = "online:n1", sleepTimerStart = null), null, listOf(reading))
+        // Mã quy tắc không nằm trong bản sao lưu nên mỗi lần đọc lại một khác.
+        val withoutIds = { items: List<OnlineListening> ->
+            items.map { item -> item.copy(pronunciations = item.pronunciations.map { it.copy(id = "") }) }
+        }
         val backup = LibraryBackup(
             1L, listOf(item), contentFilter = ContentFilterPreferences(false, emptyList(), true),
             onlineListening = listOf(online)
@@ -91,7 +95,7 @@ class LibraryBackupMergeTest {
         val decodedItem = decoded.books.single()
         assertEquals(place to voice, decodedItem.listening to decodedItem.voice)
         assertEquals(listOf(reading.copy(id = "")), decodedItem.pronunciations.map { it.copy(id = "") })
-        assertEquals(listOf(online), decoded.onlineListening)
+        assertEquals(withoutIds(listOf(online)), withoutIds(decoded.onlineListening))
         assertEquals(false to true, decoded.contentFilter.run { isFilterEnabled to isPronunciationEnabled })
         // Bản ứng dụng cũ chỉ đọc "filter", nên cách đọc riêng của sách không được nằm trong đó.
         assertEquals(0, json.getJSONObject("filter").getJSONArray("rules").length())
@@ -99,7 +103,7 @@ class LibraryBackupMergeTest {
         json.getJSONArray("online").put(JSONObject().put("id", "../x")).put(3)
         json.getJSONArray("books").getJSONObject(0).put("listening", JSONObject().put("at", 5))
         val damaged = LibraryBackupCodec.decode(json.toString())
-        assertEquals(listOf(online), damaged.onlineListening)
+        assertEquals(withoutIds(listOf(online)), withoutIds(damaged.onlineListening))
         assertNull(damaged.books.single().listening)
 
         val saved = json.getJSONArray("books").getJSONObject(0)

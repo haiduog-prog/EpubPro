@@ -66,6 +66,9 @@ class ListeningPanelState internal constructor(playerOpen: MutableState<Boolean>
     /** Khởi phát chương hiện tại từ màn đọc, dùng khi bấm Phát lại trên màn nghe lúc đã dừng hẳn. */
     var onRequestStartCurrentChapter: (() -> Unit)? = null
 
+    /** Đọc thử một cách phát âm, `null` để dừng đọc thử; phần nghe đặt khi đã gắn vào màn đọc. */
+    var onPreview: ((reading: String?) -> Unit)? = null
+
     /**
      * Cập nhật thông tin sách khi màn đọc tải xong hoặc đổi chương.
      *

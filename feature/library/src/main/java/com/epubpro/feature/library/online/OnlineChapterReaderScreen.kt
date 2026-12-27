@@ -1,5 +1,6 @@
 package com.epubpro.feature.library.online
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -23,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
@@ -43,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
+import com.epubpro.core.reader.filter.ReplaceTextBottomSheet
 import com.epubpro.core.reader.tts.ListeningBook
 import com.epubpro.core.reader.tts.ListeningPanelState
 import com.epubpro.core.reader.tts.ListeningStart
@@ -91,6 +95,8 @@ fun OnlineChapterReaderScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     var showMenu by remember { mutableStateOf(false) }
+    var wordToRead by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     var restoredInitialScroll by remember(uiState.novelId, uiState.chapterIndex) { mutableStateOf(false) }
     val density = LocalDensity.current
     val contentTopPaddingPx = with(density) { CONTENT_VERTICAL_PADDING.toPx() }
@@ -469,71 +475,79 @@ fun OnlineChapterReaderScreen(
                     val paragraphHighlightColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
                     val sentenceHighlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
                     val activeSentenceText = activeChunk?.text
-                    blocks.forEach { block ->
-                        // Mỗi khối là một đoạn theo cách đếm của web; dòng đơn bên trong vẫn hiển thị tách dòng
-                        val paragraphIndex = block.paragraphIndex
-                        val isActiveParagraph = paragraphIndex != null && paragraphIndex == activeParagraphIndex
-                        val blockModifier = if (paragraphIndex != null) {
-                            Modifier
-                                .onPlaced { coordinates ->
-                                    paragraphLayout.record(
-                                        index = paragraphIndex,
-                                        top = coordinates.positionInParent().y,
-                                        height = coordinates.size.height.toFloat()
-                                    )
-                                }
-                                .then(
-                                    if (isActiveParagraph) {
-                                        Modifier.drawBehind {
-                                            val padX = HIGHLIGHT_HORIZONTAL_PADDING.toPx()
-                                            val padY = HIGHLIGHT_VERTICAL_PADDING.toPx()
-                                            val radius = HIGHLIGHT_CORNER_RADIUS.toPx()
-                                            drawRoundRect(
-                                                color = paragraphHighlightColor,
-                                                topLeft = Offset(-padX, -padY),
-                                                size = Size(size.width + padX * 2f, size.height + padY * 2f),
-                                                cornerRadius = CornerRadius(radius, radius)
+                    ReadingSelection(
+                        isEnabled = uiState.supportsParagraphAnchor,
+                        onEditReading = { wordToRead = it }
+                    ) {
+                        // Cột này phải là phần tử đầu tiên: vị trí từng đoạn được đo so với nó.
+                        Column {
+                            blocks.forEach { block ->
+                                // Mỗi khối là một đoạn theo cách đếm của web; dòng đơn bên trong vẫn hiển thị tách dòng
+                                val paragraphIndex = block.paragraphIndex
+                                val isActiveParagraph = paragraphIndex != null && paragraphIndex == activeParagraphIndex
+                                val blockModifier = if (paragraphIndex != null) {
+                                    Modifier
+                                        .onPlaced { coordinates ->
+                                            paragraphLayout.record(
+                                                index = paragraphIndex,
+                                                top = coordinates.positionInParent().y,
+                                                height = coordinates.size.height.toFloat()
                                             )
                                         }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        } else {
-                            Modifier
-                        }
-                        Column(modifier = blockModifier) {
-                            val lines = block.text.split("\n").filter { it.isNotBlank() }
-                            lines.forEachIndexed { lineIndex, line ->
-                                if (lineIndex > 0) {
-                                    Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
-                                }
-                                val trimmedLine = line.trim()
-                                if (isActiveParagraph && !activeSentenceText.isNullOrBlank()) {
-                                    val annotated = remember(trimmedLine, activeSentenceText, sentenceHighlightColor) {
-                                        highlightSentenceInLine(
-                                            line = trimmedLine,
-                                            activeSentence = activeSentenceText,
-                                            highlightColor = sentenceHighlightColor
+                                        .then(
+                                            if (isActiveParagraph) {
+                                                Modifier.drawBehind {
+                                                    val padX = HIGHLIGHT_HORIZONTAL_PADDING.toPx()
+                                                    val padY = HIGHLIGHT_VERTICAL_PADDING.toPx()
+                                                    val radius = HIGHLIGHT_CORNER_RADIUS.toPx()
+                                                    drawRoundRect(
+                                                        color = paragraphHighlightColor,
+                                                        topLeft = Offset(-padX, -padY),
+                                                        size = Size(size.width + padX * 2f, size.height + padY * 2f),
+                                                        cornerRadius = CornerRadius(radius, radius)
+                                                    )
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
                                         )
-                                    }
-                                    Text(
-                                        text = annotated,
-                                        style = textStyle,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
                                 } else {
-                                    Text(
-                                        text = trimmedLine,
-                                        style = textStyle,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                    Modifier
                                 }
+                                Column(modifier = blockModifier) {
+                                    val lines = block.text.split("\n").filter { it.isNotBlank() }
+                                    lines.forEachIndexed { lineIndex, line ->
+                                        if (lineIndex > 0) {
+                                            Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
+                                        }
+                                        val trimmedLine = line.trim()
+                                        if (isActiveParagraph && !activeSentenceText.isNullOrBlank()) {
+                                            val annotated = remember(trimmedLine, activeSentenceText, sentenceHighlightColor) {
+                                                highlightSentenceInLine(
+                                                    line = trimmedLine,
+                                                    activeSentence = activeSentenceText,
+                                                    highlightColor = sentenceHighlightColor
+                                                )
+                                            }
+                                            Text(
+                                                text = annotated,
+                                                style = textStyle,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = trimmedLine,
+                                                style = textStyle,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
                             }
                         }
-                        Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
                     }
                     ChapterEndNavigation(
                         hasPrevious = uiState.hasPreviousChapter,
@@ -547,6 +561,23 @@ fun OnlineChapterReaderScreen(
                 }
             }
         }
+    }
+
+    wordToRead?.let { word ->
+        ReplaceTextBottomSheet(
+            initialPattern = word,
+            isPronunciationOnly = true,
+            onDismiss = {
+                listeningPanel?.onPreview?.invoke(null)
+                wordToRead = null
+            },
+            onListen = { reading -> listeningPanel?.onPreview?.invoke(reading) },
+            findExisting = { pattern, _, _, isBookOnly -> viewModel.existingReading(pattern, isBookOnly) },
+            onSaveRule = { pattern, reading, _, _, isBookOnly ->
+                viewModel.saveReading(pattern, reading, isBookOnly)
+                Toast.makeText(context, R.string.replace_text_saved_toast, Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 }
 

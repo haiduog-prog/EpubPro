@@ -35,6 +35,20 @@ open class SherpaTtsEngine @Inject constructor(
     private var audioTrack: AudioTrack? = null
 
     @Volatile
+    private var gain: Float = 1f
+
+    /**
+     * Đặt độ to, áp dụng ngay cho câu đang phát.
+     *
+     * @param gain Từ `0f` tới `1f`.
+     */
+    fun setGain(gain: Float) {
+        this.gain = gain.coerceIn(0f, 1f)
+        // Track có thể vừa bị giải phóng ở luồng khác; track sau sẽ lấy độ to này lúc tạo.
+        runCatching { audioTrack?.setVolume(this.gain) }
+    }
+
+    @Volatile
     private var currentSampleRate: Int = 22050
 
     private val synthesisMutex = Mutex()
@@ -127,6 +141,7 @@ open class SherpaTtsEngine @Inject constructor(
                     AudioTrack.MODE_STREAM,
                     AudioManager.AUDIO_SESSION_ID_GENERATE
                 )
+                audioTrack?.setVolume(gain)
                 audioTrack?.play()
             }
             Log.d(TAG, "AudioTrack ready, minBuf=$minBuf")

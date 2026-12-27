@@ -104,6 +104,13 @@ internal class SceneMusicController(
      */
     fun onReadable(uri: String) = markUnreadable(uri, false)
 
+    /**
+     * Giảm nhạc cùng giọng đọc khi sắp hết giờ hẹn.
+     *
+     * @param gain Từ `0f` tới `1f`.
+     */
+    fun setSessionGain(gain: Float) = output.setSessionGain(gain)
+
     /** Phiên nghe đã đóng: phiên sau được thử lại file lỗi. */
     fun onSessionEnded() = unreadable.clear()
 

@@ -46,8 +46,14 @@ internal data class LibraryBackup(
  * @property bookId ID của phiên nghe, tạo bằng [OnlineBookId].
  * @property place Chỗ nghe dở.
  * @property voice Giọng riêng của truyện.
+ * @property pronunciations Cách phát âm riêng của truyện; `bookId` của từng quy tắc để trống.
  */
-internal data class OnlineListening(val bookId: String, val place: ListeningPlace?, val voice: BookVoiceProfile?)
+internal data class OnlineListening(
+    val bookId: String,
+    val place: ListeningPlace?,
+    val voice: BookVoiceProfile?,
+    val pronunciations: List<ContentFilterRule> = emptyList()
+)
 
 /**
  * Một cuốn sách trong bản sao lưu.
@@ -133,6 +139,7 @@ internal object LibraryBackupCodec {
                 .put("id", item.bookId)
                 .putOpt("listening", item.place?.let(::encodeListening))
                 .putOpt("voice", item.voice?.let(BookVoiceProfileStore::encode))
+                .put("pronunciations", item.pronunciations.toJsonArray(::encodeFilterRule))
         })
         .toString()
 
@@ -262,7 +269,9 @@ internal object LibraryBackupCodec {
         return OnlineListening(
             bookId = id,
             place = json.optJSONObject("listening")?.let { decodeListening(it, id) },
-            voice = json.optJSONObject("voice")?.let(BookVoiceProfileStore::decode)
+            voice = json.optJSONObject("voice")?.let(BookVoiceProfileStore::decode),
+            pronunciations = json.optJSONArray("pronunciations").mapObjects(::decodeFilterRule)
+                .filter { it.isSpeechOnly }
         )
     }
 

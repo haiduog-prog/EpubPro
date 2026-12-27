@@ -1,4 +1,4 @@
-package com.epubpro.feature.reader.filter
+package com.epubpro.core.reader.filter
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epubpro.core.designsystem.R
+import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
 
 /**
@@ -51,7 +52,10 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
  * @param onSaveRule Callback lưu quy tắc với từ gốc, từ thay thế, cờ Regex, cờ chỉ đổi cách phát âm và cờ chỉ dùng
  *   cho sách đang mở.
  * @param onListen Đọc thử cách đọc đang nhập.
+ * @param findExisting Tìm quy tắc sẽ bị thay khi lưu với từ gốc, cờ Regex, cờ chỉ đổi cách phát âm và cờ chỉ dùng cho
+ *   sách đang mở; `null` khi chưa có.
  * @param modifier Modifier tùy chỉnh cho Composable.
+ * @param isPronunciationOnly `true` khi màn đọc chỉ hỗ trợ sửa cách phát âm: bỏ các lựa chọn khác.
  * @param sheetState State điều khiển BottomSheet của Material3.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,13 +65,15 @@ fun ReplaceTextBottomSheet(
     onDismiss: () -> Unit,
     onSaveRule: (pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean, isBookOnly: Boolean) -> Unit,
     onListen: (String) -> Unit,
+    findExisting: (pattern: String, isRegex: Boolean, isSpeechOnly: Boolean, isBookOnly: Boolean) -> ContentFilterRule?,
     modifier: Modifier = Modifier,
+    isPronunciationOnly: Boolean = false,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     var pattern by remember(initialPattern) { mutableStateOf(initialPattern) }
     var replacement by remember { mutableStateOf("") }
     var isRegex by remember { mutableStateOf(false) }
-    var isSpeechOnly by remember { mutableStateOf(false) }
+    var isSpeechOnly by remember { mutableStateOf(isPronunciationOnly) }
     var isBookOnly by remember { mutableStateOf(true) }
 
     val invalidRegexMessage = stringResource(R.string.content_filter_invalid_regex)
@@ -79,6 +85,9 @@ fun ReplaceTextBottomSheet(
     }
 
     val isInputValid = pattern.isNotBlank() && errorMessage == null
+    val existing = remember(pattern, isRegex, isSpeechOnly, isBookOnly) {
+        if (isInputValid) findExisting(pattern, isRegex, isSpeechOnly, isBookOnly) else null
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -97,7 +106,9 @@ fun ReplaceTextBottomSheet(
         ) {
             // Tiêu đề căn giữa
             Text(
-                text = stringResource(R.string.replace_text_title),
+                text = stringResource(
+                    if (isPronunciationOnly) R.string.replace_text_pronunciation_title else R.string.replace_text_title
+                ),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Serif
@@ -137,7 +148,9 @@ fun ReplaceTextBottomSheet(
             // Trường 2: Thay thế bằng
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = stringResource(R.string.replace_text_replacement_label),
+                    text = stringResource(
+                        if (isSpeechOnly) R.string.replace_text_reading_label else R.string.replace_text_replacement_label
+                    ),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Medium
                     ),
@@ -178,12 +191,16 @@ fun ReplaceTextBottomSheet(
                 )
             }
 
-            SwitchRow(
-                label = stringResource(R.string.replace_text_speech_only_label),
-                description = stringResource(R.string.replace_text_speech_only_desc),
-                checked = isSpeechOnly,
-                onCheckedChange = { isSpeechOnly = it }
-            )
+            existing?.let { DuplicateRuleNotice(it) }
+
+            if (!isPronunciationOnly) {
+                SwitchRow(
+                    label = stringResource(R.string.replace_text_speech_only_label),
+                    description = stringResource(R.string.replace_text_speech_only_desc),
+                    checked = isSpeechOnly,
+                    onCheckedChange = { isSpeechOnly = it }
+                )
+            }
 
             if (isSpeechOnly) {
                 SwitchRow(
@@ -195,24 +212,26 @@ fun ReplaceTextBottomSheet(
             }
 
             // Switch Regex
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = stringResource(R.string.replace_text_regex_label),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Normal
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Switch(
-                    checked = isRegex,
-                    onCheckedChange = { isRegex = it }
-                )
+            if (!isPronunciationOnly) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.replace_text_regex_label),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Switch(
+                        checked = isRegex,
+                        onCheckedChange = { isRegex = it }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -240,6 +259,25 @@ fun ReplaceTextBottomSheet(
             }
         }
     }
+}
+
+/**
+ * Lời nhắc rằng từ đang nhập đã có quy tắc, lưu là thay quy tắc đó.
+ *
+ * @param existing Quy tắc đang có.
+ */
+@Composable
+fun DuplicateRuleNotice(existing: ContentFilterRule) {
+    Text(
+        text = if (existing.replacement.isBlank()) {
+            stringResource(R.string.content_filter_duplicate_empty, existing.pattern)
+        } else {
+            stringResource(R.string.content_filter_duplicate, existing.pattern, existing.replacement)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 /**

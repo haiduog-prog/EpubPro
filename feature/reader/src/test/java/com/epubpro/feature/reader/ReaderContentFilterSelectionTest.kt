@@ -2,6 +2,7 @@ package com.epubpro.feature.reader
 
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
+import com.epubpro.domain.model.withEnabledReplaceRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

@@ -610,3 +610,9 @@
 - Khoảng nghỉ chỉ dùng khi câu nối ngay sau câu vừa đọc xong (`followsSpokenSentence`), nếu không thì bấm phát sẽ có độ trễ.
 - **Đo khi thử**: thời lượng một lần đọc thử lấy từ cặp `requestAudioFocus`/`abandonAudioFocus` trong `dumpsys audio`.
 - **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/SpeechRhythm.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`
+
+### Nhỏ dần trước khi hẹn giờ dừng
+- **Ngày**: 2026-12-28
+- Độ to tính lại trước mỗi câu và mỗi giây của hẹn giờ. Khi hẹn giờ về OFF lúc đã dừng thì không trả độ to ngay, nếu không nhạc nền đang tắt dần sẽ to lên; câu kế tiếp tự đặt lại.
+- **Đo khi thử**: cột `G db` của track 24000 Hz trong `dumpsys media.audio_flinger` cho biết độ to từng câu.
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/SleepFade.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`

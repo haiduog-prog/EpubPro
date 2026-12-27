@@ -57,7 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import android.widget.Toast
 import androidx.compose.material3.Slider
-import com.epubpro.feature.reader.filter.ReplaceTextBottomSheet
+import com.epubpro.core.reader.filter.ReplaceTextBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -811,6 +811,7 @@ fun ReaderScreen(
                     viewModel.dismissReplaceTextBottomSheet()
                 },
                 onListen = { reading -> viewModel.previewPronunciation(reading, ttsService) },
+                findExisting = viewModel::existingReplaceRule,
                 onSaveRule = { targetPattern, replacement, isRegex, isSpeechOnly, isBookOnly ->
                     viewModel.saveReplaceRule(targetPattern, replacement, isRegex, isSpeechOnly, isBookOnly)
                     Toast.makeText(

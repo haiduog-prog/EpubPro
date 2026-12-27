@@ -88,6 +88,11 @@ open class TtsPreferencesManager @Inject constructor(
         get() = prefs.getBoolean(KEY_REWINDS_AFTER_BREAK, true)
         set(value) = prefs.edit { putBoolean(KEY_REWINDS_AFTER_BREAK, value) }
 
+    /** Giọng đọc nhỏ dần trong nửa phút cuối trước khi hẹn giờ dừng. */
+    open var fadesBeforeSleep: Boolean
+        get() = prefs.getBoolean(KEY_FADES_BEFORE_SLEEP, false)
+        set(value) = prefs.edit { putBoolean(KEY_FADES_BEFORE_SLEEP, value) }
+
     /** Lúc bắt đầu đọc câu gần nhất (epoch ms), `0` khi chưa ghi lần nào. */
     open var lastHeardAt: Long
         get() = prefs.getLong(KEY_LAST_HEARD_AT, 0L)
@@ -134,6 +139,7 @@ open class TtsPreferencesManager @Inject constructor(
         private const val KEY_RHYTHM = "reading_rhythm"
         private const val KEY_MEDIA_BUTTONS_SKIP_CHAPTER = "media_buttons_skip_chapter"
         private const val KEY_REWINDS_AFTER_BREAK = "rewinds_after_break"
+        private const val KEY_FADES_BEFORE_SLEEP = "fades_before_sleep"
         private const val KEY_LAST_HEARD_AT = "last_heard_at"
         private const val KEY_ACKNOWLEDGED_INTERRUPTION_AT = "acknowledged_interruption_at"
     }

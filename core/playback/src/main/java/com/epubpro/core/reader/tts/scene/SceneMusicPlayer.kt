@@ -39,6 +39,13 @@ internal interface SceneMusicOutput {
      */
     fun setVolume(percent: Int)
 
+    /**
+     * Giảm nhạc theo giọng đọc khi sắp hết giờ hẹn.
+     *
+     * @param gain Từ `0f` tới `1f`, nhân với âm lượng đã đặt.
+     */
+    fun setSessionGain(gain: Float)
+
     /** Đóng trình phát; đang nhỏ dần thì tắt nốt rồi mới đóng. */
     fun release()
 }
@@ -98,6 +105,7 @@ internal class SceneMusicPlayer(
     private var outgoing: Deck? = null
     private var fadeJob: Job? = null
     private var gain = 0f
+    private var sessionGain = 1f
     private var isReleased = false
 
     override fun play(uri: String) {
@@ -151,6 +159,13 @@ internal class SceneMusicPlayer(
 
     override fun setVolume(percent: Int) {
         gain = percent.coerceIn(0, 100) / 100f * MAX_GAIN
+        incoming?.let(::applyVolume)
+        outgoing?.let(::applyVolume)
+    }
+
+    override fun setSessionGain(gain: Float) {
+        if (gain == sessionGain) return
+        sessionGain = gain
         incoming?.let(::applyVolume)
         outgoing?.let(::applyVolume)
     }
@@ -271,7 +286,7 @@ internal class SceneMusicPlayer(
      * @param deck Bài cần chỉnh.
      */
     private fun applyVolume(deck: Deck) {
-        val volume = deck.level * gain
+        val volume = deck.level * gain * sessionGain
         runCatching { deck.player?.setVolume(volume, volume) }
     }
 

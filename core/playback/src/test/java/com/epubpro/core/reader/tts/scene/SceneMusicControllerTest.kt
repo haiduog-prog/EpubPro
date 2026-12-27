@@ -24,6 +24,7 @@ class SceneMusicControllerTest {
         override fun fadeOut() { calls.add("fade") }
         override fun cut() { calls.add("cut") }
         override fun setVolume(percent: Int) = Unit
+        override fun setSessionGain(gain: Float) = Unit
         override fun release() { calls.add("release") }
     }
 

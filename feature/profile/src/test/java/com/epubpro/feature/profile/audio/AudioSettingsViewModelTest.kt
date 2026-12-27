@@ -259,6 +259,7 @@ class AudioSettingsViewModelTest {
         override fun setLanguage(language: String) = Unit
         override fun setSpeed(speed: Float) = Unit
         override fun setPitch(pitch: Float) = Unit
+        override fun setGain(gain: Float) = Unit
         override fun setVoice(voiceId: String?) = Unit
         override fun getAvailableVoices(language: String): List<TtsVoice> = emptyList()
         override fun shutdown() = Unit

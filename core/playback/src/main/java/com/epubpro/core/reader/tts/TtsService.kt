@@ -338,6 +338,10 @@ class TtsService : Service() {
             }
         }
         serviceScope.launch {
+            // Hết giờ thì hẹn giờ về OFF khi giọng đã dừng: không trả lại độ to lúc đó, kẻo nhạc đang tắt dần lại to lên.
+            sleepTimer.state.collect { if (isPlaybackRunning()) applySleepFade() }
+        }
+        serviceScope.launch {
             bubblePreferencesManager.preferencesFlow.collect {
                 bubbleRuntime.refreshEnvironment()
                 syncBubbleLifecycle()
@@ -628,6 +632,7 @@ class TtsService : Service() {
             estimatedChunkStartPositionsMs.getOrElse(currentIndex) { 0L }
         currentTimelinePositionMs = currentChunkStartPositionMs
         playbackStartedAtElapsedRealtimeMs = null
+        applySleepFade()
         notificationProgressJob?.cancel()
         saveCurrentSnapshot(currentChunkStartPositionMs)
         saveListeningPosition(isPeriodic = true)
@@ -757,6 +762,17 @@ class TtsService : Service() {
                 }
             }
         )
+    }
+
+    /** Đặt độ to của giọng đọc và nhạc nền theo hẹn giờ; bình thường là đủ độ to. */
+    private fun applySleepFade() {
+        val gain = if (preferencesManager.fadesBeforeSleep) {
+            sleepFadeGain(sleepTimer.state.value, estimatedTotalDurationMs - currentChunkStartPositionMs)
+        } else {
+            1f
+        }
+        currentEngine.setGain(gain)
+        sceneMusic.setSessionGain(gain)
     }
 
     /**
@@ -1749,6 +1765,7 @@ class TtsService : Service() {
             serviceScope.launch { if (generation == previewGeneration) action() }
         }
         startPreviewWatchdog(engine, sentences[index].text, generation)
+        engine.setGain(1f)
         engine.speak(
             chunk = sentences[index],
             onChunkStart = { onMain { if (index < sentences.lastIndex) engine.prefetch(sentences[index + 1]) } },

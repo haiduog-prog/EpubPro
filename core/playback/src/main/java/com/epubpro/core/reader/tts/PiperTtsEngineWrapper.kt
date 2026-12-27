@@ -347,6 +347,8 @@ class PiperTtsEngineWrapper @Inject constructor(
      */
     override fun setPitch(pitch: Float) = Unit
 
+    override fun setGain(gain: Float) = sherpaTtsEngine.setGain(gain)
+
     /**
      * Cài đặt ID giọng đọc AI Offline từ catalog.
      *

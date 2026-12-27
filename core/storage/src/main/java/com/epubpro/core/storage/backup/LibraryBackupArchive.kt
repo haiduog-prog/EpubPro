@@ -18,6 +18,7 @@ import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.BookVoiceProfile
 import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookRepository
@@ -198,7 +199,10 @@ class LibraryBackupArchive @Inject constructor(
         backup.onlineListening.forEach { item ->
             newerListeningPlace(item.place, listeningPlaces.get(item.bookId), item.bookId, totalChapters = 0)
                 ?.let { listeningPlaces.save(it) }
-            if (includeSettings) restoreVoice(item.bookId, item.voice)
+            if (includeSettings) {
+                restoreVoice(item.bookId, item.voice)
+                mergePronunciations(item.pronunciations, item.bookId, backup.contentFilter.isPronunciationEnabled)
+            }
         }
 
         val added = mutableSetOf<String>()
@@ -275,8 +279,8 @@ class LibraryBackupArchive @Inject constructor(
             globalRules = aiRules.getRulesForBook("").filter { it.scope == AiRuleScope.GLOBAL },
             readerSettings = readerPreferences.exportSettings(),
             contentFilter = filter.copy(rules = filter.rules.filter { it.bookId == null }),
-            onlineListening = (places.keys + voices.keys).filter { OnlineBookId.novelIdOrNull(it) != null }.sorted()
-                .map { OnlineListening(it, places[it], voices[it]) }
+            onlineListening = (places.keys + voices.keys + pronunciations.keys.filterNotNull()).filter { OnlineBookId.novelIdOrNull(it) != null }.sorted()
+                .map { OnlineListening(it, places[it], voices[it], pronunciations[it].orEmpty()) }
         )
     }
 
@@ -407,7 +411,7 @@ class LibraryBackupArchive @Inject constructor(
             ?.let { listeningPlaces.save(it) }
         if (settings != null) {
             restoreVoice(target.id, item.voice)
-            mergePronunciations(item, target.id, settings.isPronunciationEnabled)
+            mergePronunciations(item.pronunciations, target.id, settings.isPronunciationEnabled)
         }
         if (item.voiceCast.isNotEmpty()) {
             try {
@@ -433,13 +437,13 @@ class LibraryBackupArchive @Inject constructor(
     /**
      * Thêm các cách phát âm riêng của sách còn thiếu.
      *
-     * @param item Sách trong bản sao lưu.
+     * @param pronunciations Cách phát âm trong bản sao lưu.
      * @param targetId Mã sách ở máy này.
      * @param isEnabled Công tắc từ điển phát âm trong bản sao lưu.
      */
-    private fun mergePronunciations(item: BackedUpBook, targetId: String, isEnabled: Boolean) {
-        if (item.pronunciations.isEmpty()) return
-        val rules = item.pronunciations.map { it.copy(bookId = targetId) }
+    private fun mergePronunciations(pronunciations: List<ContentFilterRule>, targetId: String, isEnabled: Boolean) {
+        if (pronunciations.isEmpty()) return
+        val rules = pronunciations.map { it.copy(bookId = targetId) }
         readerPreferences.updateFilterPreferences { mergeFilters(it, ContentFilterPreferences(false, rules, isEnabled)) }
     }
 

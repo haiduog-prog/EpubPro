@@ -621,6 +621,12 @@ fun AudioSettingsScreen(
                     checked = uiState.rewindsAfterBreak,
                     onCheckedChange = viewModel::setRewindsAfterBreak
                 )
+                AudioSwitchRow(
+                    title = stringResource(R.string.audio_sleep_fade_title),
+                    description = stringResource(R.string.audio_sleep_fade_desc),
+                    checked = uiState.fadesBeforeSleep,
+                    onCheckedChange = viewModel::setFadesBeforeSleep
+                )
             }
 
             MediaButtonsCard(

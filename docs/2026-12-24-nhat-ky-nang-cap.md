@@ -536,3 +536,23 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Kiểm tra: test cho từng loại lỗi và cho việc dời vị trí. Trên S25+ sách gài 6 lỗi thì báo đủ 6, không báo thừa; bỏ qua, khôi phục, soát lại; tải lại một chương thật từ Wikisource sau khi gài chữ Hán và cắt đoạn cuối, đoạn tô màu dời đúng.
 
 **Chưa thử** cho cả bản 1.3.0: câu trả lời AI thật (máy thử chưa có khóa Gemini), gửi góp ý thật lên máy chủ, tải lại chương ở trang đòi xác minh, S25 Ultra.
+
+## Bản 1.3.1 (mã 18)
+
+### 75. Từ điển phát âm: tìm, xuất, nhập, báo trùng
+- Màn Lọc & Thay thế có ô tìm khi danh sách dài hơn 5 quy tắc; gõ không dấu vẫn ra.
+- Menu ba chấm xuất được từ điển phát âm ra file và nhập lại ở máy khác. File tự soạn mỗi dòng `từ gốc=cách đọc` cũng nhập được. Từ đã có thì lấy cách đọc trong file; mục hỏng hoặc của sách không có trên máy thì bỏ qua và báo số lượng.
+- Đang nhập một từ đã có quy tắc thì app báo quy tắc cũ trước khi lưu, cả ở màn cài đặt lẫn lúc đang đọc.
+- Kiểm tra: test cho gộp, đọc file, tìm. Trên S25+ nhập file tự soạn 7 từ và 1 dòng hỏng, tìm "hat" ra "hát pê", xuất ra file.
+
+### 76. Sửa cách đọc ngay trong truyện online
+- Nhấn giữ để chọn chữ trong bản dịch, bấm "Sửa cách đọc", nghe thử rồi lưu cho riêng truyện đó hoặc mọi sách.
+- Tải truyện về máy thì cách đọc riêng đi theo sách. File sao lưu nay giữ cả cách đọc riêng của truyện online.
+- Kiểm tra: trên S25+ mở đúng màn đọc online với một chương giả, chọn "Klein", nghe thử, lưu; tô câu đang nghe vẫn đúng. Test cho phần chép và sao lưu.
+
+### 77. Nhỏ dần trước khi hẹn giờ dừng
+- Cài đặt Âm thanh có "Nhỏ dần trước khi hẹn giờ dừng", **mặc định tắt**. Bật lên thì giọng và nhạc nền nhỏ dần trong khoảng 30 giây cuối, kể cả khi hẹn theo chương. Âm lượng máy không đổi.
+- Giọng hệ thống đổi độ to theo từng câu, giọng AI đổi ngay giữa câu.
+- Kiểm tra: test cho công thức. Trên S25+ với giọng hệ thống, hẹn "Hết chương": đủ độ to tới câu 32/42, rồi 0,91 / 0,64 / 0,37 và dừng.
+
+**Chưa thử** cho cả bản 1.3.1: nhỏ dần với giọng AI và nhạc nền, nhỏ dần khi hẹn theo phút trên máy thật, độ to khi nghe lại sau khi hẹn giờ dừng, sửa cách đọc với truyện thật trên máy chủ (cần đăng nhập), chép cách đọc khi tải truyện thật, S25 Ultra.

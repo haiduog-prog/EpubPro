@@ -414,6 +414,8 @@ class VieNeuTurboTtsEngineWrapper internal constructor(
      */
     override fun setPitch(pitch: Float) = Unit
 
+    override fun setGain(gain: Float) = pcmPlayer.setGain(gain)
+
     /**
      * Chọn giọng Turbo trong catalog.
      *

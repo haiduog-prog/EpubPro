@@ -14,6 +14,7 @@ import com.epubpro.core.storage.network.onlineNovelErrorRes
 import com.epubpro.domain.model.BookBibleSource
 import com.epubpro.domain.model.BookBibleSourceType
 import com.epubpro.domain.model.ChapterNumberNormalizer
+import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.NowListening
 import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.OnlineReadingProgress
@@ -24,6 +25,8 @@ import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
 import com.epubpro.domain.model.TtsPlayerState
+import com.epubpro.domain.model.findReplaceRule
+import com.epubpro.domain.model.withEnabledReplaceRule
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
@@ -337,6 +340,35 @@ class OnlineChapterReaderViewModel @Inject constructor(
         scrollSaveJob?.cancel()
         hasLeftChapter = true
     }
+
+    /**
+     * Lưu cách phát âm một từ và bật từ điển phát âm.
+     *
+     * @param word Từ gốc.
+     * @param reading Cách đọc; rỗng thì giọng đọc bỏ qua từ này.
+     * @param isBookOnly `true` để chỉ dùng cho truyện này.
+     */
+    fun saveReading(word: String, reading: String, isBookOnly: Boolean) {
+        readerPreferencesManager.updateFilterPreferences {
+            it.withEnabledReplaceRule(
+                pattern = word,
+                replacement = reading,
+                isSpeechOnly = true,
+                bookId = onlineBookId.takeIf { isBookOnly }
+            )
+        }
+    }
+
+    /**
+     * Tìm cách phát âm đã có của một từ.
+     *
+     * @param word Từ gốc.
+     * @param isBookOnly `true` để tìm trong cách đọc riêng của truyện này, `false` để tìm trong cách đọc chung.
+     * @return Quy tắc đang có, hoặc `null`.
+     */
+    fun existingReading(word: String, isBookOnly: Boolean): ContentFilterRule? =
+        readerPreferencesManager.getFilterPreferences()
+            .findReplaceRule(word, isRegex = false, isSpeechOnly = true, bookId = onlineBookId.takeIf { isBookOnly })
 
     /**
      * Tăng hoặc giảm cỡ chữ; đổi luôn cho Reader EPUB vì dùng chung cài đặt.

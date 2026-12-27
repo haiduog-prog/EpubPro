@@ -224,7 +224,7 @@ class LibraryBackupManager internal constructor(
                 missingFileCount = missing.count { it.fileEntry == null },
                 hasSettings = backup.readerSettings != null || backup.contentFilter.rules.isNotEmpty() ||
                     backup.books.any { it.voice != null || it.pronunciations.isNotEmpty() } ||
-                    backup.onlineListening.any { it.voice != null }
+                    backup.onlineListening.any { it.voice != null || it.pronunciations.isNotEmpty() }
             )
         )
     }

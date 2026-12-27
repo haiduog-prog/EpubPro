@@ -121,6 +121,7 @@ class AndroidNativeTtsEngine(
 
         val params = Bundle().apply {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, chunk.id.toString())
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, gain)
         }
         tts?.setSpeechRate(pendingSpeed * chunk.speedFactor)
         val pauseMs = (chunk.pauseBeforeMs / pendingSpeed.coerceAtLeast(MIN_SPEED)).toLong()
@@ -134,6 +135,13 @@ class AndroidNativeTtsEngine(
         if (result == TextToSpeech.ERROR) {
             currentOnChunkError?.invoke(context.getString(R.string.tts_error_native_speak_rejected))
         }
+    }
+
+    /** Độ to của câu kế tiếp; giọng hệ thống không đổi được độ to giữa câu. */
+    private var gain = 1f
+
+    override fun setGain(gain: Float) {
+        this.gain = gain.coerceIn(0f, 1f)
     }
 
     override fun pause() {

@@ -474,6 +474,8 @@ class VieNeuTtsEngineWrapper internal constructor(
      */
     override fun setPitch(pitch: Float) = Unit
 
+    override fun setGain(gain: Float) = pcmPlayer.setGain(gain)
+
     /**
      * Chọn giọng đọc preset trong catalog VieNeu-TTS v3-Nano.
      *

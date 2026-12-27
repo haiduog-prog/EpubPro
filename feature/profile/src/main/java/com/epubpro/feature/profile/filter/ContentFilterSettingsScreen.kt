@@ -1,6 +1,9 @@
 package com.epubpro.feature.profile.filter
 
+import android.content.ActivityNotFoundException
 import android.content.res.Configuration
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -14,20 +17,26 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -38,8 +47,12 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.theme.EpubProTheme
+import com.epubpro.core.reader.filter.DuplicateRuleNotice
+import com.epubpro.domain.model.BookTextQuery
 import com.epubpro.domain.model.ContentFilterRule
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
+import com.epubpro.domain.model.matchesSameAs
 
 /**
  * Màn hình quản lý Cài đặt Lọc & Thay thế nội dung.
@@ -54,8 +67,26 @@ fun ContentFilterSettingsScreen(
     viewModel: ContentFilterSettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    var query by rememberSaveable { mutableStateOf("") }
+    val rules = uiState.preferences.rules
+    val shownRules = remember(rules, uiState.bookTitles, query) { rules.matching(query, uiState.bookTitles) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(PRONUNCIATION_MIME_TYPE)
+    ) { uri -> uri?.let(viewModel::exportPronunciations) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(viewModel::importPronunciations) }
+
+    LaunchedEffect(uiState.notice) {
+        val notice = uiState.notice ?: return@LaunchedEffect
+        snackbar.showSnackbar(context.getString(notice.res, *notice.args.toTypedArray()), duration = SnackbarDuration.Long)
+        viewModel.onNoticeShown()
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
@@ -72,6 +103,25 @@ fun ContentFilterSettingsScreen(
                             contentDescription = stringResource(R.string.content_filter_action_back)
                         )
                     }
+                },
+                actions = {
+                    PronunciationFileMenu(
+                        canExport = rules.any { it.isSpeechOnly },
+                        onExport = {
+                            try {
+                                exportLauncher.launch(PRONUNCIATION_FILE_NAME)
+                            } catch (_: ActivityNotFoundException) {
+                                viewModel.onNoFilePicker()
+                            }
+                        },
+                        onImport = {
+                            try {
+                                importLauncher.launch(PRONUNCIATION_OPEN_TYPES)
+                            } catch (_: ActivityNotFoundException) {
+                                viewModel.onNoFilePicker()
+                            }
+                        }
+                    )
                 }
             )
         }
@@ -84,126 +134,131 @@ fun ContentFilterSettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Master Switch Toggle
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    MasterSwitchRow(
-                        icon = Icons.Default.FilterAlt,
-                        title = stringResource(R.string.content_filter_master_title),
-                        description = stringResource(R.string.content_filter_master_desc),
-                        checked = uiState.preferences.isFilterEnabled,
-                        onCheckedChange = viewModel::onToggleFilter
-                    )
-                    MasterSwitchRow(
-                        icon = Icons.Default.RecordVoiceOver,
-                        title = stringResource(R.string.content_filter_pronunciation_title),
-                        description = stringResource(R.string.content_filter_pronunciation_desc),
-                        checked = uiState.preferences.isPronunciationEnabled,
-                        onCheckedChange = viewModel::onTogglePronunciation
-                    )
-                }
-            }
-
-            // Input Section to add new rule
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+            // Đang tìm thì chỉ còn ô tìm và kết quả: danh sách ngắn lại sẽ cuộn ô tìm xuống dưới bàn phím.
+            if (query.isEmpty()) {
+                // Master Switch Toggle
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        shape = RoundedCornerShape(16.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.content_filter_add_title),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
+                        MasterSwitchRow(
+                            icon = Icons.Default.FilterAlt,
+                            title = stringResource(R.string.content_filter_master_title),
+                            description = stringResource(R.string.content_filter_master_desc),
+                            checked = uiState.preferences.isFilterEnabled,
+                            onCheckedChange = viewModel::onToggleFilter
                         )
-
-                        OutlinedTextField(
-                            value = uiState.newPatternInput,
-                            onValueChange = viewModel::onPatternInputChanged,
-                            label = { Text(stringResource(R.string.content_filter_pattern_label)) },
-                            placeholder = { Text(stringResource(R.string.content_filter_pattern_placeholder)) },
-                            isError = uiState.errorMessage != null,
-                            supportingText = uiState.errorMessage?.let { error ->
-                                { Text(text = error, color = MaterialTheme.colorScheme.error) }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
+                        MasterSwitchRow(
+                            icon = Icons.Default.RecordVoiceOver,
+                            title = stringResource(R.string.content_filter_pronunciation_title),
+                            description = stringResource(R.string.content_filter_pronunciation_desc),
+                            checked = uiState.preferences.isPronunciationEnabled,
+                            onCheckedChange = viewModel::onTogglePronunciation
                         )
+                    }
+                }
 
-                        OutlinedTextField(
-                            value = uiState.newReplacementInput,
-                            onValueChange = viewModel::onReplacementInputChanged,
-                            label = { Text(stringResource(R.string.replace_text_replacement_label)) },
-                            placeholder = { ReplacementPlaceholder(uiState.isSpeechOnly) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        SpeechOnlySwitchRow(
-                            checked = uiState.isSpeechOnly,
-                            onCheckedChange = viewModel::onSpeechOnlyChanged
-                        )
-
-                        MatchOptionRows(
-                            isCaseSensitive = uiState.isCaseSensitive,
-                            onCaseSensitiveChange = viewModel::onCaseSensitiveChanged,
-                            isWholeParagraph = uiState.isWholeParagraph,
-                            onWholeParagraphChange = viewModel::onWholeParagraphChanged
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.replace_text_regex_label),
-                                fontSize = 14.sp
-                            )
-                            Switch(
-                                checked = uiState.isRegexMode,
-                                onCheckedChange = viewModel::onRegexModeChanged
-                            )
-                        }
-
-                        Button(
-                            onClick = viewModel::onAddRule,
-                            enabled = uiState.newPatternInput.isNotBlank() && uiState.errorMessage == null,
-                            shape = RoundedCornerShape(12.dp),
+                // Input Section to add new rule
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.content_filter_add_button),
-                                fontWeight = FontWeight.SemiBold
+                                text = stringResource(R.string.content_filter_add_title),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
                             )
+
+                            OutlinedTextField(
+                                value = uiState.newPatternInput,
+                                onValueChange = viewModel::onPatternInputChanged,
+                                label = { Text(stringResource(R.string.content_filter_pattern_label)) },
+                                placeholder = { Text(stringResource(R.string.content_filter_pattern_placeholder)) },
+                                isError = uiState.errorMessage != null,
+                                supportingText = uiState.errorMessage?.let { error ->
+                                    { Text(text = error, color = MaterialTheme.colorScheme.error) }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            OutlinedTextField(
+                                value = uiState.newReplacementInput,
+                                onValueChange = viewModel::onReplacementInputChanged,
+                                label = { Text(stringResource(R.string.replace_text_replacement_label)) },
+                                placeholder = { ReplacementPlaceholder(uiState.isSpeechOnly) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            SpeechOnlySwitchRow(
+                                checked = uiState.isSpeechOnly,
+                                onCheckedChange = viewModel::onSpeechOnlyChanged
+                            )
+
+                            MatchOptionRows(
+                                isCaseSensitive = uiState.isCaseSensitive,
+                                onCaseSensitiveChange = viewModel::onCaseSensitiveChanged,
+                                isWholeParagraph = uiState.isWholeParagraph,
+                                onWholeParagraphChange = viewModel::onWholeParagraphChanged
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.replace_text_regex_label),
+                                    fontSize = 14.sp
+                                )
+                                Switch(
+                                    checked = uiState.isRegexMode,
+                                    onCheckedChange = viewModel::onRegexModeChanged
+                                )
+                            }
+
+                            uiState.duplicateRule?.let { DuplicateRuleNotice(it) }
+
+                            Button(
+                                onClick = viewModel::onAddRule,
+                                enabled = uiState.newPatternInput.isNotBlank() && uiState.errorMessage == null,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.content_filter_add_button),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
             }
 
             // Rules List Header
-            item {
+            item(key = "header") {
                 Text(
                     text = stringResource(R.string.content_filter_list_title, uiState.preferences.rules.size),
                     fontWeight = FontWeight.Bold,
@@ -212,8 +267,12 @@ fun ContentFilterSettingsScreen(
                 )
             }
 
+            if (rules.size > SEARCH_MIN_RULES || query.isNotEmpty()) {
+                item(key = "search") { RuleSearchField(query = query, onQueryChange = { query = it }) }
+            }
+
             // Empty state
-            if (uiState.preferences.rules.isEmpty()) {
+            if (shownRules.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -222,7 +281,10 @@ fun ContentFilterSettingsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = stringResource(R.string.content_filter_empty_list),
+                            text = stringResource(
+                                if (rules.isEmpty()) R.string.content_filter_empty_list
+                                else R.string.content_filter_search_empty
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp
                         )
@@ -232,7 +294,7 @@ fun ContentFilterSettingsScreen(
 
             // Active Rules Items
             items(
-                items = uiState.preferences.rules,
+                items = shownRules,
                 key = { it.id }
             ) { rule ->
                 RuleItemRow(
@@ -251,6 +313,7 @@ fun ContentFilterSettingsScreen(
         EditFilterRuleBottomSheet(
             rule = ruleToEdit,
             bookTitle = ruleToEdit.bookId?.let(uiState.bookTitles::get),
+            findOther = { edited -> rules.firstOrNull { it.id != ruleToEdit.id && it.matchesSameAs(edited) } },
             onDismiss = viewModel::onDismissEditRule,
             onSaveRule = { edited ->
                 viewModel.onSaveEditedRule(
@@ -266,6 +329,99 @@ fun ContentFilterSettingsScreen(
             }
         )
     }
+}
+
+/** Kiểu file khi xuất từ điển phát âm. */
+private const val PRONUNCIATION_MIME_TYPE = "application/json"
+
+/** Tên file gợi ý khi xuất. */
+private const val PRONUNCIATION_FILE_NAME = "epubpro-phat-am.json"
+
+/** Kiểu file nhận khi nhập. Nhiều trình quản lý file báo sai kiểu nên nhận mọi file, đọc xong mới kiểm tra. */
+private val PRONUNCIATION_OPEN_TYPES = arrayOf("*/*")
+
+/** Ít quy tắc hơn mức này thì nhìn là thấy, không cần ô tìm. */
+private const val SEARCH_MIN_RULES = 5
+
+/**
+ * Lọc quy tắc theo từ gốc, chữ thay thế hoặc tên sách. Gõ không dấu vẫn khớp chữ có dấu.
+ *
+ * @param query Chữ đang tìm; rỗng thì giữ cả danh sách.
+ * @param bookTitles Tên sách theo mã sách.
+ * @return Các quy tắc khớp, giữ nguyên thứ tự.
+ */
+internal fun List<ContentFilterRule>.matching(query: String, bookTitles: Map<String, String>): List<ContentFilterRule> {
+    if (query.isBlank()) return this
+    // Một chữ cái thì quá ngắn cho BookTextQuery, tìm thẳng.
+    val wanted = BookTextQuery.of(query)
+    return filter { rule ->
+        listOfNotNull(rule.pattern, rule.replacement, rule.bookId?.let(bookTitles::get)).any { text ->
+            wanted?.findIn(BookTextQuery.normalize(text), limit = 1)?.isNotEmpty()
+                ?: text.contains(query.trim(), ignoreCase = true)
+        }
+    }
+}
+
+/**
+ * Nút ba chấm mở việc xuất và nhập từ điển phát âm.
+ *
+ * @param canExport `false` khi chưa có cách phát âm nào để xuất.
+ * @param onExport Chọn chỗ lưu file.
+ * @param onImport Chọn file để nhập.
+ */
+@Composable
+private fun PronunciationFileMenu(canExport: Boolean, onExport: () -> Unit, onImport: () -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { isOpen = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.content_filter_more))
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.pronunciation_export)) },
+                enabled = canExport,
+                onClick = {
+                    isOpen = false
+                    onExport()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.pronunciation_import)) },
+                onClick = {
+                    isOpen = false
+                    onImport()
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Ô tìm trong danh sách quy tắc.
+ *
+ * @param query Chữ đang tìm.
+ * @param onQueryChange Gọi khi chữ đổi.
+ */
+@Composable
+private fun RuleSearchField(query: String, onQueryChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text(stringResource(R.string.content_filter_search_hint)) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = if (query.isEmpty()) {
+            null
+        } else {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.content_filter_search_clear))
+                }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 /**
@@ -310,16 +466,16 @@ private fun MasterSwitchRow(
 /**
  * Nhãn cho biết quy tắc chỉ dùng cho sách nào.
  *
- * @param title Tên sách, hoặc `null` khi sách không còn trên kệ.
+ * @param bookId Mã sách của quy tắc.
+ * @param title Tên sách, hoặc `null` khi sách không có trên kệ.
  * @return Chữ của nhãn.
  */
 @Composable
-private fun bookScopeLabel(title: String?): String =
-    if (title == null) {
-        stringResource(R.string.content_filter_unknown_book_badge)
-    } else {
-        stringResource(R.string.content_filter_book_badge, title)
-    }
+private fun bookScopeLabel(bookId: String, title: String?): String = when {
+    title != null -> stringResource(R.string.content_filter_book_badge, title)
+    OnlineBookId.novelIdOrNull(bookId) != null -> stringResource(R.string.content_filter_online_book_badge)
+    else -> stringResource(R.string.content_filter_unknown_book_badge)
+}
 
 /**
  * Lời nhắc trong ô "Thay thế bằng" khi còn trống.
@@ -502,9 +658,9 @@ private fun RuleItemRow(
                     )
                 }
 
-                if (rule.bookId != null) {
+                rule.bookId?.let { bookId ->
                     Text(
-                        text = bookScopeLabel(bookTitle),
+                        text = bookScopeLabel(bookId, bookTitle),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -573,6 +729,7 @@ private fun RuleItemRow(
  *
  * @param rule Quy tắc cần chỉnh sửa.
  * @param bookTitle Tên sách khi quy tắc chỉ dùng cho một sách.
+ * @param findOther Tìm quy tắc khác khớp đúng cùng những chữ với quy tắc đang sửa.
  * @param onDismiss Callback khi đóng BottomSheet.
  * @param onSaveRule Callback nhận quy tắc sau khi chỉnh sửa.
  */
@@ -581,6 +738,7 @@ private fun RuleItemRow(
 private fun EditFilterRuleBottomSheet(
     rule: ContentFilterRule,
     bookTitle: String?,
+    findOther: (ContentFilterRule) -> ContentFilterRule?,
     onDismiss: () -> Unit,
     onSaveRule: (ContentFilterRule) -> Unit
 ) {
@@ -590,7 +748,7 @@ private fun EditFilterRuleBottomSheet(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.surface
     ) {
-        EditFilterRuleContent(rule = rule, bookTitle = bookTitle, onSaveRule = onSaveRule)
+        EditFilterRuleContent(rule = rule, bookTitle = bookTitle, findOther = findOther, onSaveRule = onSaveRule)
     }
 }
 
@@ -599,12 +757,14 @@ private fun EditFilterRuleBottomSheet(
  *
  * @param rule Quy tắc cần chỉnh sửa.
  * @param bookTitle Tên sách khi quy tắc chỉ dùng cho một sách.
+ * @param findOther Tìm quy tắc khác khớp đúng cùng những chữ với quy tắc đang sửa.
  * @param onSaveRule Callback nhận quy tắc sau khi chỉnh sửa.
  */
 @Composable
 private fun EditFilterRuleContent(
     rule: ContentFilterRule,
     bookTitle: String?,
+    findOther: (ContentFilterRule) -> ContentFilterRule?,
     onSaveRule: (ContentFilterRule) -> Unit
 ) {
     var pattern by remember(rule.pattern) { mutableStateOf(rule.pattern) }
@@ -624,6 +784,15 @@ private fun EditFilterRuleContent(
     }
 
     val isInputValid = pattern.isNotBlank() && errorMessage == null
+    val edited = rule.copy(
+        pattern = pattern.trim(),
+        replacement = replacement,
+        isRegex = isRegex,
+        isSpeechOnly = isSpeechOnly,
+        isCaseSensitive = isCaseSensitive,
+        isWholeParagraph = isWholeParagraph,
+        bookId = rule.bookId.takeIf { isBookOnly && isSpeechOnly }
+    )
 
     Column(
         modifier = Modifier
@@ -676,9 +845,10 @@ private fun EditFilterRuleContent(
 
         SpeechOnlySwitchRow(checked = isSpeechOnly, onCheckedChange = { isSpeechOnly = it })
 
-        if (rule.bookId != null && isSpeechOnly) {
+        val bookId = rule.bookId
+        if (bookId != null && isSpeechOnly) {
             OptionSwitchRow(
-                label = bookScopeLabel(bookTitle),
+                label = bookScopeLabel(bookId, bookTitle),
                 description = stringResource(R.string.replace_text_book_only_desc),
                 checked = isBookOnly,
                 onCheckedChange = { isBookOnly = it }
@@ -707,20 +877,24 @@ private fun EditFilterRuleContent(
             )
         }
 
+        if (isInputValid) {
+            findOther(edited)?.let { other ->
+                Text(
+                    text = if (other.replacement.isBlank()) {
+                        stringResource(R.string.content_filter_duplicate_other_empty)
+                    } else {
+                        stringResource(R.string.content_filter_duplicate_other, other.pattern, other.replacement)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
         Button(
             onClick = {
                 if (isInputValid) {
-                    onSaveRule(
-                        rule.copy(
-                            pattern = pattern.trim(),
-                            replacement = replacement,
-                            isRegex = isRegex,
-                            isSpeechOnly = isSpeechOnly,
-                            isCaseSensitive = isCaseSensitive,
-                            isWholeParagraph = isWholeParagraph,
-                            bookId = rule.bookId.takeIf { isBookOnly && isSpeechOnly }
-                        )
-                    )
+                    onSaveRule(edited)
                 }
             },
             enabled = isInputValid,
@@ -753,8 +927,27 @@ fun EditFilterRulePreview() {
                     bookId = "book"
                 ),
                 bookTitle = "Quỷ Bí Chi Chủ: Hành trình của kẻ khờ",
+                findOther = { ContentFilterRule(pattern = "Klein", replacement = "Kờ lên") },
                 onSaveRule = {}
             )
+        }
+    }
+}
+
+/** Xem trước ô tìm và một quy tắc riêng của truyện online. */
+@Preview(name = "Danh sách sáng", widthDp = 360)
+@Preview(name = "Danh sách tối", widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Danh sách chữ 1.3x", widthDp = 360, fontScale = 1.3f)
+@Composable
+fun FilterRuleListPreview() {
+    val rule = ContentFilterRule(pattern = "Klein", replacement = "Clai", isSpeechOnly = true, bookId = OnlineBookId.of("1"))
+    EpubProTheme(darkTheme = isSystemInDarkTheme()) {
+        Surface {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                DuplicateRuleNotice(rule)
+                RuleSearchField(query = "klein", onQueryChange = {})
+                RuleItemRow(rule = rule, bookTitle = null, onToggle = {}, onDelete = {}, onEdit = {})
+            }
         }
     }
 }

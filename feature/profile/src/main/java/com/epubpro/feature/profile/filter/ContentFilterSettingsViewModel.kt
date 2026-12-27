@@ -1,22 +1,42 @@
 package com.epubpro.feature.profile.filter
 
 import android.content.Context
+import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.storage.PronunciationFile
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
+import com.epubpro.domain.model.ImportedRules
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
+import com.epubpro.domain.model.matchesSameAs
+import com.epubpro.domain.model.withImported
 import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import javax.inject.Inject
+
+/**
+ * Câu báo ngắn sau khi xuất hoặc nhập từ điển phát âm.
+ *
+ * @property res Chuỗi cần hiện.
+ * @property args Các số điền vào chuỗi.
+ */
+data class FilterNotice(@StringRes val res: Int, val args: List<Int> = emptyList())
 
 /**
  * Trạng thái màn Lọc & Thay thế.
@@ -31,6 +51,7 @@ import javax.inject.Inject
  * @property errorMessage Lỗi của mẫu đang nhập.
  * @property editingRule Quy tắc đang mở để sửa.
  * @property bookTitles Tên các sách có trên kệ theo mã sách, để ghi trên quy tắc riêng của sách.
+ * @property notice Câu báo đang chờ hiện.
  */
 data class ContentFilterSettingsUiState(
     val preferences: ContentFilterPreferences = ContentFilterPreferences(),
@@ -42,8 +63,27 @@ data class ContentFilterSettingsUiState(
     val isWholeParagraph: Boolean = false,
     val errorMessage: String? = null,
     val editingRule: ContentFilterRule? = null,
-    val bookTitles: Map<String, String> = emptyMap()
-)
+    val bookTitles: Map<String, String> = emptyMap(),
+    val notice: FilterNotice? = null
+) {
+    /** Quy tắc sẽ bị thay nếu bấm Thêm với những gì đang nhập, `null` khi chưa có. */
+    val duplicateRule: ContentFilterRule?
+        get() = newRule().takeIf { it.pattern.isNotEmpty() }?.let { new -> preferences.rules.firstOrNull { it.matchesSameAs(new) } }
+
+    /**
+     * Tạo quy tắc từ những gì đang nhập.
+     *
+     * @return Quy tắc mới, mẫu có thể rỗng.
+     */
+    internal fun newRule(): ContentFilterRule = ContentFilterRule(
+        pattern = newPatternInput.trim(),
+        replacement = newReplacementInput,
+        isRegex = isRegexMode,
+        isSpeechOnly = isSpeechOnly,
+        isCaseSensitive = isCaseSensitive,
+        isWholeParagraph = isWholeParagraph
+    )
+}
 
 /**
  * ViewModel quản lý màn hình cài đặt Lọc & Thay thế nội dung.
@@ -55,7 +95,7 @@ data class ContentFilterSettingsUiState(
 @HiltViewModel
 class ContentFilterSettingsViewModel @Inject constructor(
     private val preferencesManager: ReaderPreferencesManager,
-    bookRepository: BookRepository,
+    private val bookRepository: BookRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -236,7 +276,6 @@ class ContentFilterSettingsViewModel @Inject constructor(
     fun onAddRule() {
         val currentState = _uiState.value
         val pattern = currentState.newPatternInput.trim()
-        val replacement = currentState.newReplacementInput
 
         val error = validatePattern(pattern, currentState.isRegexMode)
         if (error != null || pattern.isEmpty()) {
@@ -246,15 +285,7 @@ class ContentFilterSettingsViewModel @Inject constructor(
             return
         }
 
-        val newRule = ContentFilterRule(
-            pattern = pattern,
-            replacement = replacement,
-            isRegex = currentState.isRegexMode,
-            isEnabled = true,
-            isSpeechOnly = currentState.isSpeechOnly,
-            isCaseSensitive = currentState.isCaseSensitive,
-            isWholeParagraph = currentState.isWholeParagraph
-        )
+        val newRule = currentState.newRule()
 
         // Thêm quy tắc là người dùng muốn lọc ngay: bật luôn công tắc tương ứng, giống luồng "Thay thế"
         // trong Reader (withEnabledReplaceRule). Nếu không, quy tắc mới không có tác dụng gì.
@@ -264,7 +295,7 @@ class ContentFilterSettingsViewModel @Inject constructor(
                 prefs.rules + newRule
             } else {
                 prefs.rules.map {
-                    if (it.id == duplicate.id) it.copy(replacement = replacement, isEnabled = true) else it
+                    if (it.id == duplicate.id) it.copy(replacement = newRule.replacement, isEnabled = true) else it
                 }
             }
             if (newRule.isSpeechOnly) {
@@ -288,16 +319,101 @@ class ContentFilterSettingsViewModel @Inject constructor(
     }
 
     /**
-     * Cho biết hai quy tắc khớp đúng cùng những chữ, chỉ có thể khác chữ thay thế.
+     * Ghi mọi cách phát âm ra một file người dùng vừa chọn.
      *
-     * @param other Quy tắc cần so.
-     * @return `true` khi cùng mẫu và cùng các cờ.
+     * @param uri File đích.
      */
-    private fun ContentFilterRule.matchesSameAs(other: ContentFilterRule): Boolean =
-        isRegex == other.isRegex && bookId == other.bookId && isSpeechOnly == other.isSpeechOnly &&
-            isCaseSensitive == other.isCaseSensitive && isWholeParagraph == other.isWholeParagraph &&
-            // Regex thì hoa thường đổi nghĩa mẫu: \s và \S trái ngược nhau.
-            pattern.equals(other.pattern, ignoreCase = !isCaseSensitive && !isRegex)
+    fun exportPronunciations(uri: Uri) {
+        val rules = preferencesManager.getFilterPreferences().rules.filter { it.isSpeechOnly }
+        viewModelScope.launch {
+            val isSaved = withContext(Dispatchers.IO) {
+                try {
+                    val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
+                    output.use { it.write(PronunciationFile.encode(rules).toByteArray()) }
+                    true
+                } catch (_: IOException) {
+                    false
+                } catch (_: SecurityException) {
+                    false
+                }
+            }
+            showNotice(
+                if (isSaved) FilterNotice(R.string.pronunciation_exported, listOf(rules.size))
+                else FilterNotice(R.string.pronunciation_export_failed)
+            )
+        }
+    }
+
+    /**
+     * Gộp cách phát âm trong một file vào từ điển và bật từ điển.
+     *
+     * @param uri File người dùng vừa chọn.
+     */
+    fun importPronunciations(uri: Uri) {
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) { readText(uri) }
+            showNotice(text?.let { importText(it) } ?: FilterNotice(R.string.pronunciation_import_failed))
+        }
+    }
+
+    /**
+     * Gộp nội dung một file từ điển phát âm.
+     *
+     * @param text Nội dung file.
+     * @return Câu báo kết quả, `null` khi đây không phải từ điển phát âm.
+     */
+    internal suspend fun importText(text: String): FilterNotice? {
+        val known = bookRepository.getAllBooks().first().mapTo(HashSet()) { it.id }
+        val file = withContext(Dispatchers.Default) {
+            PronunciationFile.decode(text) { it in known || OnlineBookId.novelIdOrNull(it) != null }
+        } ?: return null
+        var result: ImportedRules? = null
+        preferencesManager.updateFilterPreferences { prefs ->
+            prefs.withImported(file.rules).also { result = it }.preferences
+        }
+        val counts = listOf(result?.added ?: 0, result?.updated ?: 0)
+        return if (file.skipped == 0) {
+            FilterNotice(R.string.pronunciation_imported, counts)
+        } else {
+            FilterNotice(R.string.pronunciation_imported_skipped, counts + file.skipped)
+        }
+    }
+
+    /**
+     * Đọc file chữ, dừng ngay khi file lớn quá mức của một từ điển phát âm.
+     *
+     * @param uri File cần đọc.
+     * @return Nội dung, hoặc `null` khi không đọc được hay file quá lớn.
+     */
+    private fun readText(uri: Uri): String? = try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var count = input.read(buffer)
+            while (count >= 0 && bytes.size() <= PronunciationFile.MAX_BYTES) {
+                bytes.write(buffer, 0, count)
+                count = input.read(buffer)
+            }
+            bytes.takeIf { it.size() <= PronunciationFile.MAX_BYTES }?.toString("UTF-8")
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
+
+    /**
+     * Đưa câu báo ra màn hình.
+     *
+     * @param notice Câu báo.
+     */
+    private fun showNotice(notice: FilterNotice) = _uiState.update { it.copy(notice = notice) }
+
+    /** Máy không có ứng dụng chọn file. */
+    fun onNoFilePicker() = showNotice(FilterNotice(R.string.library_backup_no_picker))
+
+    /** Màn hình đã hiện câu báo. */
+    fun onNoticeShown() = _uiState.update { it.copy(notice = null) }
 
     /**
      * Bật hoặc tắt trạng thái kích hoạt của một quy tắc theo ID.

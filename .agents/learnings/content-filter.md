@@ -17,7 +17,7 @@
 ### Selection-to-Replace Flow với BottomSheet nhập nhanh
 - **Ngày**: 2026-08-27
 - **Chi tiết**: Action “Thay thế” trong selection toolbar thu thập `window.getSelection()` và mở `ReplaceTextBottomSheet` ngay tại màn đọc. BottomSheet điền sẵn từ gốc, hỗ trợ nhập từ thay thế, bật/tắt Regex kèm validation trực tiếp. Khi lưu, `ReaderPreferencesManager` lưu JSON an toàn và phát `filterPreferences: StateFlow` mới, đồng bộ tức thì cho cả trang sách và giọng đọc TTS mà không cần reload toàn bộ trang.
-- **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/webview/ReaderSelectionWebView.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/filter/ReplaceTextBottomSheet.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/ReaderViewModel.kt`, `core/storage/src/main/java/com/epubpro/core/storage/ReaderPreferencesManager.kt`
+- **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/webview/ReaderSelectionWebView.kt`, `core/playback/src/main/java/com/epubpro/core/reader/filter/ReplaceTextBottomSheet.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/ReaderViewModel.kt`, `core/storage/src/main/java/com/epubpro/core/storage/ReaderPreferencesManager.kt`
 
 ---
 
@@ -76,7 +76,7 @@
   2. Validate cú pháp Regex trên UI (`runCatching { Regex(pattern) }`), hiển thị lỗi inline và chặn lưu nếu không hợp lệ.
   3. Gọi `ReaderPreferencesManager.updateFilterPreferences` (hoặc `withEnabledReplaceRule`) để lưu JSON và cập nhật `filterPreferences: StateFlow`.
   4. `ReaderViewModel` và `EpubProWebView` tự động cập nhật script lọc qua `CssInjector`; `TtsService` đồng thời nhận cấu hình mới qua `ContentSanitizer`.
-- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/filter/ContentFilterSettingsViewModel.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/filter/ReplaceTextBottomSheet.kt`, `core/storage/src/main/java/com/epubpro/core/storage/ReaderPreferencesManager.kt`
+- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/filter/ContentFilterSettingsViewModel.kt`, `core/playback/src/main/java/com/epubpro/core/reader/filter/ReplaceTextBottomSheet.kt`, `core/storage/src/main/java/com/epubpro/core/storage/ReaderPreferencesManager.kt`
 
 ---
 
@@ -108,7 +108,7 @@
   val isInputValid = pattern.isNotBlank() && errorMessage == null
   ```
   Gán `isError = errorMessage != null`, hiển thị `supportingText` và gán `enabled = isInputValid` cho action Button.
-- **Files liên quan**: `feature/reader/src/main/java/com/epubpro/feature/reader/filter/ReplaceTextBottomSheet.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/filter/ContentFilterSettingsScreen.kt`
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/filter/ReplaceTextBottomSheet.kt`, `feature/profile/src/main/java/com/epubpro/feature/profile/filter/ContentFilterSettingsScreen.kt`
 
 ### Quy tắc cả đoạn phải giống nhau ở trang đọc và giọng đọc
 - **Ngày**: 2026-12-26
@@ -124,3 +124,13 @@
 - **Ngày**: 2026-12-28
 - **Chi tiết**: Luôn lấy quy tắc qua `forDisplay()` hoặc `forSpeech(bookId)`; quên `bookId` thì mất cách đọc riêng của sách. `forSpeech` trả `isFilterEnabled` theo công tắc phát âm. Cấu hình chỉ gồm quy tắc phát âm thì `ContentSanitizer` thay từ nguyên văn trong một lượt (sách riêng, rồi cụm dài), Regex chạy sau. `SpeechPlanner` luôn nhận chữ hiển thị, đổi phát âm qua tham số `speak`.
 - **Files liên quan**: `domain/src/main/java/com/epubpro/domain/model/ContentFilterModels.kt`, `core/playback/src/main/java/com/epubpro/core/reader/filter/ContentSanitizer.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/SpeechPlanner.kt`
+
+### Chọn chữ trong màn đọc Compose
+- **Ngày**: 2026-12-28
+- **Chi tiết**: Compose chỉ đưa chữ đang chọn ra ngoài qua lệnh sao chép, nên `SelectionClipboard` bọc `LocalClipboardManager` để lấy chữ mà không ghi vào khay của máy. Cột nội dung nằm trong `SelectionContainer` phải là phần tử đầu tiên, vì vị trí đoạn đo bằng `positionInParent`. Thanh nổi ở cửa sổ riêng nên `uiautomator` không thấy, phải bấm theo tọa độ.
+- **Files liên quan**: `feature/library/src/main/java/com/epubpro/feature/library/online/ReadingSelection.kt`
+
+### Ô tìm nằm giữa LazyColumn
+- **Ngày**: 2026-12-28
+- **Chi tiết**: Lọc làm danh sách ngắn lại, `LazyColumn` tự cuộn về và ô tìm tụt xuống dưới bàn phím. Lúc đang tìm thì ẩn các thẻ phía trên.
+- **Files liên quan**: `feature/profile/src/main/java/com/epubpro/feature/profile/filter/ContentFilterSettingsScreen.kt`

@@ -14,7 +14,9 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.epubpro.core.storage.BookVoiceProfileStore
+import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.domain.model.OnlineBookId
+import com.epubpro.domain.model.withBookRulesCopied
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.storage.EditedBookStore
@@ -46,7 +48,8 @@ class OnlineNovelDownloadWorker @AssistedInject constructor(
     private val epubEngine: EpubEngine,
     private val checkpointStore: OnlineNovelDownloadCheckpointStore,
     private val editedBooks: EditedBookStore,
-    private val voiceProfiles: BookVoiceProfileStore
+    private val voiceProfiles: BookVoiceProfileStore,
+    private val readerPreferences: ReaderPreferencesManager
 ) : CoroutineWorker(appContext, workerParams) {
 
     private val notificationManager =
@@ -193,6 +196,9 @@ class OnlineNovelDownloadWorker @AssistedInject constructor(
 
             bookRepository.insertBook(book)
             voiceProfiles.copyIfMissing(fromId = OnlineBookId.of(novelId), toId = book.id)
+            readerPreferences.updateFilterPreferences {
+                it.withBookRulesCopied(fromId = OnlineBookId.of(novelId), toId = book.id)
+            }
             if (forceUpdate) {
                 searchRepository.clearIndexForBook(book.id)
                 checkpointStore.clear(novelId)
