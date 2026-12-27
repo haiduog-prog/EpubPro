@@ -126,8 +126,6 @@ object StoryRecapBuilder {
                 texts.mapIndexed { index, text -> Sentence(chapterPosition, text.trim(), index in dialogue) }
             }
         }.filter { sentence -> sentence.text.any { it.isLetter() } }
-        if (all.size <= LATEST_SENTENCES) return null
-
         val latest = all.takeLast(LATEST_SENTENCES)
         val latestWords = latest.map { it.words }
         val latestTexts = latest.mapTo(HashSet()) { it.text }
@@ -136,7 +134,7 @@ object StoryRecapBuilder {
         }
 
         val frequency = all.flatMap { it.words }.groupingBy { it }.eachCount()
-        val maxFrequency = frequency.values.maxOrNull() ?: return null
+        val maxFrequency = frequency.values.maxOrNull() ?: 1
         val repeatedNames = all.flatMap { it.names }.groupingBy { it }.eachCount()
             .filterValues { it >= 2 }.keys
 
@@ -153,7 +151,8 @@ object StoryRecapBuilder {
                 picked += candidate
             }
         }
-        if (picked.size < MIN_PICKED) return null
+        // Chương toàn lời thoại có ít câu kể để trích, nhưng đủ chữ thì vẫn mở để còn nhờ AI tóm tắt.
+        if (picked.size < MIN_PICKED && all.sumOf { it.text.length } < MIN_STORY_LENGTH) return null
 
         val sections = picked.sortedBy { it.index }
             .groupBy { it.value.chapter }
@@ -188,7 +187,8 @@ object StoryRecapBuilder {
         var index = current - 1
         while (index >= maxOf(0, current - MAX_LOOK_BACK) && found.size < PREVIOUS_CHAPTERS) {
             load(index)?.takeIf { chapter ->
-                quotableParagraphs(chapter).any { paragraph -> paragraph.any { it.length >= MIN_LENGTH } }
+                val sentences = quotableParagraphs(chapter).flatten()
+                sentences.any { it.length >= MIN_LENGTH } || sentences.sumOf { it.length } >= MIN_STORY_LENGTH
             }?.let(found::addFirst)
             index--
         }
@@ -333,8 +333,10 @@ object StoryRecapBuilder {
     /** Truyện không có dấu câu thì không nối mãi thành một câu dài vô tận. */
     private const val MAX_JOINED_LENGTH = 600
     private const val SENTENCES_PER_CHAPTER = 3
-    /** Ít câu trích hơn thế này thì coi như chưa đủ chữ để nhắc lại. */
+    /** Ít câu trích hơn thế này mà chữ cũng ngắn hơn [MIN_STORY_LENGTH] thì coi như chưa đủ để nhắc lại. */
     private const val MIN_PICKED = 3
+    /** Phần đã đọc dài từ chừng này ký tự thì đủ để nhắc lại dù không có câu kể nào. */
+    private const val MIN_STORY_LENGTH = 300
     /** Tên chương chỉ nằm trong vài đoạn đầu. */
     private const val HEADING_PARAGRAPHS = 3
     private const val MAX_HEADING_LENGTH = 150

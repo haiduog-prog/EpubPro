@@ -395,3 +395,7 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - **Bốn model cũ (2.0 và 1.5) đã bị Google tắt**, "AI thuần Việt" cũng hỏng theo. Đổi sang Gemini 3.5 Flash-Lite (mặc định), 3.6 Flash, 3.8 Flash; bỏ `temperature` theo tài liệu của Google. Bản AI đã lưu vẫn đọc được, có thể kèm nhãn "Được tạo bằng cấu hình cũ".
 - Key sai giờ báo đúng "API key không hợp lệ"; bị bộ lọc nội dung chặn thì nói rõ.
 - Kiểm tra: test đọc câu trả lời và lỗi của Gemini; trên S25+ nút hiện đúng và mở phần cấu hình khi chưa có key. **Chưa gọi Gemini thật** vì chưa có API key.
+
+### 58. Nhắc lại cho chương toàn lời thoại
+- Phần đã đọc từ 300 ký tự trở lên thì bảng "Trước đó có gì?" luôn mở được, kể cả khi không có câu kể nào để trích; khi đó vẫn có hai câu ngay trước chỗ đọc và nút "Tóm tắt bằng AI".
+- Chương gồm toàn câu thoại ngắn không còn bị coi là trang bìa và bỏ qua.

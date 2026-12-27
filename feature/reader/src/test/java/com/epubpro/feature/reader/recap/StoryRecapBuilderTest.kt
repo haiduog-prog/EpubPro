@@ -142,6 +142,21 @@ class StoryRecapBuilderTest {
         )
     }
 
+    /** Chương toàn lời thoại không có câu kể để trích nhưng vẫn phải mở được bảng, để còn dùng nút AI. */
+    @Test
+    fun `keeps the recap for chapters made of dialogue`() {
+        val lines = List(20) { "“Ngươi hỏi câu số $it à?”" }.toTypedArray()
+
+        val recap = StoryRecapBuilder.build(listOf(parsed("Một", *lines), parsed("Hai", first)))
+
+        assertNotNull(recap)
+        assertTrue(recap!!.sections.isEmpty())
+        assertEquals(listOf(lines.last(), first), recap.latest)
+        assertTrue(lines.all { it in recap.sourceText })
+        val previous = runBlocking { StoryRecapBuilder.previousChapters(1) { parsed("Một", *lines) } }
+        assertEquals(listOf("Một"), previous.map { it.title })
+    }
+
     @Test
     fun `never quotes half a sentence`() {
         val long = "Lâm Phong " + "đi qua bảy tòa thành lớn nhỏ, ".repeat(11) + "rồi dừng lại."
