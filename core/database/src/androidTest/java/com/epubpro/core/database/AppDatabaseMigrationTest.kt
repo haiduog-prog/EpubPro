@@ -72,7 +72,8 @@ class AppDatabaseMigrationTest {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
-            MIGRATION_9_10
+            MIGRATION_9_10,
+            MIGRATION_10_11
         )
 
         db.query("SELECT sourceFormat, totalChapters, onlineNovelId FROM books WHERE id = 'b1'").use { cursor ->
@@ -187,7 +188,7 @@ class AppDatabaseMigrationTest {
                 BookEntity(id = "b1", title = "T", author = "", coverPath = null, filePath = "/b1.epub", addedAt = 0L, lastReadAt = 50L)
             )
             val places = ListeningPlaceRepositoryImpl(database.listeningPlaceDao())
-            val place = ListeningPlace("b1", BookPoint(3, 7, 0.5f), 0.25f, 9, updatedAt = 80L, BookPoint(3, 1))
+            val place = ListeningPlace("b1", BookPoint(3, 7, 0.5f, "dau-vet"), 0.25f, 9, updatedAt = 80L, BookPoint(3, 1))
 
             places.save(place)
             assertEquals(place, places.get("b1"))
@@ -198,7 +199,7 @@ class AppDatabaseMigrationTest {
 
             places.setSleepTimerStart("b1", null)
             assertEquals(null, places.get("b1")?.sleepTimerStart)
-            assertEquals(BookPoint(3, 7, 0.5f), places.get("b1")?.point)
+            assertEquals(BookPoint(3, 7, 0.5f, "dau-vet"), places.get("b1")?.point)
 
             places.save(place.copy(bookId = "online:n1"))
             places.delete("b1")
@@ -233,7 +234,7 @@ class AppDatabaseMigrationTest {
 
     private companion object {
         const val TEST_DB = "migration-test.db"
-        const val LATEST_VERSION = 10
+        const val LATEST_VERSION = 11
 
         val VERSION_2_SCHEMA = listOf(
             "CREATE TABLE IF NOT EXISTS `books` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT NOT NULL, " +

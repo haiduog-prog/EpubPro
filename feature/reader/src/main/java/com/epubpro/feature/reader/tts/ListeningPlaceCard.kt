@@ -32,7 +32,7 @@ import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.theme.EpubProTheme
 
 /**
- * Thẻ nhỏ ở đáy trang cho biết lần trước đã nghe xa hơn chỗ đang đọc, để nghe tiếp hoặc chuyển trang tới đó.
+ * Thẻ nhỏ ở đáy trang cho biết lần trước, hoặc máy khác, đã nghe tới chỗ khác, để nghe tiếp hoặc chuyển trang tới đó.
  *
  * @param chapterTitle Tên chương nghe dở.
  * @param containerColor Màu nền theo giao diện đọc.
@@ -43,6 +43,7 @@ import com.epubpro.core.designsystem.theme.EpubProTheme
  * @param onListenFromTimerStart Nghe lại từ lúc bật hẹn giờ; `null` khi lần nghe trước không dừng vì hết giờ hẹn.
  * @param onDismiss Đóng thẻ.
  * @param modifier Vị trí của thẻ trên trang.
+ * @param otherDeviceName Tên máy khác đã nghe tới chỗ này, rỗng khi không rõ tên; `null` khi là chỗ nghe của máy này.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -55,7 +56,8 @@ internal fun ListeningPlaceCard(
     onContinueListening: () -> Unit,
     onListenFromTimerStart: (() -> Unit)?,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    otherDeviceName: String? = null
 ) {
     Surface(
         color = containerColor,
@@ -67,9 +69,13 @@ internal fun ListeningPlaceCard(
         Column(modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = stringResource(R.string.listening_place_message, chapterTitle),
+                    text = when {
+                        otherDeviceName == null -> stringResource(R.string.listening_place_message, chapterTitle)
+                        otherDeviceName.isBlank() -> stringResource(R.string.listening_place_other_device, chapterTitle)
+                        else -> stringResource(R.string.listening_place_named_device, otherDeviceName, chapterTitle)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -106,7 +112,7 @@ private fun CardAction(label: String, color: Color, onClick: () -> Unit) {
     }
 }
 
-/** Xem trước thẻ: sáng, tối và chữ phóng to, có và không có nút nghe lại từ lúc hẹn giờ. */
+/** Xem trước thẻ: sáng, tối và chữ phóng to; chỗ của máy này, của máy khác, có và không có nút theo hẹn giờ. */
 @Preview(name = "Sáng 360dp", widthDp = 360)
 @Preview(name = "Tối 360dp", widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "Chữ 1.3x", widthDp = 360, fontScale = 1.3f)
@@ -115,7 +121,7 @@ fun ListeningPlaceCardPreview() {
     EpubProTheme(darkTheme = isSystemInDarkTheme()) {
         Surface {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                listOf(null, {}).forEach { onListenFromTimerStart ->
+                listOf(null to null, {} to null, null to "Galaxy S25 Ultra").forEach { (onListenFromTimerStart, device) ->
                     ListeningPlaceCard(
                         chapterTitle = "Chương 107: Hấp huyết biên bức",
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -124,7 +130,8 @@ fun ListeningPlaceCardPreview() {
                         onReadThere = {},
                         onContinueListening = {},
                         onListenFromTimerStart = onListenFromTimerStart,
-                        onDismiss = {}
+                        onDismiss = {},
+                        otherDeviceName = device
                     )
                 }
             }

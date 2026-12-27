@@ -272,3 +272,51 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
         )
     }
 }
+
+/**
+ * Thêm dấu vết câu cho chỗ nghe và các bảng của phần đồng bộ giữa các máy. Mọi bảng mới bắt đầu trống: lần đồng bộ
+ * đầu tự so dữ liệu trên máy với máy chủ.
+ *
+ * @param db Cơ sở dữ liệu SQLite cần nâng cấp.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `listening_places` ADD COLUMN `sentenceKey` TEXT")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `sync_items` (
+                `ownerId` TEXT NOT NULL,
+                `kind` TEXT NOT NULL,
+                `itemId` TEXT NOT NULL,
+                `version` INTEGER NOT NULL,
+                `remoteValue` TEXT,
+                `localValue` TEXT,
+                `sendingValue` TEXT,
+                `isApplied` INTEGER NOT NULL,
+                `deviceName` TEXT NOT NULL,
+                PRIMARY KEY(`ownerId`, `kind`, `itemId`)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sync_book_keys` (`bookId` TEXT NOT NULL, `bookKey` TEXT NOT NULL, " +
+                "PRIMARY KEY(`bookId`))"
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `listening_offers` (
+                `bookId` TEXT NOT NULL,
+                `chapterIndex` INTEGER NOT NULL,
+                `paragraphIndex` INTEGER NOT NULL,
+                `paragraphFraction` REAL NOT NULL,
+                `sentenceKey` TEXT,
+                `bookProgress` REAL NOT NULL,
+                `totalChapters` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                `deviceName` TEXT NOT NULL,
+                PRIMARY KEY(`bookId`)
+            )
+            """.trimIndent()
+        )
+    }
+}

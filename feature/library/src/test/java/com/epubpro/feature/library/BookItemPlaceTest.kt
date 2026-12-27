@@ -2,7 +2,9 @@ package com.epubpro.feature.library
 
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.ChapterDescriptor
 import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ReadingProgress
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -30,5 +32,20 @@ class BookItemPlaceTest {
         assertEquals(10, bookItemOf(book, null, listening).currentChapter)
         assertEquals(3, bookItemOf(book, reading, null).currentChapter)
         assertEquals(0, bookItemOf(book, null, null).currentChapter)
+    }
+
+    @Test
+    fun `deleting a download keeps the place for listening online`() {
+        val chapters = listOf(
+            ChapterDescriptor(0, "Bìa", "cover.xhtml", countsAsServerChapter = false),
+            ChapterDescriptor(1, "Chương 1", "c1.xhtml", countsAsServerChapter = true),
+            ChapterDescriptor(2, "Chương 2", "c2.xhtml", countsAsServerChapter = true)
+        )
+        val place = listening.copy(point = BookPoint(2, 7, 0.5f, "cau"))
+
+        val online = onlinePlaceOf(place, "n1", chapters)
+        assertEquals(OnlineBookId.of("n1"), online.bookId)
+        assertEquals(BookPoint(1, 0, 0f, "cau"), online.point)
+        assertEquals(place.updatedAt, online.updatedAt)
     }
 }

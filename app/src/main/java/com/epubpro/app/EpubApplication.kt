@@ -15,6 +15,7 @@ import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.WebNovelSiteAliasStore
 import com.epubpro.core.storage.network.BackendImageOkHttpClient
 import com.epubpro.core.storage.worker.WebNovelCoverBackfillScheduler
+import com.epubpro.domain.repository.LibrarySyncCoordinator
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +58,9 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
     @Inject
     lateinit var readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
 
+    @Inject
+    lateinit var librarySyncCoordinator: LibrarySyncCoordinator
+
     private val applicationScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     override fun onCreate() {
@@ -64,6 +68,7 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
         // Nạp tên miền mới của các site truyện trước khi worker hoặc màn hình nào tải trang.
         webNovelSiteAliasStore.install()
         appLockManager.install()
+        librarySyncCoordinator.start()
         observeAppForegroundForProgressSync()
         cleanupLegacyDriveSyncArtifacts()
         bookShortcutManager.startSync(applicationScope)
@@ -80,6 +85,7 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 readingProgressSyncCoordinator.syncOnAppForeground()
+                librarySyncCoordinator.requestSync()
             }
         })
     }

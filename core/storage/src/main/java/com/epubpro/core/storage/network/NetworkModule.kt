@@ -6,9 +6,12 @@ import com.epubpro.core.storage.BuildConfig
 import com.epubpro.core.storage.OnlineReadingProgressStore
 import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.core.storage.bookbible.BookBibleRepositoryImpl
+import com.epubpro.core.storage.sync.LibrarySyncApi
+import com.epubpro.core.storage.sync.LibrarySyncManager
 import com.epubpro.domain.repository.AuthRepository
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookSearchIndexer
+import com.epubpro.domain.repository.LibrarySyncCoordinator
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressRemoteDataSource
@@ -78,6 +81,16 @@ abstract class NetworkBindModule {
     abstract fun bindReadingProgressSyncCoordinator(
         impl: ReadingProgressSyncManager
     ): ReadingProgressSyncCoordinator
+
+    /**
+     * Nối [LibrarySyncCoordinator] với [LibrarySyncManager].
+     *
+     * @param manager Bộ đồng bộ dữ liệu riêng giữa các máy.
+     * @return Bộ đồng bộ dùng chung.
+     */
+    @Binds
+    @Singleton
+    abstract fun bindLibrarySyncCoordinator(manager: LibrarySyncManager): LibrarySyncCoordinator
 
     @Binds
     @Singleton
@@ -216,6 +229,16 @@ object NetworkModule {
     fun provideReaderStateApiService(retrofit: Retrofit): ReaderStateApiService {
         return retrofit.create(ReaderStateApiService::class.java)
     }
+
+    /**
+     * Cung cấp API đồng bộ dữ liệu riêng giữa các máy.
+     *
+     * @param retrofit Retrofit dùng chung.
+     * @return [LibrarySyncApi] sẵn sàng gọi backend.
+     */
+    @Provides
+    @Singleton
+    fun provideLibrarySyncApi(retrofit: Retrofit): LibrarySyncApi = retrofit.create(LibrarySyncApi::class.java)
 
     /**
      * Tạo interceptor gắn `Authorization: Bearer <access_token>` chỉ cho các request gửi tới đúng origin

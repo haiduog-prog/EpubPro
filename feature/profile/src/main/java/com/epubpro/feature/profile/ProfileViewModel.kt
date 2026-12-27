@@ -17,6 +17,7 @@ import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.TtsSettings
 import com.epubpro.domain.repository.AuthRepository
+import com.epubpro.domain.repository.LibrarySyncCoordinator
 import com.epubpro.domain.repository.OnlineNovelRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,6 +38,7 @@ import javax.inject.Inject
  * @param libraryAutoBackup Bộ tự sao lưu hằng tuần.
  * @param ttsPreferencesManager Trình quản lý cài đặt đọc thành tiếng.
  * @param appUpdateManager Trạng thái cập nhật ứng dụng.
+ * @param librarySync Bộ đồng bộ dữ liệu riêng giữa các máy.
  */
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
@@ -48,7 +50,8 @@ class ProfileViewModel @Inject constructor(
     val libraryBackupManager: LibraryBackupManager,
     val libraryAutoBackup: LibraryAutoBackup,
     ttsPreferencesManager: TtsPreferencesManager,
-    private val appUpdateManager: AppUpdateManager
+    private val appUpdateManager: AppUpdateManager,
+    val librarySync: LibrarySyncCoordinator
 ) : ViewModel() {
 
     val readerSettings: StateFlow<ReaderSettings> = readerPreferencesManager.settings

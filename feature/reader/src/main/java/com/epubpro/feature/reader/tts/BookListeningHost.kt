@@ -4,7 +4,10 @@ import com.epubpro.domain.repository.BookRepository
 import com.epubpro.core.storage.BookVoiceProfileStore
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
+import com.epubpro.domain.repository.LibrarySyncCoordinator
+import com.epubpro.domain.repository.ListeningOffer
 import com.epubpro.domain.repository.ListeningPlaceRepository
 import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ListeningPlace
@@ -28,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +67,7 @@ import javax.inject.Inject
  * @param nowListeningMonitor Nguồn theo dõi phiên nghe đang hoạt động.
  * @param listeningPlaces Kho chỗ nghe dở.
  * @param onlineProgress Kho chỗ đọc của truyện online.
+ * @param librarySync Bộ đồng bộ chỗ nghe với các máy khác.
  */
 @HiltViewModel
 class BookListeningHostViewModel @Inject constructor(
@@ -71,7 +76,8 @@ class BookListeningHostViewModel @Inject constructor(
     private val books: BookRepository,
     nowListeningMonitor: NowListeningMonitor,
     private val listeningPlaces: ListeningPlaceRepository,
-    private val onlineProgress: OnlineReadingProgressRepository
+    private val onlineProgress: OnlineReadingProgressRepository,
+    private val librarySync: LibrarySyncCoordinator
 ) : ViewModel() {
 
     /**
@@ -136,6 +142,32 @@ class BookListeningHostViewModel @Inject constructor(
         return place?.takeIf { it.sleepTimerStart != null || it.point.chapterIndex != openedChapterIndex }
     }
 
+    /** Lấy dữ liệu mới của các máy khác khi vừa mở một truyện. */
+    fun requestSync() = librarySync.requestSync()
+
+    /**
+     * Theo dõi lúc chỗ nghe của máy khác về tới.
+     *
+     * @param bookId ID của phiên nghe.
+     * @return Phát mỗi khi sách này nhận chỗ nghe mới.
+     */
+    fun arrivedPlacesOf(bookId: String): Flow<String> = librarySync.arrivedPlaces.filter { it == bookId }
+
+    /**
+     * Theo dõi chỗ nghe trên máy khác đang chờ chọn.
+     *
+     * @param bookId ID của phiên nghe.
+     * @return Chỗ nghe đang chờ, `null` khi không có.
+     */
+    fun otherDeviceOfferOf(bookId: String): Flow<ListeningOffer?> = librarySync.observeOffer(bookId)
+
+    /**
+     * Đóng thẻ chỗ nghe của máy khác.
+     *
+     * @param bookId ID của phiên nghe.
+     */
+    fun dismissOtherDeviceOffer(bookId: String) = librarySync.dismissOffer(bookId)
+
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L
     }
@@ -199,12 +231,24 @@ fun BookListeningHost(
         listeningOffer = viewModel.findListeningOffer(id, currentChapterIndex)
         isOfferChecked = true
     }
+    val shownChapterIndex by rememberUpdatedState(currentChapterIndex)
+    LaunchedEffect(book?.id) {
+        val id = book?.id ?: return@LaunchedEffect
+        viewModel.requestSync()
+        viewModel.arrivedPlacesOf(id).collect {
+            listeningOffer = viewModel.findListeningOffer(id, shownChapterIndex)
+        }
+    }
+    val otherDeviceOffer by remember(book?.id) {
+        book?.id?.let(viewModel::otherDeviceOfferOf) ?: flowOf(null)
+    }.collectAsState(initial = null)
 
     val chapterTitles = book?.chapterTitles.orEmpty()
     val listenAt: (BookPoint) -> Unit = { point ->
         listeningOffer = null
         book?.id?.let { ttsService?.listenFrom(it, point) }
     }
+    val dismissOtherDevice: () -> Unit = { book?.id?.let(viewModel::dismissOtherDeviceOffer) }
     val listenFromTimerStart: (BookPoint) -> Unit = { start ->
         listenAt(start)
         book?.id?.let { ttsService?.forgetSleepTimerStart(it) }
@@ -253,6 +297,33 @@ fun BookListeningHost(
     }
 
     content {
+        val remote = otherDeviceOffer
+        if (remote != null && !state.isPlayerOpen) {
+            Box(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.background)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                ListeningPlaceCard(
+                    chapterTitle = chapterTitleOf(chapterTitles, remote.place.point.chapterIndex),
+                    otherDeviceName = remote.deviceName,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onReadThere = {
+                        dismissOtherDevice()
+                        onOpenChapter(remote.place.point.chapterIndex)
+                    },
+                    onContinueListening = {
+                        dismissOtherDevice()
+                        listenAt(remote.place.point)
+                    },
+                    onListenFromTimerStart = null,
+                    onDismiss = dismissOtherDevice
+                )
+            }
+        }
         if (playerState !is TtsPlayerState.Idle && !state.isPlayerOpen) {
             Box(
                 modifier = Modifier
@@ -268,7 +339,7 @@ fun BookListeningHost(
             }
         }
         val offer = listeningOffer
-        if (offer != null && playerState is TtsPlayerState.Idle && !state.isPlayerOpen) {
+        if (offer != null && remote == null && playerState is TtsPlayerState.Idle && !state.isPlayerOpen) {
             Box(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.background)
@@ -411,6 +482,11 @@ fun BookListeningHost(
                     // Màn đọc online chỉ cho biết chương đang mở.
                     isAtPlace = { it.chapterIndex == currentChapterIndex },
                     chapterTitleOf = { chapterTitles.getOrNull(it)?.takeIf(String::isNotBlank) ?: context.getString(R.string.online_chapter_format, it + 1) },
+                    otherDevicePlace = otherDeviceOffer?.place,
+                    onListenOtherDevice = {
+                        otherDeviceOffer?.let { listenAt(it.place.point) }
+                        dismissOtherDevice()
+                    },
                     onListen = listenAt,
                     onListenFromTimerStart = listenFromTimerStart
                 )

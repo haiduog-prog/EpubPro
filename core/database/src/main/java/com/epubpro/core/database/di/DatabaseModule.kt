@@ -11,6 +11,7 @@ import com.epubpro.core.database.MIGRATION_6_7
 import com.epubpro.core.database.MIGRATION_7_8
 import com.epubpro.core.database.MIGRATION_8_9
 import com.epubpro.core.database.MIGRATION_9_10
+import com.epubpro.core.database.MIGRATION_10_11
 import com.epubpro.core.database.dao.*
 import dagger.Module
 import dagger.Provides
@@ -40,7 +41,8 @@ object DatabaseModule {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
-            MIGRATION_9_10
+            MIGRATION_9_10,
+            MIGRATION_10_11
         ).fallbackToDestructiveMigrationFrom(1).build()
     }
 
@@ -79,4 +81,13 @@ object DatabaseModule {
      */
     @Provides
     fun provideListeningPlaceDao(db: AppDatabase): ListeningPlaceDao = db.listeningPlaceDao()
+
+    /**
+     * Cung cấp DAO sổ đồng bộ giữa các máy.
+     *
+     * @param db Database của ứng dụng.
+     * @return DAO dùng chung.
+     */
+    @Provides
+    fun provideLibrarySyncDao(db: AppDatabase): LibrarySyncDao = db.librarySyncDao()
 }

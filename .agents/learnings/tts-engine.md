@@ -588,3 +588,16 @@
 - **Root cause**: WebView không vẽ khi ẩn nên vị trí của trang do giọng đọc đưa tới chỉ báo về lúc màn hiện lại, quá thời gian chờ tính từ lúc giọng dừng.
 - **Fix**: `ListeningPageHold.onScreenShown()` gọi ở `ON_START` để giữ thêm khi trang vẫn ở chỗ giọng đọc đưa tới. Mọi đường ghi chỗ đọc phải qua `isPageHeldByListening`.
 - **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/ListeningPageHold.kt`, `feature/reader/src/main/java/com/epubpro/feature/reader/ReaderViewModel.kt`
+
+### Phím tai nghe không tới app khi đọc bằng giọng hệ thống
+- **Ngày**: 2026-12-28
+- **Root cause**: Android chọn phiên nhận phím theo uid vừa phát tiếng; tiếng của giọng hệ thống thuộc uid của app TTS nên `dumpsys media_session` báo "Media button session is null".
+- **Fix**: `MediaButtonClaim` phát 200 ms im lặng từ chính app ở đầu mỗi lượt phát của `AndroidNativeTtsEngine`.
+- **Khi thử bằng adb**: phím giả lập đi tới app giữ `Last MediaButtonReceiver`, có thể là bản EpubPro thật trên máy. Xem `dumpsys media_session` trước khi gửi phím.
+
+### Đồng bộ giữa các máy
+- **Ngày**: 2026-12-28
+- `SyncKind.read()` không đọc được thì phải ném lỗi hoặc bỏ mục đó khỏi `covers`; trả về rỗng sẽ bị hiểu là người dùng đã xóa và xóa cả ở máy kia. Xóa sách thì xóa dữ liệu kèm theo **sau khi** sách đã rời kệ.
+- Gson báo lỗi khi gặp `null` ở trường kiểu `JsonObject`, phải khai báo `JsonElement`. Máy chủ giả trong test không lộ ra lỗi này; phải chạy thử với backend thật.
+- Dấu vết câu chỉ so được khi hai bên cắt câu giống nhau, nên đổi `TtsSentenceSegmenter` sẽ làm chỗ nghe cũ rơi về cách tính theo đoạn.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/`, `core/playback/src/main/java/com/epubpro/core/reader/tts/MediaButtonClaim.kt`

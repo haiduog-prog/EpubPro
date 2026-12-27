@@ -29,6 +29,11 @@ class AndroidNativeTtsEngine(
     private var pendingVoiceId: String? = null
     private var pendingSpeech: PendingSpeech? = null
 
+    private val mediaButtonClaim = MediaButtonClaim()
+
+    /** `true` khi câu sắp đọc mở đầu một lượt phát, lúc cần giành lại phím tai nghe. */
+    private var isStartingPlayback = true
+
     private data class PendingSpeech(
         val chunk: TtsChunk,
         val onChunkStart: (Int) -> Unit,
@@ -111,6 +116,8 @@ class AndroidNativeTtsEngine(
         currentOnChunkStart = onChunkStart
         currentOnChunkDone = onChunkDone
         currentOnChunkError = onError
+        if (isStartingPlayback) mediaButtonClaim.claim()
+        isStartingPlayback = false
 
         val params = Bundle().apply {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, chunk.id.toString())
@@ -129,6 +136,7 @@ class AndroidNativeTtsEngine(
     override fun pause() {
         tts?.stop()
         pendingSpeech = null
+        isStartingPlayback = true
     }
 
     override fun resume() = Unit
@@ -136,6 +144,7 @@ class AndroidNativeTtsEngine(
     override fun stop() {
         tts?.stop()
         pendingSpeech = null
+        isStartingPlayback = true
     }
 
     override fun setLanguage(language: String) {

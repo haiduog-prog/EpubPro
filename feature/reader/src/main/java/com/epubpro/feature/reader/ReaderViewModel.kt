@@ -16,6 +16,8 @@ import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
+import com.epubpro.domain.repository.LibrarySyncCoordinator
+import com.epubpro.domain.repository.ListeningOffer
 import com.epubpro.domain.repository.ListeningPlaceRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -562,6 +565,7 @@ class ReaderViewModel @Inject constructor(
     private val playbackSnapshotStore: TtsPlaybackSnapshotStore,
     private val listeningHistoryStore: ListeningHistoryStore,
     private val listeningPlaces: ListeningPlaceRepository,
+    private val librarySync: LibrarySyncCoordinator,
     private val voiceCastStore: BookVoiceCastStore,
     private val voiceProfiles: BookVoiceProfileStore,
     private val dismissedSuggestionStore: DismissedSuggestionStore,
@@ -684,6 +688,10 @@ class ReaderViewModel @Inject constructor(
 
     /** Chỗ nghe dở đã lưu của sách, để riêng khỏi [uiState] vì chỉ màn nghe cần tới. */
     val listeningPlace: StateFlow<ListeningPlace?> = listeningPlaces.observe(bookId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LISTENING_PLACE_STOP_TIMEOUT_MS), null)
+
+    /** Chỗ nghe trên máy khác đang chờ chọn, vì máy này đang nghe hoặc cũng vừa nghe tới chỗ khác. */
+    val otherDeviceOffer: StateFlow<ListeningOffer?> = librarySync.observeOffer(bookId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LISTENING_PLACE_STOP_TIMEOUT_MS), null)
 
     /** Bộ convert đã nạp cho sách này; null khi chưa dùng hoặc từ điển vừa thay đổi. */
@@ -873,6 +881,10 @@ class ReaderViewModel @Inject constructor(
                 refreshCurrentAiCache()
             }
         }
+        viewModelScope.launch {
+            librarySync.arrivedPlaces.filter { it == bookId }.collect { offerArrivedPlace() }
+        }
+        librarySync.requestSync()
         loadBookData()
     }
 
@@ -1119,13 +1131,44 @@ class ReaderViewModel @Inject constructor(
             online.point.chapterIndex + 1,
             onlineNovelId
         )
-        // Đoạn của bản online và của EPUB chia khác nhau nên chỉ khớp được theo chương.
+        // Đoạn của bản online và của EPUB chia khác nhau nên chỉ khớp theo chương; giọng đọc tự tìm lại câu.
         return online.copy(
             bookId = bookId,
-            point = BookPoint(chapterIndex, paragraphIndex = 0),
+            point = BookPoint(chapterIndex, paragraphIndex = 0, sentenceKey = online.point.sentenceKey),
             totalChapters = headers.size,
             sleepTimerStart = null
         )
+    }
+
+    /** Mời nghe tiếp khi chỗ nghe của máy khác về tới lúc sách đang mở. */
+    private suspend fun offerArrivedPlace() {
+        // Đang nạp sách thì có thể đã đọc chỗ nghe cũ: đợi xong rồi xét lại.
+        val state = _uiState.first { !it.isLoading }
+        val book = state.book ?: return
+        val place = findListeningPlace(book, state.chapters)
+            ?.takeIf { it.point.isAwayFrom(state.currentChapterIndex, state.firstVisibleParagraphIndex) } ?: return
+        _uiState.update { it.copy(listeningOffer = place.takeUnless { _ -> it.isTtsSpeaking }) }
+    }
+
+    /** Đóng thẻ chỗ nghe của máy khác; chỗ nghe trên máy này được giữ. */
+    fun dismissOtherDeviceOffer() = librarySync.dismissOffer(bookId)
+
+    /** Mở trang tới chỗ nghe của máy khác, không phát tiếng. */
+    fun readAtOtherDevicePlace() {
+        val point = otherDeviceOffer.value?.place?.point ?: return
+        dismissOtherDeviceOffer()
+        openSavedPlace(point.chapterIndex, point.toLocator())
+    }
+
+    /**
+     * Nghe từ chỗ nghe của máy khác.
+     *
+     * @param ttsService Service TTS đích.
+     */
+    fun listenAtOtherDevicePlace(ttsService: TtsService?) {
+        val point = otherDeviceOffer.value?.place?.point ?: return
+        dismissOtherDeviceOffer()
+        listenAt(point, ttsService)
     }
 
     /** Đóng thẻ mời nghe tiếp. */

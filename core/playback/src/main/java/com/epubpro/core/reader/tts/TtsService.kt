@@ -162,6 +162,10 @@ class TtsService : Service() {
     private var currentChapterIndex: Int = 0
     private var currentChapterTitle: String = ""
     private var bookId: String = ""
+        set(value) {
+            field = value
+            sessionBookId = value
+        }
     private var bookTitle: String = ""
         set(value) {
             field = value
@@ -1236,9 +1240,9 @@ class TtsService : Service() {
      *
      * @param relativeMove Số câu lùi (âm) hoặc tiến (dương) so với chỗ đã lưu.
      * @param playWhenReady `true` để phát ngay khi nạp xong.
-     * @param startFraction Phần đoạn đã qua khi nghe từ một chỗ chọn sẵn; `null` thì dùng câu ghi trong snapshot.
+     * @param startPoint Chỗ chọn sẵn để nghe; `null` thì dùng câu ghi trong snapshot.
      */
-    private fun restoreSnapshot(relativeMove: Int, playWhenReady: Boolean, startFraction: Float? = null) {
+    private fun restoreSnapshot(relativeMove: Int, playWhenReady: Boolean, startPoint: BookPoint? = null) {
         val snapshot = playbackSnapshotStore.getSnapshot() ?: run {
             publishBubbleModel()
             return
@@ -1284,9 +1288,9 @@ class TtsService : Service() {
                 val restored = loadRestoredPlayback(
                     snapshot = source,
                     relativeMove = relativeMove,
-                    isResuming = playWhenReady && relativeMove == 0 && startFraction == null,
+                    isResuming = playWhenReady && relativeMove == 0 && startPoint == null,
                     expectedGeneration = expectedGeneration,
-                    startFraction = listeningPlace?.paragraphFraction ?: startFraction
+                    startPoint = listeningPlace ?: startPoint
                 )
                 if (expectedGeneration != playbackGeneration) return@launch
                 voiceCast.watch(restored.book.id).join()
@@ -1347,7 +1351,7 @@ class TtsService : Service() {
         relativeMove: Int,
         isResuming: Boolean,
         expectedGeneration: Long,
-        startFraction: Float?
+        startPoint: BookPoint?
     ): RestoredPlayback {
         val book = chapterPlaybackCoordinator.findBook(snapshot.bookId)
             ?: throw TtsPlaybackException(R.string.tts_error_book_missing)
@@ -1368,8 +1372,8 @@ class TtsService : Service() {
         }
 
         var targetIndex = if (chapter.content.chapterIndex == snapshot.chapterIndex) {
-            val savedIndex = if (startFraction != null) {
-                TtsPlaybackCursorResolver.startIndexAt(chapter.chunks, snapshot.paragraphIndex, startFraction)
+            val savedIndex = if (startPoint != null) {
+                TtsPlaybackCursorResolver.startIndexAt(chapter.chunks, startPoint)
             } else {
                 TtsPlaybackCursorResolver.resolveChunkIndex(
                     chunks = chapter.chunks,
@@ -1854,7 +1858,7 @@ class TtsService : Service() {
                 timelinePositionMs = 0L
             )
         )
-        restoreSnapshot(relativeMove = 0, playWhenReady = true, startFraction = point.paragraphFraction)
+        restoreSnapshot(relativeMove = 0, playWhenReady = true, startPoint = point)
     }
 
     /**
@@ -3349,6 +3353,11 @@ class TtsService : Service() {
 
         private val _playerState = MutableStateFlow<TtsPlayerState>(TtsPlayerState.Idle)
         val playerState: StateFlow<TtsPlayerState> = _playerState.asStateFlow()
+
+        /** Sách đang nạp trong dịch vụ, rỗng khi chưa có; [playerState] không kèm ID lúc đang nạp chương. */
+        @Volatile
+        internal var sessionBookId: String = ""
+            private set
 
         private val _sessionTitle = MutableStateFlow("")
 

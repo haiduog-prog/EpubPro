@@ -1,5 +1,7 @@
 package com.epubpro.core.reader.tts
 
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.SentenceKey
 import com.epubpro.domain.model.TtsChunk
 
 /** Maps the private playback snapshot cursor back to a freshly segmented chapter. */
@@ -29,6 +31,20 @@ internal object TtsPlaybackCursorResolver {
                 (chunk.paragraphIndex == paragraphIndex &&
                     chunk.endFraction > paragraphFraction + FRACTION_TOLERANCE)
         }.takeIf { it >= 0 } ?: chunks.indexOfFirst { it.paragraphIndex >= paragraphIndex }.coerceAtLeast(0)
+
+    /**
+     * Tìm câu của một chỗ đã lưu. Số đoạn có thể đã lệch (chỗ do máy khác lưu từ bản online, chương vừa được sửa) nên
+     * ưu tiên câu mang đúng dấu vết.
+     *
+     * @param chunks Các câu của chương theo thứ tự đọc.
+     * @param point Chỗ đã lưu.
+     * @return Chỉ số câu; không còn câu đó thì tính theo đoạn.
+     */
+    fun startIndexAt(chunks: List<TtsChunk>, point: BookPoint): Int {
+        val byParagraph = startIndexAt(chunks, point.paragraphIndex, point.paragraphFraction)
+        return point.sentenceKey?.let { SentenceKey.find(chunks.map { chunk -> chunk.text }, it, byParagraph) }
+            ?: byParagraph
+    }
 
     fun resolveChunkIndex(        chunks: List<TtsChunk>,
         paragraphIndex: Int,

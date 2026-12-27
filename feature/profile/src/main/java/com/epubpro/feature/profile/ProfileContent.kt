@@ -98,6 +98,7 @@ internal data class ProfileContentState(
  * @param onUpdateClick Kiểm tra bản mới, hoặc mở lại hộp thoại của bản mới đang chờ.
  * @param onLogoutClick Mở xác nhận đăng xuất.
  * @param appLockSection Nhóm cài đặt bảo mật.
+ * @param librarySyncSection Nhóm đồng bộ giữa các máy.
  * @param libraryBackupSection Nhóm sao lưu và khôi phục thư viện.
  */
 @Composable
@@ -116,6 +117,7 @@ internal fun ProfileContent(
     onUpdateClick: () -> Unit,
     onLogoutClick: () -> Unit,
     appLockSection: @Composable () -> Unit,
+    librarySyncSection: @Composable () -> Unit,
     libraryBackupSection: @Composable () -> Unit
 ) {
     val reader = state.readerSettings
@@ -208,6 +210,7 @@ internal fun ProfileContent(
         }
 
         appLockSection()
+        librarySyncSection()
         libraryBackupSection()
 
         ProfileSection(title = stringResource(R.string.profile_section_advanced)) {
@@ -454,6 +457,7 @@ private fun ProfilePreviewHost(authState: AuthState) {
                         )
                     }
                 },
+                librarySyncSection = {},
                 libraryBackupSection = {}
             )
         }

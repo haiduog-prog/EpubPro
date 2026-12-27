@@ -817,6 +817,7 @@ fun ReaderScreen(
         // nên đặt hai thanh này theo chiều cao thật.
         val hasListeningSession = liveState.select { it.ttsPlayerState !is TtsPlayerState.Idle }
         val bottomBarHeight = with(LocalDensity.current) { bottomBarHeightPx.toDp() }
+        val otherDeviceOffer by viewModel.otherDeviceOffer.collectAsState()
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -833,6 +834,25 @@ fun ReaderScreen(
                 onResume = viewModel::resumeAutoScroll,
                 onClose = viewModel::stopAutoScroll
             )
+            otherDeviceOffer?.takeIf {
+                !uiState.showControls && !uiState.showTtsPlayerScreen && !uiState.isLoading &&
+                    uiState.loadError == null && !autoScroll.value.isOn && uiState.remoteSyncPrompt == null
+            }?.let { offer ->
+                ListeningPlaceCard(
+                    chapterTitle = uiState.chapters.getOrNull(offer.place.point.chapterIndex)?.title.orEmpty(),
+                    otherDeviceName = offer.deviceName,
+                    containerColor = readerBarBgColor,
+                    contentColor = readerContentColor,
+                    accentColor = readerAccentColor,
+                    onReadThere = viewModel::readAtOtherDevicePlace,
+                    onContinueListening = { viewModel.listenAtOtherDevicePlace(ttsService) },
+                    onListenFromTimerStart = null,
+                    onDismiss = viewModel::dismissOtherDeviceOffer,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                )
+            }
             if (!uiState.showTtsPlayerScreen && hasListeningSession) {
                 ReaderMiniPlayerBar(
                     liveState = liveState,
@@ -848,7 +868,7 @@ fun ReaderScreen(
         val listeningOffer = uiState.listeningOffer
         val canShowOpeningCard = !uiState.showControls && !uiState.isLoading &&
             uiState.loadError == null && !autoScroll.value.isOn && !hasListeningSession &&
-            uiState.remoteSyncPrompt == null
+            uiState.remoteSyncPrompt == null && otherDeviceOffer == null
         if (listeningOffer != null && canShowOpeningCard) {
             ListeningPlaceCard(
                 chapterTitle = uiState.chapters.getOrNull(listeningOffer.point.chapterIndex)?.title.orEmpty(),
@@ -1015,6 +1035,8 @@ fun ReaderScreen(
                         isIdle = playerState is TtsPlayerState.Idle,
                         isAtPlace = { !it.isAwayFrom(uiState.currentChapterIndex, shownParagraph) },
                         chapterTitleOf = { uiState.chapters.getOrNull(it)?.title.orEmpty() },
+                        otherDevicePlace = otherDeviceOffer?.place,
+                        onListenOtherDevice = { viewModel.listenAtOtherDevicePlace(ttsService) },
                         onListen = { viewModel.listenAt(it, ttsService) },
                         onListenFromTimerStart = { viewModel.listenFromSleepTimerStart(it, ttsService) }
                     )

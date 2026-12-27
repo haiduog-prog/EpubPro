@@ -534,7 +534,7 @@ private fun backupErrorMessageRes(error: LibraryBackupError): Int = when (error)
 }
 
 /** Ngày giờ sao lưu theo định dạng của máy. */
-private fun formatBackupTime(context: Context, timeMs: Long): String = DateUtils.formatDateTime(
+internal fun formatBackupTime(context: Context, timeMs: Long): String = DateUtils.formatDateTime(
     context,
     timeMs,
     DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_NUMERIC_DATE

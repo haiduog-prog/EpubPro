@@ -19,7 +19,8 @@ data class ListeningPlaceEntity(
     val updatedAt: Long,
     val timerChapterIndex: Int? = null,
     val timerParagraphIndex: Int? = null,
-    val timerParagraphFraction: Float? = null
+    val timerParagraphFraction: Float? = null,
+    val sentenceKey: String? = null
 ) {
     /**
      * Đổi sang model của domain.
@@ -28,7 +29,7 @@ data class ListeningPlaceEntity(
      */
     fun toDomain() = ListeningPlace(
         bookId = bookId,
-        point = BookPoint(chapterIndex, paragraphIndex, paragraphFraction),
+        point = BookPoint(chapterIndex, paragraphIndex, paragraphFraction, sentenceKey),
         bookProgress = bookProgress,
         totalChapters = totalChapters,
         updatedAt = updatedAt,
@@ -54,7 +55,8 @@ data class ListeningPlaceEntity(
             updatedAt = place.updatedAt,
             timerChapterIndex = place.sleepTimerStart?.chapterIndex,
             timerParagraphIndex = place.sleepTimerStart?.paragraphIndex,
-            timerParagraphFraction = place.sleepTimerStart?.paragraphFraction
+            timerParagraphFraction = place.sleepTimerStart?.paragraphFraction,
+            sentenceKey = place.point.sentenceKey
         )
     }
 }

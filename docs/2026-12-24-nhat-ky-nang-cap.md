@@ -460,3 +460,21 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Kiểm tra: test sao lưu ở máy cũ rồi khôi phục vào máy mới, kể cả sách mang mã khác. **Chưa thử** trên điện thoại.
 
 **Chưa thử** cho cả bản 1.1.0: S25 Ultra, nghe liền nhiều giờ, tai nghe Bluetooth, cuộc gọi đến giữa lúc hẹn giờ.
+
+## Bản 1.1.1 (mã 14)
+
+### 67. Đồng bộ chỗ nghe và giọng giữa các máy
+- Hai máy cùng tài khoản giữ giống nhau: chỗ nghe dở, giọng đọc riêng của sách, giọng đã gán cho nhân vật. Tạm dừng là gửi ngay; đang nghe thì khoảng một phút gửi một lần. Mở app, mở sách và đăng nhập là lấy về.
+- Máy đang mở phiên nghe thì không bị dời chỗ. Thẻ "Galaxy S25 Ultra đã nghe tới Chương N" hiện ở trang đọc và màn nghe để tự chọn.
+- Hai máy sửa hai phần khác nhau của cùng một sách (một máy đổi tốc độ, máy kia đổi giọng) thì giữ cả hai.
+- Truyện đã tải và truyện nghe online được coi là một: nghe online ở máy này, máy kia đã tải EPUB vẫn tới đúng chương và đúng câu. Sách riêng nhận ra nhau theo nội dung file, không theo tên.
+- Xóa sách ở một máy không xóa chỗ nghe và giọng ở máy kia.
+- Tab Cá nhân có mục "Nhiều máy": bật tắt, lần đồng bộ gần nhất, đồng bộ ngay. Đăng nhập tài khoản khác thì tự dừng và hỏi trước khi gộp.
+- **Cần cập nhật máy chủ** (EpubBackend `55b7640`) thì mới chạy. Khi chưa có, mục này ghi "Máy chủ chưa có tính năng này", còn lại dùng bình thường.
+- Kiểm tra: 13 test cho bộ so và gộp, 9 test cho chỗ nghe; chạy lại cùng các tình huống với backend thật trên máy tính (bắt được lỗi hỏng cả lượt khi có mục đã xóa, đã sửa). Trên S25+ cài hai bản app song song, thử nhận chỗ nghe, nhận giọng, lời mời khi đang mở phiên, mất mạng rồi có lại.
+
+### 68. Phím tai nghe khi dùng giọng hệ thống
+- Trước đây đọc bằng giọng hệ thống thì Android không coi EpubPro là app đang phát, nên phím tai nghe bị bỏ qua hoặc đi tới app khác. Giờ tạm dừng, phát tiếp, chuyển câu đều nhận.
+- Kiểm tra: trên S25+ bằng phím giả lập.
+
+**Chưa thử** cho cả bản 1.1.1: S25 Ultra, đồng bộ qua máy chủ thật, tai nghe Bluetooth thật.

@@ -1,5 +1,7 @@
 package com.epubpro.core.reader.tts
 
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.SentenceKey
 import com.epubpro.domain.model.TtsChunk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -46,6 +48,17 @@ class TtsPlaybackCursorResolverTest {
         assertEquals(2, TtsPlaybackCursorResolver.startIndexAt(sentences, 0, 0.7999f))
         assertEquals(3, TtsPlaybackCursorResolver.startIndexAt(sentences, 1, 0f))
         assertEquals(0, TtsPlaybackCursorResolver.startIndexAt(sentences, 9, 0f))
+    }
+
+    @Test
+    fun `a place saved elsewhere is found by its sentence when paragraphs differ`() {
+        val texts = listOf("Câu mở đầu của chương này.", "Câu thứ hai nói về trời mưa.", "Câu thứ ba nói về trời nắng.")
+        val key = SentenceKey.of(texts, 2)
+        val chapter = texts.mapIndexed { index, text -> TtsChunk(id = index, paragraphIndex = index * 3, text = text) }
+
+        assertEquals(2, TtsPlaybackCursorResolver.startIndexAt(chapter, BookPoint(0, 0, sentenceKey = key)))
+        assertEquals(1, TtsPlaybackCursorResolver.startIndexAt(chapter, BookPoint(0, 3, sentenceKey = "mat")))
+        assertEquals(1, TtsPlaybackCursorResolver.startIndexAt(chapter, BookPoint(0, 3)))
     }
 
     @Test

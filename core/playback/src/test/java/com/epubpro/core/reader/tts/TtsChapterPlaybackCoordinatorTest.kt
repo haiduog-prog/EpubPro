@@ -104,7 +104,8 @@ class TtsChapterPlaybackCoordinatorTest {
         coordinator.clear()
 
         val saved = savedPlace()
-        assertEquals(BookPoint(2, 1), saved.point)
+        assertEquals(position.point, saved.point)
+        assertEquals(BookPoint(2, 1), saved.point.copy(sentenceKey = null))
         assertEquals(4, saved.totalChapters)
         assertTrue(saved.bookProgress > 0.5f)
         assertTrue(saved.bookProgress < 0.75f)

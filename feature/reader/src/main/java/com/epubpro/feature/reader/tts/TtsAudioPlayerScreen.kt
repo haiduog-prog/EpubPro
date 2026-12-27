@@ -228,6 +228,8 @@ class PlayerSuggestion(
  * @param isIdle `true` khi không có phiên nghe nào của sách này.
  * @param isAtPlace Cho biết trang đang hiện có ở ngay chỗ nghe dở không, khi đó bấm phát là đủ.
  * @param chapterTitleOf Lấy tên chương theo chỉ số.
+ * @param otherDevicePlace Chỗ nghe trên máy khác đang chờ chọn, `null` khi không có.
+ * @param onListenOtherDevice Nghe từ [otherDevicePlace].
  * @param onListen Nghe từ chỗ nghe dở.
  * @param onListenFromTimerStart Nghe lại từ lúc bật hẹn giờ.
  * @return Lời mời theo thứ tự hiện; rỗng khi không có gì để mời.
@@ -238,9 +240,15 @@ internal fun playerSuggestions(
     isIdle: Boolean,
     isAtPlace: (BookPoint) -> Boolean,
     chapterTitleOf: (Int) -> String,
+    otherDevicePlace: ListeningPlace?,
+    onListenOtherDevice: () -> Unit,
     onListen: (BookPoint) -> Unit,
     onListenFromTimerStart: (BookPoint) -> Unit
 ): List<PlayerSuggestion> = buildList {
+    if (otherDevicePlace != null) {
+        val title = chapterTitleOf(otherDevicePlace.point.chapterIndex)
+        add(PlayerSuggestion(R.string.tts_player_other_device, title, onListenOtherDevice))
+    }
     val point = place?.resumePoint(totalChapters)
     if (isIdle && point != null && !isAtPlace(point)) {
         add(PlayerSuggestion(R.string.tts_player_continue_place, chapterTitleOf(point.chapterIndex)) { onListen(point) })

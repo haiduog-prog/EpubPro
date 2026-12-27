@@ -6,6 +6,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -17,6 +19,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,7 +30,10 @@ class BookVoiceCastStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val mutex = Mutex()
-    private val changes = MutableStateFlow(0L)
+    private val _changes = MutableStateFlow(0L)
+
+    /** Đổi giá trị mỗi khi bảng của một sách bất kỳ được ghi hoặc xóa. */
+    val changes: StateFlow<Long> = _changes.asStateFlow()
 
     /**
      * Đọc bảng nhân vật của sách.
@@ -41,6 +47,25 @@ class BookVoiceCastStore @Inject constructor(
                 readFile(bookId)
             } catch (_: IOException) {
                 emptyList()
+            }
+        }
+    }
+
+    /**
+     * Đọc bảng nhân vật của mọi sách.
+     *
+     * @return Bảng theo ID sách; `null` khi có file mà không đọc được, để không nhầm với sách chưa có nhân vật.
+     */
+    suspend fun readAll(): Map<String, List<CharacterVoice>?> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            folder().listFiles().orEmpty().filter { it.name.endsWith(EXTENSION) }.associate { file ->
+                URLDecoder.decode(file.name.removeSuffix(EXTENSION), "UTF-8") to try {
+                    decode(JSONArray(file.readText()))
+                } catch (_: IOException) {
+                    null
+                } catch (_: JSONException) {
+                    null
+                }
             }
         }
     }
@@ -68,7 +93,7 @@ class BookVoiceCastStore @Inject constructor(
             mutex.withLock {
                 writeFile(bookId, transform(readFile(bookId)))
                 // Báo ngay trong khóa: người gọi có thể bị hủy trước khi withContext trả về.
-                changes.update { it + 1 }
+                _changes.update { it + 1 }
             }
         }
     }
@@ -82,7 +107,7 @@ class BookVoiceCastStore @Inject constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 fileOf(bookId).delete()
-                changes.update { it + 1 }
+                _changes.update { it + 1 }
             }
         }
     }
@@ -111,7 +136,17 @@ class BookVoiceCastStore @Inject constructor(
         } catch (_: JSONException) {
             return emptyList()
         }
-        return (0 until items.length()).mapNotNull { index ->
+        return decode(items)
+    }
+
+    /**
+     * Giải mã các nhân vật.
+     *
+     * @param items Nội dung file.
+     * @return Các nhân vật; mục hỏng bị bỏ qua.
+     */
+    private fun decode(items: JSONArray): List<CharacterVoice> =
+        (0 until items.length()).mapNotNull { index ->
             try {
                 val item = items.getJSONObject(index)
                 val aliases = item.getJSONArray("aliases")
@@ -124,7 +159,6 @@ class BookVoiceCastStore @Inject constructor(
                 null
             }
         }
-    }
 
     /**
      * Ghi qua file tạm rồi đổi tên, để bị tắt giữa chừng không làm mất bảng cũ.
@@ -160,5 +194,16 @@ class BookVoiceCastStore @Inject constructor(
      * @return Đường dẫn file.
      */
     private fun fileOf(bookId: String): File =
-        File(File(context.filesDir, "voice_cast"), URLEncoder.encode(bookId, "UTF-8") + ".json")
+        File(folder(), URLEncoder.encode(bookId, "UTF-8") + EXTENSION)
+
+    /**
+     * Thư mục chứa bảng của mọi sách.
+     *
+     * @return Thư mục, có thể chưa tồn tại.
+     */
+    private fun folder(): File = File(context.filesDir, "voice_cast")
+
+    private companion object {
+        const val EXTENSION = ".json"
+    }
 }

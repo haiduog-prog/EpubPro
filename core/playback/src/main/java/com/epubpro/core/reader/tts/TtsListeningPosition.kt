@@ -1,6 +1,7 @@
 package com.epubpro.core.reader.tts
 
 import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.SentenceKey
 import com.epubpro.domain.model.TtsChunk
 
 /**
@@ -11,16 +12,18 @@ import com.epubpro.domain.model.TtsChunk
  * @property paragraphIndex Chỉ số đoạn EPUB/TTS, cùng cách đánh số với Reader.
  * @property paragraphFraction Phần của đoạn đã đọc xong (`0f..1f`).
  * @property chapterFraction Phần của chương đã đọc xong, luôn nhỏ hơn `1f`.
+ * @property sentenceKey Dấu vết của câu đang đọc, để máy khác tìm lại đúng câu.
  */
 data class TtsListeningPosition(
     val bookId: String,
     val chapterIndex: Int,
     val paragraphIndex: Int,
     val paragraphFraction: Float,
-    val chapterFraction: Float
+    val chapterFraction: Float,
+    val sentenceKey: String? = null
 ) {
     /** Chỗ này dưới dạng một điểm trong sách, để lưu lại. */
-    val point: BookPoint get() = BookPoint(chapterIndex, paragraphIndex, paragraphFraction)
+    val point: BookPoint get() = BookPoint(chapterIndex, paragraphIndex, paragraphFraction, sentenceKey)
 
     /**
      * Tính tiến độ cả sách tại chỗ đang nghe.
@@ -71,7 +74,8 @@ data class TtsListeningPosition(
                 chapterIndex = chapterIndex,
                 paragraphIndex = current.paragraphIndex.coerceAtLeast(0),
                 paragraphFraction = fractionOf(paragraphBefore, paragraphTotal),
-                chapterFraction = fractionOf(chapterBefore, chapterTotal)
+                chapterFraction = fractionOf(chapterBefore, chapterTotal),
+                sentenceKey = SentenceKey.of(chunks.map { it.text }, currentIndex)
             )
         }
 

@@ -9,11 +9,13 @@ import kotlin.math.abs
  * @property chapterIndex Chỉ số chương, đếm từ 0.
  * @property paragraphIndex Chỉ số đoạn trong chương, cùng cách đánh số với màn đọc.
  * @property paragraphFraction Phần của đoạn đã qua (`0f..1f`).
+ * @property sentenceKey Dấu vết của câu ở chỗ đó ([SentenceKey]), `null` khi không rõ; dùng khi số đoạn không còn khớp.
  */
 data class BookPoint(
     val chapterIndex: Int,
     val paragraphIndex: Int,
-    val paragraphFraction: Float = 0f
+    val paragraphFraction: Float = 0f,
+    val sentenceKey: String? = null
 ) {
     /**
      * Đổi sang vị trí mà màn đọc EPUB dùng để mở lại đúng chỗ.

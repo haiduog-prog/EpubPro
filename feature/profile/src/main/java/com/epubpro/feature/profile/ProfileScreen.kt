@@ -97,6 +97,16 @@ fun ProfileScreen(
         onUpdateClick = viewModel::onUpdateRowClick,
         onLogoutClick = { showLogoutConfirmDialog = true },
         appLockSection = { AppLockSettingsSection(manager = viewModel.appLockManager) },
+        librarySyncSection = {
+            val syncStatus by viewModel.librarySync.status.collectAsStateWithLifecycle()
+            LibrarySyncSection(
+                status = syncStatus,
+                onEnabledChange = viewModel.librarySync::setEnabled,
+                onSyncNow = { viewModel.librarySync.requestSync(isUserRequest = true) },
+                onLogin = onNavigateToLogin,
+                onUseCurrentAccount = viewModel.librarySync::useDataForCurrentAccount
+            )
+        },
         libraryBackupSection = { LibraryBackupSection(viewModel.libraryBackupManager, viewModel.libraryAutoBackup) }
     )
 

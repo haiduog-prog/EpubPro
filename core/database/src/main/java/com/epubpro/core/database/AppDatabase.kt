@@ -7,6 +7,7 @@ import com.epubpro.core.database.dao.AiRuleDao
 import com.epubpro.core.database.dao.BookBibleDao
 import com.epubpro.core.database.dao.BookDao
 import com.epubpro.core.database.dao.BookmarkDao
+import com.epubpro.core.database.dao.LibrarySyncDao
 import com.epubpro.core.database.dao.ListeningPlaceDao
 import com.epubpro.core.database.dao.SearchDao
 import com.epubpro.core.database.dao.WebNovelChapterDao
@@ -26,9 +27,12 @@ import com.epubpro.core.database.entity.*
         BookBibleSnapshotEntity::class,
         BookBibleTimelineEntity::class,
         WebNovelChapterEntity::class,
-        ListeningPlaceEntity::class
+        ListeningPlaceEntity::class,
+        SyncItemEntity::class,
+        SyncBookKeyEntity::class,
+        ListeningOfferEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,4 +48,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     /** @return DAO chỗ nghe dở của từng sách. */
     abstract fun listeningPlaceDao(): ListeningPlaceDao
+
+    /** @return DAO sổ đồng bộ giữa các máy. */
+    abstract fun librarySyncDao(): LibrarySyncDao
 }

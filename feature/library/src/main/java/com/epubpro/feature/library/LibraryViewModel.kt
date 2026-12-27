@@ -42,9 +42,13 @@ import com.epubpro.core.storage.worker.ScannedBookImportScheduler
 import com.epubpro.core.storage.worker.ScannedBookImportWorker
 import com.epubpro.core.storage.worker.ScannedBookTooManyPagesException
 import com.epubpro.domain.model.Book
+import com.epubpro.domain.model.BookPoint
+import com.epubpro.domain.model.ChapterDescriptor
+import com.epubpro.domain.model.ChapterNumberNormalizer
 import com.epubpro.domain.model.ImportJobStatus
 import com.epubpro.domain.model.LibrarySort
 import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookRepository
@@ -60,6 +64,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.withContext
 
@@ -98,6 +103,23 @@ internal val BookItemUiState.readingStatus: LibraryFilter
         progressPercentage > 0f || currentChapter > 0 -> LibraryFilter.READING
         else -> LibraryFilter.UNREAD
     }
+
+/**
+ * Đổi chỗ nghe của sách đã tải sang phiên nghe online của cùng truyện.
+ *
+ * @param place Chỗ nghe theo chương của file EPUB.
+ * @param novelId Mã truyện trên máy chủ.
+ * @param chapters Các chương của file EPUB.
+ * @return Chỗ nghe theo số chương trên máy chủ. Bản online chia đoạn khác nên chỉ giữ dấu vết câu.
+ */
+internal fun onlinePlaceOf(place: ListeningPlace, novelId: String, chapters: List<ChapterDescriptor>): ListeningPlace {
+    val number = ChapterNumberNormalizer.toCanonicalChapterNumber(chapters, place.point.chapterIndex, novelId)
+    return place.copy(
+        bookId = OnlineBookId.of(novelId),
+        point = BookPoint(number - 1, paragraphIndex = 0, sentenceKey = place.point.sentenceKey),
+        sleepTimerStart = null
+    )
+}
 
 /**
  * Ghép sách với tiến độ mới nhất của nó, dù là đọc hay nghe.
@@ -842,6 +864,7 @@ class LibraryViewModel @Inject constructor(
             ttsWidgetStateStore.saveState(TtsWidgetState())
             broadcastTtsWidgetStateChanged(context)
         }
+        keepListeningForOnline(book)
         epubEngine.deleteBookCache(book.filePath)
         snapshotStore.deleteSnapshot(book.id)
         storageManager.deleteBookFile(book.filePath)
@@ -852,8 +875,6 @@ class LibraryViewModel @Inject constructor(
         convertDictionaryStore.clearBook(book.id)
         listeningHistoryStore.clear(book.id)
         listeningPlaces.delete(book.id)
-        bookVoiceCastStore.clear(book.id)
-        bookVoiceProfileStore.remove(book.id)
         readerPreferences.updateFilterPreferences { it.withoutBook(book.id) }
         dismissedSuggestionStore.clear(book.id)
         comicTranslationStore.clearBook(book.id)
@@ -871,6 +892,41 @@ class LibraryViewModel @Inject constructor(
             onlineComicProgressStore.clearComicKey(comicKey)
         }
         bookRepository.deleteBook(book.id)
+        // Xóa sau khi sách đã rời kệ, kẻo đồng bộ chen giữa hiểu là người dùng bỏ giọng riêng và xóa cả ở máy khác.
+        bookVoiceCastStore.clear(book.id)
+        bookVoiceProfileStore.remove(book.id)
+    }
+
+    /**
+     * Chép chỗ nghe, giọng riêng và nhân vật của sách sang phiên nghe online của cùng truyện, để xóa bản tải về không
+     * làm mất khi nghe online, và đồng bộ không gửi chỗ nghe online cũ hơn đè lên máy khác.
+     *
+     * @param book Sách sắp xóa, file còn trên máy.
+     */
+    private suspend fun keepListeningForOnline(book: Book) {
+        val novelId = book.onlineNovelId?.takeIf { it.isNotBlank() } ?: return
+        val onlineId = OnlineBookId.of(novelId)
+        val place = listeningPlaces.get(book.id)
+        if (place != null && place.updatedAt > (listeningPlaces.get(onlineId)?.updatedAt ?: 0L)) {
+            try {
+                val chapters = epubEngine.extractChapterHeaders(storageManager.getBookFile(book.filePath))
+                    .map { ChapterDescriptor(it.index, it.title, it.entryName, it.countsAsServerChapter) }
+                if (chapters.isNotEmpty()) listeningPlaces.save(onlinePlaceOf(place, novelId, chapters))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // File hỏng thì bỏ chỗ nghe online cũ; lần đồng bộ sau lấy lại từ máy chủ.
+                listeningPlaces.delete(onlineId)
+            }
+        }
+        val profile = bookVoiceProfileStore.profiles.value[book.id]
+        if (profile != null) bookVoiceProfileStore.put(onlineId, profile) else bookVoiceProfileStore.remove(onlineId)
+        val cast = bookVoiceCastStore.read(book.id)
+        try {
+            if (cast.isNotEmpty()) bookVoiceCastStore.write(onlineId, cast)
+        } catch (_: IOException) {
+            // Hết dung lượng thì vẫn phải xóa được sách.
+        }
     }
 
     /**
