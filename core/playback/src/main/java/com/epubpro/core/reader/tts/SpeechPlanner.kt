@@ -85,7 +85,11 @@ object SpeechPlanner {
         val characterVoice = characterVoice(displaySentences, previousDisplayParagraph, cast, settings)
         val dialogueVoice = characterVoice
             ?: if (isFemaleSpeaker(narration, leadsDialogue)) femaleVoice ?: commonVoice else commonVoice
-        val emotion = if (settings.readsWithEmotion) emotionTag(narration) else null
+        val emotions = if (settings.readsWithEmotion) {
+            emotionTags(paragraph, dialogue, previousParagraph)
+        } else {
+            emptyMap()
+        }
 
         val parts = ArrayList<TtsSpeechPart>()
         var isSpecial = false
@@ -95,17 +99,19 @@ object SpeechPlanner {
             if (from >= to) return@forEach
             var raw = paragraph.substring(from, to).trim()
             if (segment.followsDialogue) raw = raw.replaceFirst(LEADING_PUNCTUATION, "")
-            val cleaned = SpokenTextCleaner.clean(raw)
-            if (cleaned.isEmpty()) return@forEach
+            val opensDialogue = segment.isDialogue && segment.start >= sentenceStart
+            val sound = if (settings.readsWithEmotion && opensDialogue) writtenSound(raw) else null
+            val cleaned = SpokenTextCleaner.clean(sound?.second ?: raw)
+            val tag = sound?.first ?: emotions[segment.start].takeIf { opensDialogue && cleaned.isNotEmpty() }
+            if (cleaned.isEmpty() && tag == null) return@forEach
 
-            val tag = emotion.takeIf { segment.start == dialogue.first().first && segment.start >= sentenceStart }
             val voiceId = dialogueVoice.takeIf { segment.isDialogue }
             if (voiceId != null || tag != null) isSpecial = true
             val previous = parts.lastOrNull()
             if (previous != null && tag == null && previous.voiceId == voiceId) {
                 parts[parts.lastIndex] = previous.copy(text = "${previous.text} $cleaned")
             } else {
-                parts += TtsSpeechPart(if (tag == null) cleaned else "$tag $cleaned", voiceId)
+                parts += TtsSpeechPart(listOfNotNull(tag, cleaned.ifEmpty { null }).joinToString(" "), voiceId)
             }
         }
         return if (isSpecial) parts else emptyList()
@@ -493,21 +499,137 @@ object SpeechPlanner {
         isLetterOrDigit() || Character.getType(this) == Character.NON_SPACING_MARK.toInt()
 
     /**
-     * Chọn thẻ cảm xúc theo dấu hiệu xuất hiện sớm nhất trong lời dẫn.
+     * Chọn thẻ cảm xúc cho từng lời thoại, chỉ theo lời dẫn nói về chính người nói câu đó. Không chắc thì bỏ qua.
      *
-     * @param narration Lời dẫn đã chuẩn hóa.
-     * @return `[cười]`, `[thở dài]`, `[hắng giọng]`, hoặc `null` khi không có dấu hiệu.
+     * Lời dẫn đứng sau thuộc về lời thoại ngay trước nó ("“…” Hắn cười."), trừ khi nó kết thúc bằng `:` để mở ra lời
+     * thoại kế tiếp.
+     *
+     * @param paragraph Cả đoạn.
+     * @param dialogue Các khoảng lời thoại của đoạn, không rỗng.
+     * @param previousParagraph Các câu của đoạn liền trước.
+     * @return Thẻ theo vị trí bắt đầu của lời thoại.
      */
-    private fun emotionTag(narration: String): String? = EMOTION_CUES
-        .mapNotNull { cue ->
-            val match = cue.pattern.findAll(narration).firstOrNull { match ->
-                val before = WORD_BEFORE.find(narration.substring(0, match.range.first))?.groupValues?.get(1)
-                before !in cue.negations
-            }
-            match?.let { it.range.first to cue.tag }
+    private fun emotionTags(
+        paragraph: String,
+        dialogue: List<IntRange>,
+        previousParagraph: List<String>
+    ): Map<Int, String> {
+        val narrationBetween = { from: Int, to: Int ->
+            Normalizer.normalize(paragraph.substring(from, to), Normalizer.Form.NFC).lowercase(Locale.ROOT).trim()
         }
-        .minByOrNull { it.first }
-        ?.second
+        val hasNarration = segments(paragraph.length, dialogue).any { segment ->
+            !segment.isDialogue && paragraph.substring(segment.start, segment.end).any { it.isLetter() }
+        }
+        val result = HashMap<Int, String>()
+        dialogue.forEachIndexed { position, range ->
+            val before = if (hasNarration) {
+                narrationBetween(if (position == 0) 0 else dialogue[position - 1].last + 1, range.first)
+            } else if (position == 0) {
+                narrationOf(paragraph, dialogue, previousParagraph).trim()
+            } else {
+                ""
+            }
+            val after = narrationBetween(
+                range.last + 1,
+                dialogue.getOrNull(position + 1)?.first ?: paragraph.length
+            )
+            val trailing = trailingSentence(after)
+            val leads = before.endsWith(':') ||
+                (position == 0 && (before.endsWith(',') || trailing == null || !SPEECH_VERB.containsMatchIn(trailing)))
+            val tag = if (leads && before.any { it.isLetter() }) {
+                speakerEmotion(before.split(SENTENCE_BREAK).last { part -> part.any { it.isLetter() } }, isLead = true)
+            } else {
+                trailing?.let { speakerEmotion(it, isLead = false) }
+            }
+            if (tag != null) result[range.first] = tag
+        }
+        return result
+    }
+
+    /**
+     * Lấy câu lời dẫn nói về lời thoại đứng ngay trước nó.
+     *
+     * @param narration Lời dẫn sau lời thoại, đã chuẩn hóa.
+     * @return Câu đầu của lời dẫn, hoặc `null` khi không có hoặc câu đó mở ra lời thoại kế tiếp.
+     */
+    private fun trailingSentence(narration: String): String? {
+        val sentences = narration.split(SENTENCE_BREAK).filter { part -> part.any { it.isLetter() } }
+        return sentences.firstOrNull()?.takeUnless { sentences.size == 1 && narration.endsWith(':') }
+    }
+
+    /**
+     * Tìm cảm xúc của người nói trong một câu lời dẫn. Chỉ xét mệnh đề nói sát lời thoại cùng những mệnh đề chắc chắn
+     * chung chủ ngữ với nó, để tiếng cười của người khác không rơi vào lời thoại này.
+     *
+     * @param sentence Một câu lời dẫn đã chuẩn hóa.
+     * @param isLead `true` khi câu đứng trước lời thoại.
+     * @return Thẻ cảm xúc, hoặc `null` khi không có hay không chắc.
+     */
+    private fun speakerEmotion(sentence: String, isLead: Boolean): String? {
+        val clauses = sentence.split(CLAUSE_BREAK)
+            .map { it.replace(LEADING_PUNCTUATION, "") }
+            .filter { clause -> clause.any { it.isLetter() } }
+        val isVoiced = { clause: String ->
+            !LISTENING_CLAUSE.containsMatchIn(clause) &&
+                (SPEECH_VERB.containsMatchIn(clause) || EMOTION_CUES.any { it.pattern.containsMatchIn(clause) })
+        }
+        val speech = if (isLead) clauses.indexOfLast(isVoiced) else clauses.indexOfFirst(isVoiced)
+        if (speech < 0) return null
+        if (isLead) {
+            if (!clauses.drop(speech + 1).all(::keepsSubject)) return null
+        } else if (clauses.take(speech).any { HEARING.containsMatchIn(it) }) {
+            // "“…” Nghe vậy, nàng cười": người cười là người nghe.
+            return null
+        }
+        var first = speech
+        while (first > 0 && keepsSubject(clauses[first])) first--
+        var last = speech
+        while (last < clauses.lastIndex && keepsSubject(clauses[last + 1])) last++
+        return clauses.subList(first, last + 1).firstNotNullOfOrNull(::emotionTag)
+    }
+
+    /**
+     * Cho biết mệnh đề có chắc chắn dùng lại chủ ngữ của mệnh đề trước hay không ("hắn thở dài, lắc đầu nói").
+     *
+     * @param clause Mệnh đề đã chuẩn hóa.
+     * @return `true` khi mệnh đề mở đầu ngay bằng động từ nói hoặc cử chỉ quen thuộc.
+     */
+    private fun keepsSubject(clause: String): Boolean =
+        SUBJECTLESS_SPEECH.containsMatchIn(clause) || SUBJECTLESS_GESTURE.containsMatchIn(clause)
+
+    /**
+     * Đọc cảm xúc của một mệnh đề, bỏ câu phủ định và kiểu cười không thành tiếng vui như "cười lạnh".
+     *
+     * @param clause Mệnh đề đã chuẩn hóa.
+     * @return Thẻ cảm xúc, hoặc `null` khi không có.
+     */
+    private fun emotionTag(clause: String): String? {
+        if (LISTENING_CLAUSE.containsMatchIn(clause)) return null
+        // "không khỏi thở dài" là có thở dài, phải bỏ đi trước khi xét chữ "không".
+        val text = clause.replace(COULD_NOT_HELP, " ")
+        return EMOTION_CUES.firstOrNull { cue ->
+            val match = cue.pattern.find(text) ?: return@firstOrNull false
+            val before = text.substring(0, match.range.first)
+            val after = text.substring(match.range.last + 1)
+            !OTHER_ACTOR.containsMatchIn(before) &&
+                !STOPPED.containsMatchIn(before) &&
+                cue.notBefore?.containsMatchIn(before) != true &&
+                cue.notAfter?.containsMatchIn(after) != true
+        }?.tag
+    }
+
+    /**
+     * Đổi tiếng cười, thở dài, ho viết thành chữ ở đầu lời thoại ("Ha ha, tốt lắm") sang thẻ cảm xúc.
+     *
+     * @param speech Phần lời thoại, tính từ dấu mở.
+     * @return Thẻ kèm phần còn lại đã bỏ chữ mô phỏng, hoặc `null` khi lời thoại không mở đầu như vậy.
+     */
+    private fun writtenSound(speech: String): Pair<String, String>? {
+        val normalized = Normalizer.normalize(speech, Normalizer.Form.NFC)
+        return WRITTEN_SOUNDS.firstNotNullOfOrNull { (pattern, tag) ->
+            pattern.find(normalized)?.let { tag to normalized.substring(it.range.last + 1) }
+        }
+    }
 
     /**
      * Đếm số từ có chữ hoặc số.
@@ -523,9 +645,15 @@ object SpeechPlanner {
      *
      * @property tag Thẻ VieNeu.
      * @property pattern Cụm từ cho thấy cảm xúc.
-     * @property negations Từ đứng ngay trước làm dấu hiệu mất hiệu lực.
+     * @property notBefore Nếu khớp phần mệnh đề đứng trước thì dấu hiệu mất hiệu lực.
+     * @property notAfter Nếu khớp phần mệnh đề đứng sau thì dấu hiệu mất hiệu lực.
      */
-    private class EmotionCue(val tag: String, val pattern: Regex, val negations: Set<String> = emptySet())
+    private class EmotionCue(
+        val tag: String,
+        val pattern: Regex,
+        val notBefore: Regex? = null,
+        val notAfter: Regex? = null
+    )
 
     /**
      * Tạo regex khớp một trong các cụm từ theo ranh giới từ Unicode.
@@ -547,7 +675,6 @@ object SpeechPlanner {
     /** "Nghe nàng nói, hắn đáp": mệnh đề đầu nhắc người vừa nói xong, không phải người sắp nói. */
     private val LISTENING_CLAUSE = Regex("""^\s*(?:nghe|thấy|khi|lúc|đợi|chờ|sau khi)(?![\p{L}\p{M}])""")
     private val WHITESPACE = Regex("""\s+""")
-    private val WORD_BEFORE = Regex("""([\p{L}\p{M}]+)\s+$""")
 
     private const val SPEECH_VERBS =
         "nói|hỏi|đáp|trả lời|kêu|gọi|quát|hét|thì thầm|lẩm bẩm|cười|than|thở dài|mắng|bảo|lên tiếng|" +
@@ -588,19 +715,42 @@ object SpeechPlanner {
             """(?:nàng|cô ta|cô ấy|cô gái|cô|bà ta|bà|thiếu nữ|nữ tử)(?![\p{L}\p{M}\p{N}])"""
     )
 
+    private val SENTENCE_BREAK = Regex("""[.!?…\n]+""")
+    /** Cử chỉ mở đầu mệnh đề khi chủ ngữ đã nêu ở mệnh đề trước. */
+    private val SUBJECTLESS_GESTURE = Regex(
+        """^\s*(?:(?:rồi|liền|khẽ|lại|mới|và|bèn|đột nhiên|bỗng|nhẹ nhàng|lạnh lùng)\s+)*""" +
+            """(?:lắc đầu|gật đầu|cúi đầu|ngẩng đầu|quay|xoay|nhìn|bước|đưa tay|giơ tay|xua tay|phất tay|khoát tay|""" +
+            """chắp tay|vỗ|nhún vai|đứng dậy|ngồi xuống|thấp giọng|trầm giọng|nhẹ giọng|nghiêm giọng|cao giọng|""" +
+            """hắng giọng|ho)(?![\p{L}\p{M}\p{N}])"""
+    )
+    private val COULD_NOT_HELP = words(
+        "không khỏi|không nhịn được|nhịn không được|không nhịn nổi|nhịn không nổi|không kìm được|không nén được|" +
+            "không kiềm được"
+    )
+    private val STOPPED = words("đừng|thu|tắt|ngừng|dừng|ngưng|nín|nhịn|thôi|hết")
+    /** Tiếng cười, thở dài, ho viết thành chữ. Âm lặp phải viết thường để không nhầm với tên như "Hà Hà". */
+    private val WRITTEN_SOUNDS = listOf(
+        """(?:[Hh]a(?:[\s,.…!~-]*ha)+|[Hh]à(?:[\s,.…!~-]*hà)+|[Hh]e(?:[\s,.…!~-]*he)+|[Hh]ì(?:[\s,.…!~-]*hì)+|""" +
+            """[Hh]i(?:[\s,.…!~-]*hi)+|[Kk]hà(?:[\s,.…!~-]*khà)+)""" to "[cười]",
+        """[Hh]a+i*z+""" to "[thở dài]",
+        """[Kk]hụ(?:[\s,.…!~-]*khụ)*""" to "[hắng giọng]"
+    ).map { (sound, tag) ->
+        Regex("""^[\s\p{P}]*$sound(?![\p{L}\p{M}\p{N}])[\s,.…!?~-]*""") to tag
+    }
+
     private val EMOTION_CUES = listOf(
         EmotionCue(
             tag = "[cười]",
             pattern = words("cười"),
-            negations = setOf(
-                "mỉm", "nụ", "buồn", "nực", "chê", "trò", "nhịn", "không", "chẳng", "đừng", "đáng", "tươi"
+            notBefore = Regex(
+                """(?<![\p{L}\p{M}])(?:mỉm|nụ|buồn|nực|chê|trò|đáng|tươi|lạnh|khổ|nhạt|gượng|vẻ|nét|ý|như|mép|môi)\s+$"""
+            ),
+            notAfter = words(
+                "lạnh|lạnh lùng|khổ|gằn|nhạt|nhạo|gượng|mỉa|khẩy|khinh|chua|chát|đắng|buồn|thảm|trừ|thầm|tươi|tủm|" +
+                    "mỉm|tà|gian|âm hiểm|nham hiểm|quỷ dị|dữ tợn|không nổi|không ra|không được"
             )
         ),
-        EmotionCue(
-            tag = "[thở dài]",
-            pattern = words("thở dài|than thở"),
-            negations = setOf("không", "chẳng", "đừng")
-        ),
-        EmotionCue(tag = "[hắng giọng]", pattern = words("hắng giọng|ho khan|ho nhẹ"))
+        EmotionCue(tag = "[thở dài]", pattern = words("thở dài|than thở|thở ra một hơi")),
+        EmotionCue(tag = "[hắng giọng]", pattern = words("hắng giọng|ho khan|ho nhẹ|ho khụ khụ|ho khù khụ"))
     )
 }

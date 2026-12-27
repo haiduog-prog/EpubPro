@@ -19,8 +19,19 @@ class ReaderJsBridge(
     private val onAdjacentChapterCommittedListener: (direction: Int) -> Unit = {},
     private val onReaderLayoutReadyListener: (loadGeneration: Int) -> Unit = {},
     private val onHighlightTappedListener: (highlightId: String) -> Unit = {},
+    private val onLinkTappedListener: (href: String) -> Unit = {},
     private val onAutoScrollFinishedListener: () -> Unit = {}
 ) {
+    /**
+     * Báo người đọc vừa chạm vào một liên kết `<a href="...">` trong trang sách.
+     *
+     * @param href Giá trị thuộc tính `href` thô của liên kết.
+     */
+    @JavascriptInterface
+    fun onLinkTapped(href: String) {
+        onLinkTappedListener(href)
+    }
+
     /**
      * Báo người đọc vừa chạm vào một đoạn đã tô.
      *

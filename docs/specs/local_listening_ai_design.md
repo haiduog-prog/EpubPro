@@ -66,12 +66,17 @@ tên riêng: không rõ.
 Nữ thì dùng `femaleDialogueVoiceId ?: dialogueVoiceId`; còn lại dùng `dialogueVoiceId`. Hai giọng độc lập: chỉ đặt giọng nữ thì
 lời thoại không rõ là nữ vẫn đọc bằng giọng người dẫn.
 
-Cảm xúc (`readsWithEmotion`): thẻ đặt ở đầu phần lời thoại **đầu tiên** của đoạn, tối đa một thẻ mỗi đoạn; không có lời thoại
-thì không có thẻ. Xét cùng lời dẫn như trên:
-- `[cười]`: "cười", trừ khi liền trước là mỉm, nụ, buồn, nực, chê, trò, nhịn, không, chẳng, đừng, đáng, tươi;
-- `[thở dài]`: "thở dài", "than thở", trừ khi liền trước là không, chẳng, đừng;
-- `[hắng giọng]`: "hắng giọng", "ho khan", "ho nhẹ".
-Nhiều dấu hiệu thì lấy cái xuất hiện trước. Chỉ áp dụng cho giọng VieNeu.
+Cảm xúc (`readsWithEmotion`): mỗi lời thoại có tối đa một thẻ, đặt ở đầu lời thoại; không có lời thoại thì không có thẻ.
+Không chắc thì không gắn thẻ.
+
+- Chữ mô phỏng ở đầu lời thoại ("Ha ha", "Haizz", "Khụ khụ") được thay bằng thẻ. Âm lặp viết hoa ("Hà Hà") coi là tên.
+- Nếu không có, xét lời dẫn của chính lời thoại đó: câu dẫn ngay trước (kết thúc bằng `:`), hoặc câu dẫn đầu tiên ngay sau.
+  Chỉ xét mệnh đề nói và những mệnh đề chắc chắn chung chủ ngữ với nó.
+- `[cười]`: "cười", trừ câu phủ định và các kiểu cười lạnh, khổ, gằn, nhạt, mỉm...
+- `[thở dài]`: "thở dài", "than thở", "thở ra một hơi".
+- `[hắng giọng]`: "hắng giọng", "ho khan", "ho nhẹ", "ho khụ khụ".
+
+Model chỉ có ba tiếng này; không đổi được giọng theo giận, buồn hay thì thầm. Chỉ áp dụng cho giọng VieNeu.
 
 Mỗi phần chạy qua `SpokenTextCleaner.clean`; phần không còn chữ để đọc thì bỏ. Bỏ dấu câu và khoảng trắng thừa ở đầu phần lời
 dẫn sau ngoặc (`, hắn nói` → `hắn nói`). Hai phần liền nhau cùng giọng và không có thẻ ở giữa thì gộp.
@@ -91,7 +96,7 @@ Bỏ qua hoàn toàn khi không có giọng thoại dùng được và cảm xú
 ### Màn Cài đặt âm thanh
 
 Thẻ mới "Giọng cho lời thoại" ngay dưới thẻ giọng đọc, chỉ hiện khi dùng giọng VieNeu. Có hai ô chọn (giọng lời thoại, giọng
-lời thoại nữ), mỗi ô có lựa chọn "Giống giọng người dẫn" / "Giống giọng lời thoại"; công tắc "Đọc có cảm xúc"; nút "Nghe thử đoạn
+lời thoại nữ), mỗi ô có lựa chọn "Giống giọng người dẫn" / "Giống giọng lời thoại"; công tắc "Tiếng cười, thở dài"; nút "Nghe thử đoạn
 hội thoại" phát một đoạn mẫu qua đúng `SpeechPlanner`. Danh sách giọng chỉ gồm giọng cùng loại đang chọn.
 
 ## B. "Trước đó có gì?"

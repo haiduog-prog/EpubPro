@@ -4,11 +4,10 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -19,44 +18,46 @@ import javax.inject.Singleton
 import kotlin.math.roundToInt
 
 /**
- * Nạp model VietOCR (ONNX, đóng gói trong `assets/vietocr`) để nhận dạng lại từng dòng chữ tiếng Việt
- * mà ML Kit đã tìm được: ML Kit định vị dòng tốt nhưng hay sai dấu, VietOCR đọc dấu chính xác hơn nhiều.
+ * Nạp model VietOCR (ONNX, tải theo yêu cầu bởi [VietOcrModelDownloader]) để nhận dạng lại từng dòng chữ
+ * tiếng Việt mà ML Kit đã tìm được: ML Kit định vị dòng tốt nhưng hay sai dấu, VietOCR đọc dấu chính xác hơn nhiều.
  *
- * Model được chép một lần ra bộ nhớ trong để ONNX Runtime đọc trực tiếp từ file thay vì giữ cả mảng byte
- * trên heap Java.
+ * Model được lưu trên bộ nhớ trong để ONNX Runtime đọc trực tiếp từ file thay vì giữ cả mảng byte
+ * trên heap Java, đồng thời giữ APK cài đặt gọn nhẹ.
  */
 @Singleton
 class VietOcrEngine @Inject constructor(
-    @ApplicationContext private val context: Context
+    private val modelDownloader: VietOcrModelDownloader
 ) {
 
     /**
-     * Mở phiên nhận dạng cho một lượt quét; phiên giữ ~40 MiB model nên cần [Closeable.close] khi xong.
+     * Đảm bảo model đã được tải về máy rồi mở phiên nhận dạng cho một lượt quét.
+     * Phiên giữ ~40 MiB model nên cần [Closeable.close] khi xong.
      *
-     * @return Phiên nhận dạng, hoặc `null` nếu không nạp được model (khi đó chỉ dùng kết quả ML Kit).
+     * @param onDownloadProgress Callback báo phần trăm tải model (`0..100`) nếu máy chưa có sẵn.
+     * @return Phiên nhận dạng, hoặc `null` nếu không tải/nạp được model (khi đó vẫn dùng được kết quả ML Kit).
+     */
+    suspend fun prepareAndOpenSessionOrNull(
+        onDownloadProgress: suspend (percent: Int) -> Unit = {}
+    ): VietOcrSession? = try {
+        val modelDir = modelDownloader.ensureModelsReady(onDownloadProgress)
+        openSessionFromDir(modelDir)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: IOException) {
+        Log.w(TAG, "Không tải được model VietOCR, tạm dùng chữ ML Kit", error)
+        null
+    } catch (error: OrtException) {
+        Log.w(TAG, "Không nạp được model VietOCR", error)
+        null
+    }
+
+    /**
+     * Mở phiên nhận dạng nếu model đã có sẵn trên máy (không tải mạng).
+     *
+     * @return Phiên nhận dạng, hoặc `null` nếu model chưa được tải hoặc nạp thất bại.
      */
     fun openSessionOrNull(): VietOcrSession? = try {
-        val modelDir = prepareModelFiles()
-        val vocab = VietOcrVocab(File(modelDir, VOCAB_FILE).readText(Charsets.UTF_8))
-        val environment = OrtEnvironment.getEnvironment()
-        val options = OrtSession.SessionOptions().apply {
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_THREADS))
-        }
-        val encoder = try {
-            environment.createSession(File(modelDir, ENCODER_FILE).absolutePath, options)
-        } catch (error: Throwable) {
-            runCatching { options.close() }
-            throw error
-        }
-        val decoder = try {
-            environment.createSession(File(modelDir, DECODER_FILE).absolutePath, options)
-        } catch (error: Throwable) {
-            runCatching { encoder.close() }
-            runCatching { options.close() }
-            throw error
-        }
-        VietOcrSession(environment, options, encoder, decoder, vocab)
+        modelDownloader.readyDirOrNull()?.let(::openSessionFromDir)
     } catch (error: IOException) {
         Log.w(TAG, "Không chuẩn bị được model VietOCR", error)
         null
@@ -66,40 +67,38 @@ class VietOcrEngine @Inject constructor(
     }
 
     /**
-     * Chép model từ assets ra `noBackupFilesDir/vietocr/<phiên bản>` nếu chưa có, xóa phiên bản cũ.
+     * Khởi tạo phiên ONNX Runtime từ thư mục chứa đủ 3 file model và bảng ký tự.
      *
-     * @return Thư mục chứa file model.
-     * @throws IOException Nếu đọc assets hoặc ghi file thất bại.
+     * @param modelDir Thư mục model đã xác thực.
+     * @return Phiên VietOCR sẵn sàng nhận dạng.
+     * @throws IOException Nếu đọc file bảng ký tự thất bại.
+     * @throws OrtException Nếu ONNX Runtime không mở được session.
      */
-    private fun prepareModelFiles(): File = synchronized(this) {
-        val root = File(context.noBackupFilesDir, ROOT_DIR)
-        val target = File(root, MODEL_VERSION)
-        root.listFiles()?.filter { it.name != MODEL_VERSION }?.forEach { it.deleteRecursively() }
-        if (!target.isDirectory && !target.mkdirs()) throw IOException("Không tạo được thư mục model")
-        for (name in MODEL_FILES) {
-            val file = File(target, name)
-            if (file.isFile && file.length() > 0) continue
-            val partial = File(target, "$name.part")
-            context.assets.open("$ROOT_DIR/$name").use { input ->
-                partial.outputStream().use { output -> input.copyTo(output) }
-            }
-            if (!partial.renameTo(file)) {
-                partial.delete()
-                throw IOException("Không lưu được file model")
-            }
+    private fun openSessionFromDir(modelDir: File): VietOcrSession {
+        val vocab = VietOcrVocab(File(modelDir, VietOcrModelDownloader.VOCAB_FILE).readText(Charsets.UTF_8))
+        val environment = OrtEnvironment.getEnvironment()
+        val options = OrtSession.SessionOptions().apply {
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_THREADS))
         }
-        target
+        val encoder = try {
+            environment.createSession(File(modelDir, VietOcrModelDownloader.ENCODER_FILE).absolutePath, options)
+        } catch (error: Throwable) {
+            runCatching { options.close() }
+            throw error
+        }
+        val decoder = try {
+            environment.createSession(File(modelDir, VietOcrModelDownloader.DECODER_FILE).absolutePath, options)
+        } catch (error: Throwable) {
+            runCatching { encoder.close() }
+            runCatching { options.close() }
+            throw error
+        }
+        return VietOcrSession(environment, options, encoder, decoder, vocab)
     }
 
     private companion object {
         const val TAG = "VietOcr"
-        const val ROOT_DIR = "vietocr"
-        /** Đổi khi thay file model trong assets để bản chép cũ bị thay thế. */
-        const val MODEL_VERSION = "2"
-        const val ENCODER_FILE = "vietocr_encoder.onnx"
-        const val DECODER_FILE = "vietocr_decoder.onnx"
-        const val VOCAB_FILE = "vietocr_vocab.txt"
-        val MODEL_FILES = listOf(ENCODER_FILE, DECODER_FILE, VOCAB_FILE)
         const val MAX_THREADS = 4
     }
 }

@@ -16,6 +16,10 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.R as ReaderR
 import com.epubpro.core.reader.filter.ContentSanitizer
@@ -42,6 +46,7 @@ import com.epubpro.core.storage.TtsWidgetState
 import com.epubpro.core.storage.TtsWidgetStateStore
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ReadingProgressSyncTrigger
 import com.epubpro.domain.model.SleepTimerOption
 import com.epubpro.domain.model.SleepTimerState
@@ -52,7 +57,6 @@ import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.core.storage.BookVoiceCastStore
 import com.epubpro.domain.model.TtsSpeechPart
 import com.epubpro.domain.model.normalizedForPlayback
-import com.epubpro.domain.repository.BookRepository
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -102,9 +106,6 @@ class TtsService : Service() {
 
     @Inject
     lateinit var listeningHistoryStore: ListeningHistoryStore
-
-    @Inject
-    lateinit var bookRepository: BookRepository
 
     @Inject
     lateinit var bookVoiceCastStore: BookVoiceCastStore
@@ -158,6 +159,10 @@ class TtsService : Service() {
     private var currentChapterTitle: String = ""
     private var bookId: String = ""
     private var bookTitle: String = ""
+        set(value) {
+            field = value
+            _sessionTitle.value = value
+        }
     private var bookCoverPath: String? = null
     private var author: String = ""
     private var preferAiContent: Boolean = false
@@ -485,8 +490,12 @@ class TtsService : Service() {
         isResuming: Boolean = false
     ) {
         stopPreview()
-        // Chuyển sang nghe sách khác: giữ lại chỗ đang nghe của sách cũ trước khi thay nội dung.
-        if (bookId != id) saveListeningPosition()
+        if (bookId != id) {
+            // Chuyển sang nghe sách khác: giữ lại chỗ đang nghe của sách cũ trước khi thay nội dung.
+            saveListeningPosition()
+            bookCoverPath = null
+            currentCoverBitmap = null
+        }
         ensureStartedSession()
         bubblePreferencesManager.beginNewPlaybackSession()
         invalidatePlayback()
@@ -509,6 +518,7 @@ class TtsService : Service() {
         chapterPreparation = serviceScope.async {
             runCatching {
                 chapterPlaybackCoordinator.prepare(bookId, preferAiContent)
+                chapterPlaybackCoordinator.preloadChapter(chapterIndex + 1)
             }.onFailure { error ->
                 if (error is CancellationException) throw error
             }
@@ -568,11 +578,7 @@ class TtsService : Service() {
 
         val originalChunk = chunks[currentIndex]
         preferencesManager.lastHeardAt = System.currentTimeMillis()
-        preferencesManager.saveLastTtsChunkIndex(
-            bookId,
-            currentChapterIndex,
-            originalChunk.paragraphIndex
-        )
+        rememberParagraphForReader(originalChunk.paragraphIndex)
 
         if (!audioFocusController.requestFocus()) {
             showPlaybackError(getString(R.string.tts_audio_focus_error))
@@ -590,7 +596,7 @@ class TtsService : Service() {
         notificationProgressJob?.cancel()
         saveCurrentSnapshot(currentChunkStartPositionMs)
         saveListeningPosition(isPeriodic = true)
-        historyRecorder.onSentenceStarted(bookId, currentChapterIndex, originalChunk)
+        if (!isOnlineSession) historyRecorder.onSentenceStarted(bookId, currentChapterIndex, originalChunk)
 
         val expectedIndex = currentIndex
         val expectedChapterIndex = currentChapterIndex
@@ -830,11 +836,7 @@ class TtsService : Service() {
         } else {
             0
         }
-        preferencesManager.saveLastTtsChunkIndex(
-            bookId,
-            currentChapterIndex,
-            chunks.getOrNull(currentIndex)?.paragraphIndex ?: 0
-        )
+        rememberParagraphForReader(chunks.getOrNull(currentIndex)?.paragraphIndex ?: 0)
     }
 
     /** Xoá trạng thái chịu lỗi và fallback giọng hệ thống của phiên trước. */
@@ -1144,7 +1146,7 @@ class TtsService : Service() {
      * giây đầu chương, để bấm lướt qua nhiều chương không lấp đầy lịch sử.
      */
     fun rememberListeningPlace() {
-        if (currentPlaybackPositionMs() <= RESTART_CHAPTER_AFTER_MS) return
+        if (isOnlineSession || currentPlaybackPositionMs() <= RESTART_CHAPTER_AFTER_MS) return
         val sentence = chunks.getOrNull(currentIndex) ?: return
         historyRecorder.recordNow(bookId, currentChapterIndex, sentence)
     }
@@ -1281,7 +1283,8 @@ class TtsService : Service() {
                 isRestoringSnapshot = false
                 pendingSnapshotMove = 0
                 snapshotRestoreJob = null
-                playbackSnapshotStore.clearSnapshot()
+                // Truyện online mất mạng thì chỗ nghe vẫn đúng, giữ lại để thử tiếp khi có mạng.
+                if ((error as? TtsPlaybackException)?.isRetryable != true) playbackSnapshotStore.clearSnapshot()
                 clearRestoredPlaybackData()
                 val message = playbackErrorMessage(error, R.string.tts_bubble_restore_error)
                 if (playWhenReady) {
@@ -1303,7 +1306,7 @@ class TtsService : Service() {
         isResuming: Boolean,
         expectedGeneration: Long
     ): RestoredPlayback {
-        val book = bookRepository.getBookById(snapshot.bookId)
+        val book = chapterPlaybackCoordinator.findBook(snapshot.bookId)
             ?: throw TtsPlaybackException(R.string.tts_error_book_missing)
         ensureRestoreCurrent(expectedGeneration)
         chapterPlaybackCoordinator.prepare(snapshot.bookId, snapshot.preferAiContent)
@@ -1362,9 +1365,7 @@ class TtsService : Service() {
             chapter = next
         }
 
-        val coverBitmap = withContext(Dispatchers.IO) {
-            decodeCoverBitmap(book.coverPath)
-        }
+        val coverBitmap = loadCoverBitmap(book.coverPath)
         ensureRestoreCurrent(expectedGeneration)
         return RestoredPlayback(
             book = book,
@@ -1432,7 +1433,7 @@ class TtsService : Service() {
         relativeMove: Int,
         expectedGeneration: Long
     ): ReadingWidgetProjection {
-        val book = bookRepository.getBookById(snapshot.bookId)
+        val book = chapterPlaybackCoordinator.findBook(snapshot.bookId)
             ?: error("Widget book is no longer in the library")
         ensureRestoreCurrent(expectedGeneration)
         chapterPlaybackCoordinator.prepare(snapshot.bookId, snapshot.preferAiContent)
@@ -1994,7 +1995,7 @@ class TtsService : Service() {
                     showPlaybackError(getString(R.string.tts_error_web_next_blocked))
                     return
                 }
-                chapterPlaybackCoordinator.saveBookCompletedProgress()
+                chapterPlaybackCoordinator.saveBookCompletedProgress(lastChapterIndex = nextChapterIndex - 1)
                 if (navigationGeneration != playbackGeneration) return
                 finishPlayback()
                 return
@@ -2015,11 +2016,7 @@ class TtsService : Service() {
                 currentIndex = 0
                 markListeningPositionSaved()
                 rebuildEstimatedTimeline(activeSettings.speed)
-                preferencesManager.saveLastTtsChunkIndex(
-                    bookId,
-                    currentChapterIndex,
-                    0
-                )
+                rememberParagraphForReader(0)
                 completeChapterTransition()
                 return
             }
@@ -2090,11 +2087,7 @@ class TtsService : Service() {
                 currentIndex = landingIndex
                 if (startAtBeginning) markListeningPositionSaved()
                 rebuildEstimatedTimeline(activeSettings.speed)
-                preferencesManager.saveLastTtsChunkIndex(
-                    bookId,
-                    currentChapterIndex,
-                    chunks[currentIndex].paragraphIndex
-                )
+                rememberParagraphForReader(chunks[currentIndex].paragraphIndex)
                 completeChapterTransition()
                 return
             }
@@ -2927,12 +2920,24 @@ class TtsService : Service() {
         lastListeningSaveAtElapsedMs = SystemClock.elapsedRealtime()
     }
 
+    /** `true` khi đang nghe truyện online chưa tải về: không có Reader EPUB hay lịch sử nghe để dùng lại chỗ đã nghe. */
+    private val isOnlineSession: Boolean get() = OnlineBookId.novelIdOrNull(bookId) != null
+
+    /**
+     * Nhớ đoạn đang nghe của chương để Reader EPUB nghe tiếp từ đó.
+     *
+     * @param paragraphIndex Chỉ số đoạn trong chương đang nghe.
+     */
+    private fun rememberParagraphForReader(paragraphIndex: Int) {
+        if (!isOnlineSession) preferencesManager.saveLastTtsChunkIndex(bookId, currentChapterIndex, paragraphIndex)
+    }
+
     private fun refreshBookVisuals(expectedBookId: String) {
         serviceScope.launch {
-            val book = runCatching { bookRepository.getBookById(expectedBookId) }
+            val book = runCatching { chapterPlaybackCoordinator.findBook(expectedBookId) }
                 .getOrNull()
                 ?: return@launch
-            val cover = withContext(Dispatchers.IO) { decodeCoverBitmap(book.coverPath) }
+            val cover = loadCoverBitmap(book.coverPath)
             if (bookId != expectedBookId) return@launch
             bookTitle = book.title
             bookCoverPath = book.coverPath
@@ -2940,6 +2945,33 @@ class TtsService : Service() {
             currentCoverBitmap = cover
             publishBubbleModel()
             publishWidgetState()
+        }
+    }
+
+    /**
+     * Lấy ảnh bìa cỡ nhỏ cho thông báo và bong bóng.
+     *
+     * @param coverPath Đường dẫn ảnh trên máy, hoặc URL với truyện online.
+     * @return Ảnh bìa, hoặc `null` khi không có hay không đọc được.
+     */
+    private suspend fun loadCoverBitmap(coverPath: String?): Bitmap? {
+        if (coverPath?.startsWith("http") != true) {
+            return withContext(Dispatchers.IO) { decodeCoverBitmap(coverPath) }
+        }
+        return try {
+            val request = ImageRequest.Builder(this)
+                .data(coverPath)
+                .size(MAX_COVER_SIZE_PX)
+                // Thông báo gửi ảnh sang tiến trình khác nên không dùng được ảnh nằm trong bộ nhớ đồ họa.
+                .allowHardware(false)
+                .build()
+            val drawable = (imageLoader.execute(request) as? SuccessResult)?.drawable ?: return null
+            if (drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) return null
+            drawable.toBitmap()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -3225,6 +3257,11 @@ class TtsService : Service() {
 
         private val _playerState = MutableStateFlow<TtsPlayerState>(TtsPlayerState.Idle)
         val playerState: StateFlow<TtsPlayerState> = _playerState.asStateFlow()
+
+        private val _sessionTitle = MutableStateFlow("")
+
+        /** Tên sách của phiên nghe gần nhất, cho nơi không tra được trong thư viện vì truyện chưa tải về. */
+        val sessionTitle: StateFlow<String> = _sessionTitle.asStateFlow()
 
         @Volatile
         private var projectionRestoreInProgress: Boolean = false

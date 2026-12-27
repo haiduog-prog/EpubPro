@@ -95,14 +95,25 @@ class ScannedBookImportWorker @AssistedInject constructor(
         createNotificationChannel()
         updateProgress(title, appContext.getString(R.string.book_conversion_notification_starting), 0)
         return try {
-            // Một phiên VietOCR cho cả cuốn; không nạp được model thì vẫn chạy với chữ ML Kit.
-            val vietOcr = vietOcrEngine.openSessionOrNull()
+            // Một phiên VietOCR cho cả cuốn (tải theo yêu cầu lần đầu); không có mạng hoặc nạp lỗi vẫn chạy ML Kit.
+            var downloadedModel = false
+            val vietOcr = vietOcrEngine.prepareAndOpenSessionOrNull { percent ->
+                downloadedModel = true
+                updateProgress(
+                    title,
+                    appContext.getString(R.string.scan_book_notification_downloading_ocr, percent),
+                    percent * OCR_DOWNLOAD_PROGRESS_SHARE / 100
+                )
+            }
+            val ocrBaseProgress = if (downloadedModel) OCR_DOWNLOAD_PROGRESS_SHARE else 0
             val recognized = try {
                 pages.mapIndexed { index, page ->
+                    val pageProgress = ocrBaseProgress +
+                        index * (OCR_PROGRESS_SHARE - ocrBaseProgress) / pages.size
                     updateProgress(
                         title,
                         appContext.getString(R.string.scan_book_notification_recognizing, index + 1, pages.size),
-                        index * OCR_PROGRESS_SHARE / pages.size
+                        pageProgress
                     )
                     recognizePage(page, vietOcr)
                 }
@@ -319,6 +330,8 @@ class ScannedBookImportWorker @AssistedInject constructor(
         const val PAGE_FILE_PREFIX = "page_"
         private const val NOTIFICATION_ID = 4030
         private const val RESULT_NOTIFICATION_ID = 4031
+        /** Phần trăm tiến độ dành cho bước tải model VietOCR lần đầu. */
+        private const val OCR_DOWNLOAD_PROGRESS_SHARE = 15
         /** Phần trăm tiến độ dành cho bước OCR; phần còn lại là ghi EPUB và lập chỉ mục. */
         private const val OCR_PROGRESS_SHARE = 90
         private const val INDEXING_PROGRESS = 95

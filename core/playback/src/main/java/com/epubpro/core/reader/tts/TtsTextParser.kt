@@ -1,6 +1,7 @@
 package com.epubpro.core.reader.tts
 
 import android.util.Log
+import com.epubpro.domain.model.ReaderParagraphSegmenter
 import com.epubpro.domain.model.TtsChunk
 import org.jsoup.Jsoup
 
@@ -85,37 +86,49 @@ object TtsTextParser {
     fun parseHtmlToChunks(htmlContent: String): List<TtsChunk> {
         if (htmlContent.isBlank()) return emptyList()
 
-        val chunks = mutableListOf<TtsChunk>()
-        
-        try {
-            var chunkId = 0
-            var paragraphIndex = 0
-
-            for (paragraph in paragraphTexts(htmlContent)) {
-                val plainText = paragraph.replace(Regex("\\s+"), " ").trim()
-                if (plainText.isNotBlank() && plainText.length > 1) {
-                    var searchFrom = 0
-                    splitTextForSpeech(plainText).forEach { speechText ->
-                        val start = plainText.indexOf(speechText, searchFrom).coerceAtLeast(searchFrom)
-                        searchFrom = (start + speechText.length).coerceAtMost(plainText.length)
-                        chunks.add(
-                            TtsChunk(
-                                id = chunkId++,
-                                paragraphIndex = paragraphIndex,
-                                text = speechText,
-                                startFraction = start.toFloat() / plainText.length,
-                                endFraction = searchFrom.toFloat() / plainText.length
-                            )
-                        )
-                    }
-                }
-                paragraphIndex++
-            }
-            
+        return try {
+            chunksOf(paragraphTexts(htmlContent))
         } catch (error: Exception) {
             Log.e(TAG, "Failed to parse chapter HTML for TTS", error)
+            emptyList()
         }
+    }
 
+    /**
+     * Tách chương truyện online (chữ thuần) thành các phần để đọc.
+     *
+     * Đoạn được đếm như web Reader nên số đoạn của câu đang nghe dùng thẳng được làm mốc `paragraph_index`.
+     *
+     * @param content Nội dung chương lấy từ server.
+     * @return Các phần theo thứ tự đọc; rỗng khi chương không có chữ.
+     */
+    fun parsePlainTextToChunks(content: String): List<TtsChunk> =
+        chunksOf(ReaderParagraphSegmenter.splitParagraphs(content))
+
+    /**
+     * Cắt từng đoạn thành các phần vừa sức một lần đọc, kèm vị trí của phần đó trong đoạn.
+     *
+     * @param paragraphs Chữ của từng đoạn, theo đúng thứ tự đánh số.
+     * @return Các phần theo thứ tự đọc; đoạn chỉ có một ký tự thì bỏ qua nhưng vẫn giữ số thứ tự.
+     */
+    private fun chunksOf(paragraphs: List<String>): List<TtsChunk> {
+        val chunks = mutableListOf<TtsChunk>()
+        paragraphs.forEachIndexed { paragraphIndex, paragraph ->
+            val plainText = paragraph.replace(Regex("\\s+"), " ").trim()
+            if (plainText.length <= 1) return@forEachIndexed
+            var searchFrom = 0
+            splitTextForSpeech(plainText).forEach { speechText ->
+                val start = plainText.indexOf(speechText, searchFrom).coerceAtLeast(searchFrom)
+                searchFrom = (start + speechText.length).coerceAtMost(plainText.length)
+                chunks += TtsChunk(
+                    id = chunks.size,
+                    paragraphIndex = paragraphIndex,
+                    text = speechText,
+                    startFraction = start.toFloat() / plainText.length,
+                    endFraction = searchFrom.toFloat() / plainText.length
+                )
+            }
+        }
         return chunks
     }
 }

@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.Uri
 import android.os.IBinder
 import android.view.Window
 import android.view.WindowManager
@@ -92,13 +93,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.designsystem.components.epubProSliderColors
 import com.epubpro.core.designsystem.theme.LocalEpubProAccentColors
+import com.epubpro.core.reader.engine.EpubLinkTarget
 import com.epubpro.core.reader.tts.TtsService
 import com.epubpro.core.reader.tts.TtsTimeline
 import com.epubpro.domain.model.EXTRA_DIM_THRESHOLD
@@ -127,6 +127,7 @@ import com.epubpro.feature.reader.who.CharacterIntroSheet
 import com.epubpro.feature.reader.toc.TocBottomSheet
 import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.ListeningHistorySheet
+import com.epubpro.feature.reader.tts.ListeningPlayerDialog
 import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
 import com.epubpro.feature.reader.webview.EpubProWebView
@@ -423,6 +424,20 @@ fun ReaderScreen(
                     onListenFromSelection = { selection -> viewModel.listenFrom(selection?.start, ttsService) },
                     onIdentifyCharacter = viewModel::openCharacterIntro,
                     onHighlightTapped = viewModel::openHighlight,
+                    onLinkTapped = { href ->
+                        when (val target = viewModel.openEpubLink(href)) {
+                            is EpubLinkTarget.SameChapterFragment -> chapterNavigator.scrollToFragment(target.fragment)
+                            is EpubLinkTarget.ExternalUrl -> {
+                                runCatching {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target.url)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                }
+                            }
+                            else -> Unit
+                        }
+                    },
                     onAddSelectionToFilter = viewModel::addSelectionToContentFilter,
                     onCfiChanged = viewModel::updateCfiPosition
                 )
@@ -915,12 +930,7 @@ fun ReaderScreen(
 
         // Fullscreen Tts Audio Player Dialog / Screen
         if (uiState.showTtsPlayerScreen && !uiState.showTtsSetupBottomSheet)
-            Dialog(
-                onDismissRequest = viewModel::closeTtsPlayerScreen,
-                properties = DialogProperties(
-                    usePlatformDefaultWidth = false
-                )
-            ) {
+            ListeningPlayerDialog(onDismissRequest = viewModel::closeTtsPlayerScreen) {
                 val sleepTimer by remember(ttsService) {
                     ttsService?.sleepTimerState ?: MutableStateFlow(SleepTimerState())
                 }.collectAsState()

@@ -86,8 +86,10 @@ fun OnlineNovelDetailScreen(
         }
     }
 
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let {
+    // Chưa tải được truyện thì câu lỗi nằm giữa màn, không đưa lên snackbar rồi xóa mất lý do.
+    val hasDetail = uiState.novelDetail != null
+    LaunchedEffect(uiState.errorMessage, hasDetail) {
+        uiState.errorMessage?.takeIf { hasDetail }?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.clearMessages()
         }

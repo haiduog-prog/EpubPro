@@ -41,9 +41,13 @@ import androidx.compose.ui.res.stringResource
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.theme.EpubProTheme
 import com.epubpro.core.designsystem.theme.LocalEpubProAccentColors
+import com.epubpro.core.reader.tts.ListeningBook
 import com.epubpro.core.reader.tts.TtsOpenBookContract
 import com.epubpro.core.reader.tts.TtsOpenBookRequest
+import com.epubpro.core.reader.tts.rememberListeningPanelState
 import com.epubpro.domain.model.BookSourceFormat
+import com.epubpro.domain.model.NowListening
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.feature.bookmark.BookmarkScreen
 import com.epubpro.feature.bookmark.BookmarkViewModel
 import com.epubpro.feature.browser.BrowserScreen
@@ -60,6 +64,7 @@ import com.epubpro.feature.profile.auth.LoginScreen
 import com.epubpro.feature.reader.ReaderScreen
 import com.epubpro.feature.reader.ReaderTextJump
 import com.epubpro.feature.reader.ReaderViewModel
+import com.epubpro.feature.reader.tts.BookListeningHost
 import com.epubpro.feature.reader.tts.TtsMiniPlayerBar
 import com.epubpro.feature.search.SearchScreen
 import com.epubpro.feature.search.SearchViewModel
@@ -84,11 +89,12 @@ fun AppNavHost(
 
     LaunchedEffect(navController, openBookRequests) {
         openBookRequests.collect { request ->
-            if (navController.currentDestination?.route == Screen.Reader.route) {
+            val currentRoute = navController.currentDestination?.route
+            if (currentRoute == Screen.Reader.route || currentRoute == Screen.OnlineChapterReader.route) {
                 navController.popBackStack()
             }
             navController.navigate(
-                Screen.Reader.createRoute(
+                readerRouteFor(
                     bookId = request.bookId,
                     chapterIndex = request.chapterIndex,
                     openTtsPlayer = request.openTtsPlayer
@@ -166,7 +172,7 @@ fun AppNavHost(
                     viewModel = nowListeningViewModel,
                     onExpand = { listening ->
                         navController.navigate(
-                            Screen.Reader.createRoute(
+                            readerRouteFor(
                                 bookId = listening.bookId,
                                 chapterIndex = listening.chapterIndex,
                                 openTtsPlayer = true
@@ -263,21 +269,68 @@ fun AppNavHost(
                 route = Screen.OnlineChapterReader.route,
                 arguments = listOf(
                     navArgument("novelId") { type = NavType.StringType },
-                    navArgument("chapterIndex") { type = NavType.StringType }
-                )
-            ) {
-                com.epubpro.feature.library.online.OnlineChapterReaderScreen(
-                    onNavigateBack = { navController.popBackStack() },
-                    onOpenChapter = { novelId, chapterNumber ->
-                        navController.navigate(Screen.OnlineChapterReader.createRoute(novelId, chapterNumber)) {
-                            // Thay chương cũ để nút Trở về luôn ra màn chi tiết, không lùi từng chương.
-                            popUpTo(Screen.OnlineChapterReader.route) { inclusive = true }
-                        }
-                    },
-                    onOpenBookBible = { novelId, chapterNumber ->
-                        navController.navigate(Screen.BookBible.createRoute("ONLINE_NOVEL", novelId, chapterNumber))
+                    navArgument("chapterIndex") { type = NavType.StringType },
+                    navArgument(TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER) {
+                        type = NavType.BoolType
+                        defaultValue = false
                     }
                 )
+            ) { backStackEntry ->
+                val novelId = backStackEntry.arguments?.getString("novelId").orEmpty()
+                val chapterNumber = (backStackEntry.arguments?.getString("chapterIndex")?.toIntOrNull() ?: 1)
+                    .coerceAtLeast(1)
+                val openTtsPlayer = backStackEntry.arguments
+                    ?.getBoolean(TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER, false)
+                    ?: false
+                val initialBook = remember(novelId) {
+                    ListeningBook(
+                        id = OnlineBookId.of(novelId),
+                        title = "",
+                        author = "",
+                        coverPath = null,
+                        chapterTitles = emptyList()
+                    )
+                }
+                val listeningPanel = rememberListeningPanelState(
+                    book = initialBook,
+                    isPlayerOpenInitially = openTtsPlayer
+                )
+                BookListeningHost(
+                    state = listeningPanel,
+                    currentChapterIndex = chapterNumber - 1,
+                    onOpenChapter = { targetChapterIndex ->
+                        navController.navigate(
+                            Screen.OnlineChapterReader.createRoute(
+                                novelId = novelId,
+                                chapterIndex = targetChapterIndex + 1,
+                                openTtsPlayer = listeningPanel.isPlayerOpen
+                            )
+                        ) {
+                            popUpTo(Screen.OnlineChapterReader.route) { inclusive = true }
+                        }
+                    }
+                ) { miniPlayerBar ->
+                    com.epubpro.feature.library.online.OnlineChapterReaderScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onOpenChapter = { targetNovelId, targetChapterNumber, keepPlayerOpen ->
+                            navController.navigate(
+                                Screen.OnlineChapterReader.createRoute(
+                                    novelId = targetNovelId,
+                                    chapterIndex = targetChapterNumber,
+                                    openTtsPlayer = keepPlayerOpen
+                                )
+                            ) {
+                                // Thay chương cũ để nút Trở về luôn ra màn chi tiết, không lùi từng chương.
+                                popUpTo(Screen.OnlineChapterReader.route) { inclusive = true }
+                            }
+                        },
+                        onOpenBookBible = { targetNovelId, targetChapterNumber ->
+                            navController.navigate(Screen.BookBible.createRoute("ONLINE_NOVEL", targetNovelId, targetChapterNumber))
+                        },
+                        listeningPanel = listeningPanel,
+                        listeningMiniBar = miniPlayerBar
+                    )
+                }
             }
 
             composable(Screen.Bookshelf.route) {
@@ -589,6 +642,32 @@ private fun NowListeningBar(
 }
 
 /**
+ * Chọn route màn đọc ứng với ID phiên nghe: truyện online chưa tải về mở [Screen.OnlineChapterReader],
+ * sách trong thư viện mở [Screen.Reader].
+ *
+ * @param bookId ID sách trong thư viện hoặc ID [OnlineBookId] của truyện online.
+ * @param chapterIndex Chỉ số chương đếm từ 0, `null` để giữ tiến độ đang lưu.
+ * @param openTtsPlayer `true` để mở luôn màn nghe toàn màn hình.
+ * @return Route điều hướng tương ứng.
+ */
+private fun readerRouteFor(bookId: String, chapterIndex: Int?, openTtsPlayer: Boolean): String {
+    val onlineNovelId = OnlineBookId.novelIdOrNull(bookId)
+    if (onlineNovelId != null) {
+        val chapterNumber = ((chapterIndex ?: 0) + 1).coerceAtLeast(1)
+        return Screen.OnlineChapterReader.createRoute(
+            novelId = onlineNovelId,
+            chapterIndex = chapterNumber,
+            openTtsPlayer = openTtsPlayer
+        )
+    }
+    return Screen.Reader.createRoute(
+        bookId = bookId,
+        chapterIndex = chapterIndex,
+        openTtsPlayer = openTtsPlayer
+    )
+}
+
+/**
  * Chọn route mở một truyện tranh trong thư viện, dùng chung cho Kệ sách và tự mở sách gần nhất khi khởi động.
  *
  * Truyện online được lưu vào thư viện với ID tiền tố `ONLINE_COMIC_` và `filePath` là URL chương, nên phải mở
@@ -713,8 +792,26 @@ sealed class Screen(val route: String) {
     object OnlineNovelDetail : Screen("online_novel_detail/{novelId}") {
         fun createRoute(novelId: String) = "online_novel_detail/${Uri.encode(novelId)}"
     }
-    object OnlineChapterReader : Screen("online_chapter_reader/{novelId}/{chapterIndex}") {
-        fun createRoute(novelId: String, chapterIndex: Int) = "online_chapter_reader/${Uri.encode(novelId)}/$chapterIndex"
+    object OnlineChapterReader : Screen(
+        "online_chapter_reader/{novelId}/{chapterIndex}?" +
+            "${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}={${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}}"
+    ) {
+        /**
+         * Tạo route mở màn đọc chương truyện online.
+         *
+         * @param novelId Mã truyện trên server.
+         * @param chapterIndex Số chương 1-based.
+         * @param openTtsPlayer `true` để mở luôn màn nghe toàn màn hình.
+         * @return Route điều hướng.
+         */
+        fun createRoute(novelId: String, chapterIndex: Int, openTtsPlayer: Boolean = false): String {
+            val base = "online_chapter_reader/${Uri.encode(novelId)}/$chapterIndex"
+            return if (openTtsPlayer) {
+                "$base?${TtsOpenBookContract.NAV_ARGUMENT_OPEN_TTS_PLAYER}=true"
+            } else {
+                base
+            }
+        }
     }
 
     object Bookshelf : Screen("bookshelf")

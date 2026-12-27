@@ -49,7 +49,7 @@ Tester chỉ cần thực hiện 1 trong 2 cách sau:
 
 2. **Cách 2 (Mở trực tiếp trên điện thoại):**
    - Mở trình duyệt trên điện thoại Android, truy cập vào link Release của GitHub repo.
-   - Bấm vào file `.apk` (ví dụ: `EpubPro-v1.0.0-beta1.apk`) trong mục Assets -> Cài đặt.
+   - Trong mục Assets, bấm file `-arm64-v8a.apk` (hầu hết máy hiện nay) hoặc `-armeabi-v7a.apk` (máy 32-bit đời cũ) -> Cài đặt.
 
 ---
 

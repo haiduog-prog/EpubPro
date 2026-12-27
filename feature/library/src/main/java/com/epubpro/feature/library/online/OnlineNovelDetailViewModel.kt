@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.AiPreferencesManager
+import com.epubpro.core.storage.network.onlineNovelErrorRes
 import com.epubpro.core.storage.worker.OnlineNovelDownloadScheduler
 import com.epubpro.core.storage.worker.OnlineNovelDownloadWorker
 import com.epubpro.domain.model.Book
@@ -207,7 +208,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.message ?: appContext.getString(R.string.online_detail_load_error)
+                            errorMessage = appContext.getString(onlineNovelErrorRes(err, R.string.online_detail_load_error))
                         )
                     }
                 }
@@ -242,7 +243,7 @@ class OnlineNovelDetailViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         downloadPercent = null,
-                        errorMessage = error.message ?: appContext.getString(R.string.online_download_schedule_error)
+                        errorMessage = appContext.getString(R.string.online_download_schedule_error)
                     )
                 }
             }
@@ -299,7 +300,10 @@ class OnlineNovelDetailViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         translatingChapterIndex = null,
-                        errorMessage = appContext.getString(R.string.online_translate_failed, err.message.orEmpty())
+                        errorMessage = appContext.getString(
+                            R.string.online_translate_failed,
+                            appContext.getString(onlineNovelErrorRes(err, R.string.online_translate_request_failed))
+                        )
                     )
                 }
             }

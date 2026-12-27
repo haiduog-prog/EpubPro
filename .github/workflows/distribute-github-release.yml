@@ -96,18 +96,22 @@ jobs:
             PRERELEASE=true
           fi
 
-          # Chuẩn bị file APK với tên rõ ràng theo phiên bản
-          APK_NAME="EpubPro-${TAG}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "./${APK_NAME}"
+          # Chuẩn bị 2 bản APK tách theo kiến trúc (64-bit mặc định gọn nhẹ, 32-bit cho máy đời cũ)
+          APK_ARM64="EpubPro-${TAG}-arm64-v8a.apk"
+          APK_ARM32="EpubPro-${TAG}-armeabi-v7a.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "./${APK_ARM64}"
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk "./${APK_ARM32}"
 
-          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_NAME}"
-          QR_URL="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${DOWNLOAD_URL}"
+          DOWNLOAD_URL_ARM64="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_ARM64}"
+          DOWNLOAD_URL_ARM32="https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_ARM32}"
+          QR_URL="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${DOWNLOAD_URL_ARM64}"
 
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "title=$TITLE" >> $GITHUB_OUTPUT
-          echo "apk_name=$APK_NAME" >> $GITHUB_OUTPUT
+          echo "apk_arm64=$APK_ARM64" >> $GITHUB_OUTPUT
+          echo "apk_arm32=$APK_ARM32" >> $GITHUB_OUTPUT
           echo "prerelease=$PRERELEASE" >> $GITHUB_OUTPUT
-          echo "download_url=$DOWNLOAD_URL" >> $GITHUB_OUTPUT
+          echo "download_url=$DOWNLOAD_URL_ARM64" >> $GITHUB_OUTPUT
           echo "qr_url=$QR_URL" >> $GITHUB_OUTPUT
 
           # Chuẩn bị body markdown với mã QR quét tải trên điện thoại
@@ -119,9 +123,11 @@ jobs:
           ---
 
           ### ⬇️ Hướng dẫn cài đặt cho Tester:
-          1. **Tải trực tiếp bằng điện thoại:**
-             - [👉 Bấm vào đây để tải ${APK_NAME}](${DOWNLOAD_URL})
-          2. **Hoặc quét mã QR dưới đây bằng điện thoại Android để tải ngay:**
+          1. **Điện thoại Android 64-bit (hầu hết máy hiện nay — khuyên dùng):**
+             - [👉 Bấm vào đây để tải ${APK_ARM64}](${DOWNLOAD_URL_ARM64})
+          2. **Điện thoại Android 32-bit đời cũ:**
+             - [👉 Tải bản 32-bit ${APK_ARM32}](${DOWNLOAD_URL_ARM32})
+          3. **Hoặc quét mã QR dưới đây để tải bản 64-bit ngay:**
 
           ![Quét mã QR để cài đặt](${QR_URL})
 
@@ -136,12 +142,16 @@ jobs:
           name: ${{ steps.meta.outputs.title }}
           body_path: release_body.md
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
-          files: ${{ steps.meta.outputs.apk_name }}
+          files: |
+            ${{ steps.meta.outputs.apk_arm64 }}
+            ${{ steps.meta.outputs.apk_arm32 }}
 
       - name: 9. Upload Artifact to GitHub Actions Run
         uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: ${{ steps.meta.outputs.apk_name }}
-          path: ./${{ steps.meta.outputs.apk_name }}
+          name: EpubPro-${{ steps.meta.outputs.tag }}-apks
+          path: |
+            ./${{ steps.meta.outputs.apk_arm64 }}
+            ./${{ steps.meta.outputs.apk_arm32 }}
           retention-days: 14

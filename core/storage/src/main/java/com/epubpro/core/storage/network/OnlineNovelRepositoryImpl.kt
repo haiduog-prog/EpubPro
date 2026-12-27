@@ -45,6 +45,26 @@ fun onlineLibraryLoadErrorRes(error: Throwable?, hasContent: Boolean): Int =
     }
 
 /**
+ * Chọn câu báo khi một yêu cầu về truyện hoặc chương online hỏng, thay cho câu lỗi thô của thư viện mạng.
+ *
+ * @param error Lỗi do yêu cầu trả về.
+ * @param fallbackRes Câu dùng khi không rõ lý do.
+ * @return Tài nguyên câu báo cho người đọc.
+ */
+@StringRes
+fun onlineNovelErrorRes(error: Throwable?, @StringRes fallbackRes: Int): Int {
+    if (error is java.net.SocketTimeoutException) return R.string.online_download_error_timeout
+    if (error is IOException) return R.string.online_download_error_network
+    return when ((error as? retrofit2.HttpException)?.code()) {
+        401 -> R.string.online_download_error_session_expired
+        403 -> R.string.online_library_access_denied
+        404 -> R.string.online_novel_not_found
+        408, 429, in 500..599 -> R.string.online_novel_server_unavailable
+        else -> fallbackRes
+    }
+}
+
+/**
  * Triển khai interface [OnlineNovelRepository], xử lý giao tiếp mạng qua Retrofit, bóc tách DTO sang Domain Model
  * và lưu trữ trực tiếp file EPUB vào bộ nhớ ứng dụng.
  */
@@ -209,8 +229,7 @@ class OnlineNovelRepositoryImpl @Inject constructor(
                     404 -> appContext.getString(R.string.online_download_error_file_not_found)
                     else -> appContext.getString(
                         R.string.online_download_fail_http,
-                        responseCode,
-                        response.message()
+                        responseCode
                     )
                 }
                 val isRetryable = responseCode == 408 ||

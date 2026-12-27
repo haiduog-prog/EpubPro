@@ -20,7 +20,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -31,14 +37,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import com.epubpro.core.designsystem.R
-import com.epubpro.core.designsystem.theme.EpubProTheme
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.theme.EpubProTheme
 import com.epubpro.core.reader.tts.TtsTimeline
 import com.epubpro.domain.model.SleepTimerOption
 import com.epubpro.domain.model.SleepTimerState
@@ -65,8 +73,8 @@ import kotlinx.coroutines.delay
  * @param onSkipPrevious Về câu trước.
  * @param onPreviousChapter Về đầu chương, hoặc về chương trước nếu đang ở đầu chương.
  * @param onNextChapter Sang chương sau.
- * @param onOpenHistory Mở lịch sử nghe.
- * @param onOpenCast Mở bảng giọng nhân vật.
+ * @param onOpenHistory Mở lịch sử nghe; `null` để ẩn nút khi nguồn đọc không lưu lịch sử nghe.
+ * @param onOpenCast Mở bảng giọng nhân vật; `null` để ẩn nút khi nguồn đọc chưa hỗ trợ giọng nhân vật.
  * @param onOpenSetup Mở phần thiết lập giọng đọc.
  * @param onSelectSleepTimer Đặt hẹn giờ.
  * @param onSeek Nhảy tới một thời điểm trong chương, tính bằng mili giây.
@@ -88,11 +96,11 @@ fun TtsAudioPlayerScreen(
     onSkipPrevious: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
-    onOpenHistory: () -> Unit,
+    onOpenHistory: (() -> Unit)? = null,
     onOpenSetup: () -> Unit,
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
     onSeek: (positionMs: Long) -> Unit,
-    onOpenCast: () -> Unit
+    onOpenCast: (() -> Unit)? = null
 ) {
     val controls: @Composable () -> Unit = {
         ChapterSwitcher(
@@ -130,6 +138,7 @@ fun TtsAudioPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
     ) {
         val fontScale = LocalDensity.current.fontScale
         if (maxWidth > maxHeight && maxHeight < MIN_HEIGHT_FOR_ONE_COLUMN) {
@@ -158,7 +167,6 @@ fun TtsAudioPlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -195,7 +203,6 @@ private fun SentenceCard(
     modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     val (currentChunkIndex, totalChunks, currentChunkText) = remember(playerState) {
@@ -261,31 +268,86 @@ private fun SentenceCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Câu dài hoặc chữ lớn thì cuộn để đọc hết; sang câu mới lại bắt đầu từ dòng đầu.
-            val sentenceScroll = key(currentText) { rememberScrollState() }
-            Text(
-                text = currentText,
-                fontSize = 18.sp,
-                color = onSurfaceColor,
-                lineHeight = 28.sp,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(sentenceScroll)
-            )
+            FittedSentence(text = currentText, modifier = Modifier.weight(1f).fillMaxWidth())
         }
     }
 }
 
 /**
- * Hàng trên cùng: nút thu nhỏ, tiêu đề, nút giọng nhân vật và lịch sử nghe.
+ * Câu đang đọc, tự chọn cỡ chữ lớn nhất trong [SENTENCE_FONT_SIZES] mà vẫn hiện trọn câu, vì người đang nghe thường
+ * không cầm máy để cuộn. Cỡ nhỏ nhất vẫn không vừa thì cho cuộn và mờ dần ở đáy để biết là còn chữ.
  *
- * @param onCollapse Thu nhỏ màn nghe.
- * @param onOpenCast Mở bảng giọng nhân vật.
- * @param onOpenHistory Mở lịch sử nghe.
+ * @param text Câu cần hiện.
+ * @param modifier Modifier quyết định khung chứa câu.
  */
 @Composable
-private fun PlayerHeader(onCollapse: () -> Unit, onOpenCast: () -> Unit, onOpenHistory: () -> Unit) {
+private fun FittedSentence(text: String, modifier: Modifier = Modifier) {
+    val textMeasurer = rememberTextMeasurer()
+    val baseStyle = LocalTextStyle.current
+
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val style = remember(text, constraints, density, baseStyle) {
+            val styles = SENTENCE_FONT_SIZES.map { size ->
+                baseStyle.copy(fontSize = size.sp, lineHeight = (size * SENTENCE_LINE_HEIGHT_RATIO).sp)
+            }
+            styles.firstOrNull { candidate ->
+                textMeasurer.measure(
+                    text = text,
+                    style = candidate,
+                    constraints = Constraints(maxWidth = constraints.maxWidth)
+                ).size.height <= constraints.maxHeight
+            } ?: styles.last()
+        }
+        // Sang câu mới thì bắt đầu lại từ dòng đầu.
+        val scroll = key(text) { rememberScrollState() }
+        Text(
+            text = text,
+            style = style,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxSize()
+                // Vẽ riêng một lớp để vùng mờ chỉ xóa chữ, không xóa nền thẻ.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (scroll.canScrollForward) {
+                        val fadeTop = size.height - SENTENCE_FADE_HEIGHT.toPx()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.Black, Color.Transparent),
+                                startY = fadeTop,
+                                endY = size.height
+                            ),
+                            topLeft = Offset(0f, fadeTop),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+                .verticalScroll(scroll)
+        )
+    }
+}
+
+/** Các cỡ chữ (sp) thử cho câu đang đọc, từ lớn tới nhỏ. */
+private val SENTENCE_FONT_SIZES = listOf(18f, 17f, 16f, 15f, 14f)
+
+/** Tỉ lệ chiều cao dòng so với cỡ chữ của câu đang đọc. */
+private const val SENTENCE_LINE_HEIGHT_RATIO = 1.5f
+
+/** Chiều cao vùng mờ dần báo còn chữ bên dưới. */
+private val SENTENCE_FADE_HEIGHT = 36.dp
+
+/**
+ * Hàng trên cùng: nút thu nhỏ, tiêu đề, nút giọng nhân vật và lịch sử nghe. Nút nào không dùng được thì để trống chỗ
+ * để tiêu đề vẫn nằm giữa.
+ *
+ * @param onCollapse Thu nhỏ màn nghe.
+ * @param onOpenCast Mở bảng giọng nhân vật, hoặc `null` để ẩn nút.
+ * @param onOpenHistory Mở lịch sử nghe, hoặc `null` để ẩn nút.
+ */
+@Composable
+private fun PlayerHeader(onCollapse: () -> Unit, onOpenCast: (() -> Unit)?, onOpenHistory: (() -> Unit)?) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -310,19 +372,27 @@ private fun PlayerHeader(onCollapse: () -> Unit, onOpenCast: () -> Unit, onOpenH
             maxLines = 2,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onOpenCast) {
-            Icon(
-                imageVector = Icons.Default.Groups,
-                contentDescription = stringResource(R.string.reader_cast_title),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (onOpenCast != null) {
+            IconButton(onClick = onOpenCast) {
+                Icon(
+                    imageVector = Icons.Default.Groups,
+                    contentDescription = stringResource(R.string.reader_cast_title),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.size(48.dp))
         }
-        IconButton(onClick = onOpenHistory) {
-            Icon(
-                imageVector = Icons.Default.History,
-                contentDescription = stringResource(R.string.listening_history_title),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (onOpenHistory != null) {
+            IconButton(onClick = onOpenHistory) {
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = stringResource(R.string.listening_history_title),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.size(48.dp))
         }
     }
 }
@@ -773,7 +843,8 @@ private fun PlaybackErrorContent(message: String, onRetry: () -> Unit, onChooseV
 @Composable
 fun TtsAudioPlayerPreview() {
     val sentence = "Sau đó phái người hấp dẫn hấp huyết biên bức lại đây, không cần đổ máu cũng có thể tiêu diệt chúng, " +
-        "chỉ cần một đoạn thời gian là có thể chiếm cứ Hắc hồ."
+        "chỉ cần một đoạn thời gian là có thể chiếm cứ Hắc hồ, rồi từ đó men theo dòng sông tiến thẳng về phía " +
+        "tòa thành đá cũ nằm sau rặng núi phủ đầy tuyết trắng quanh năm."
     EpubProTheme(darkTheme = isSystemInDarkTheme()) {
         TtsAudioPlayerScreen(
             bookTitle = "Ma Thú Lãnh Chúa",

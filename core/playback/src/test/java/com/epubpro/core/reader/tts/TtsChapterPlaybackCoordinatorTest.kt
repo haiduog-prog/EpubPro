@@ -80,7 +80,8 @@ class TtsChapterPlaybackCoordinatorTest {
             convertStore = convertStore,
             webNovelSources = mock(),
             nextChapterLoader = mock(),
-            readingProgressSyncCoordinator = syncCoordinator
+            readingProgressSyncCoordinator = syncCoordinator,
+            onlineSource = OnlineListeningSource(mock(), syncCoordinator)
         ).also { it.prepare(BOOK_ID, preferAiContent = false) }
     }
 

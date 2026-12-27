@@ -141,6 +141,87 @@ class SpeechPlannerTest {
     }
 
     @Test
+    fun `laughter that is not cheerful adds no tag`() {
+        listOf(
+            "Lâm Phong cười lạnh: “Muốn chết!”",
+            "Hắn cười khổ nói: “Thôi vậy.”",
+            "Hắn cười gằn: “Chết đi!”",
+            "Hắn cười nhạt: “Vậy sao?”",
+            "Hắn không hề cười, nói: “Đi.”",
+            "Hắn cười không nổi, nói: “Đi.”",
+            "Hắn thu lại tiếng cười, nghiêm giọng nói: “Đi!”",
+            "Trên mặt hắn hiện lên vẻ tươi cười: “Tốt.”",
+            "Hắn nói: “Đừng có cười!”"
+        ).forEach { assertEquals(it, null, tagOf(it)) }
+    }
+
+    @Test
+    fun `real laughter sighs and coughs keep their tag`() {
+        assertEquals("[cười]", tagOf("Nàng khẽ cười: “Đi thôi.”"))
+        assertEquals("[cười]", tagOf("Hắn cười ha hả: “Tốt!”"))
+        assertEquals("[cười]", tagOf("Hắn phá lên cười: “Tốt!”"))
+        assertEquals("[cười]", tagOf("Hắn không nhịn được cười nói: “Tốt!”"))
+        assertEquals("[cười]", tagOf("Nghe vậy, hắn cười nói: “Tốt!”"))
+        assertEquals("[cười]", tagOf("“Tốt!” Hắn cười nói."))
+        assertEquals("[thở dài]", tagOf("Hắn không khỏi thở dài: “Thôi.”"))
+        assertEquals("[thở dài]", tagOf("Hắn thở dài, lắc đầu nói: “Thôi.”"))
+        assertEquals("[thở dài]", tagOf("Hắn khẽ thở ra một hơi: “Thôi.”"))
+        assertEquals("[hắng giọng]", tagOf("Hắn ho khụ khụ: “Đi.”"))
+    }
+
+    @Test
+    fun `someone else laughing does not reach the speaker`() {
+        listOf(
+            "Mọi người cười rộ lên, hắn tức giận quát: “Im miệng!”",
+            "Nàng cười, Lâm Phong lắc đầu: “Im miệng!”",
+            "“Ngươi đi đi.” Hắn nói xong, cô gái bên cạnh bật cười.",
+            "“Ngươi đi đi.” Nghe vậy, nàng cười.",
+            "Nàng cười. “Đi đâu?” Hắn hỏi."
+        ).forEach { assertEquals(it, null, tagOf(it)) }
+    }
+
+    @Test
+    fun `each dialogue gets the emotion of its own speaker`() {
+        assertEquals(
+            listOf("“Đi đâu?”", "[cười] “Về nhà.”"),
+            plan("“Đi đâu?” Hắn hỏi. “Về nhà.” Nàng cười đáp.", settings = emotion)
+                .filter { it.voiceId != null }
+                .map { it.text }
+        )
+        assertEquals(
+            listOf("“Đi.”", "[cười] “Chờ.”"),
+            plan("“Đi.” Hắn cười nói: “Chờ.”", settings = emotion).filter { it.voiceId != null }.map { it.text }
+        )
+    }
+
+    @Test
+    fun `lead from the previous paragraph marks only the first dialogue`() {
+        assertEquals(
+            listOf(talk("[cười] “Đi.” “Chờ.”")),
+            plan("“Đi.” “Chờ.”", previous = "Hắn cười:", settings = emotion)
+        )
+    }
+
+    @Test
+    fun `written laughter sighs and coughs become the real sound`() {
+        assertEquals(listOf(talk("[cười] tốt lắm!”")), plan("“Ha ha, tốt lắm!”", settings = emotion))
+        assertEquals(listOf(talk("[thở dài] thôi vậy.”")), plan("“Haizz, thôi vậy.”", settings = emotion))
+        assertEquals(listOf(talk("[hắng giọng] ta không sao.”")), plan("“Khụ khụ, ta không sao.”", settings = emotion))
+        assertEquals(
+            listOf(talk("[cười] tốt!"), narrator("Hắn cười nói.")),
+            plan("- Ha ha, tốt! - Hắn cười nói.", settings = emotion)
+        )
+        assertEquals(listOf(talk("[cười]")), plan("“Ha ha ha!", "Ngươi thua rồi!”", settings = emotion))
+        assertEquals(listOf(talk("Ngươi thua rồi!”")), plan("“Ha ha ha!", "Ngươi thua rồi!”", index = 1, settings = emotion))
+    }
+
+    @Test
+    fun `written sounds stay as words for names and when emotion is off`() {
+        assertEquals(listOf(talk("“Hà Hà, ngươi đâu?”")), plan("“Hà Hà, ngươi đâu?”", settings = emotion))
+        assertEquals(listOf(talk("“Ha ha, tốt lắm!”")), plan("“Ha ha, tốt lắm!”"))
+    }
+
+    @Test
     fun `only the first dialogue of a paragraph gets the tag`() {
         val sentences = arrayOf("“Đi.” Hắn cười.", "“Chờ.”")
         val tagged = plan(*sentences, index = 0, settings = emotion)

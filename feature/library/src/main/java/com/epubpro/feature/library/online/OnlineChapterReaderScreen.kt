@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Translate
@@ -15,12 +16,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -34,45 +43,173 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
+import com.epubpro.core.reader.tts.ListeningBook
+import com.epubpro.core.reader.tts.ListeningPanelState
+import com.epubpro.core.reader.tts.ListeningStart
+import com.epubpro.core.reader.tts.TtsTextParser
 import com.epubpro.domain.model.FontPreset
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ParagraphBounds
 import com.epubpro.domain.model.ReaderParagraphSegmenter
 import com.epubpro.domain.model.ReaderSettings
 import com.epubpro.domain.model.ReadingParagraphAnchor
 import com.epubpro.domain.model.ReadingParagraphAnchorCalculator
 import com.epubpro.domain.model.TextAlignment
+import com.epubpro.domain.model.TtsPlayerState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * Màn hình đọc chương truyện online, tự động khôi phục vị trí cuộn đã lưu và đẩy tiến độ đọc
  * khi người dùng cuộn hoặc rời khỏi màn hình.
  *
  * @param onNavigateBack Callback quay lại màn hình chi tiết truyện.
- * @param onOpenChapter Callback mở chương khác của cùng truyện, thay cho chương đang đọc.
+ * @param onOpenChapter Callback mở chương khác của cùng truyện, kèm cờ giữ màn nghe đang mở hay không.
  * @param onOpenBookBible Callback mở hồ sơ Book Bible tại chương hiện tại.
+ * @param listeningPanel Cầu nối tới phần nghe (nút nghe và màn nghe toàn màn hình); `null` nếu không hỗ trợ nghe.
+ * @param listeningMiniBar Thanh nghe thu nhỏ đặt ở đáy màn hình.
  * @param viewModel ViewModel quản lý nội dung và tiến độ đọc chương online.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineChapterReaderScreen(
     onNavigateBack: () -> Unit,
-    onOpenChapter: (novelId: String, chapterNumber: Int) -> Unit,
+    onOpenChapter: (novelId: String, chapterNumber: Int, openTtsPlayer: Boolean) -> Unit,
     onOpenBookBible: (novelId: String, chapterNumber: Int) -> Unit = { _, _ -> },
+    listeningPanel: ListeningPanelState? = null,
+    listeningMiniBar: @Composable () -> Unit = {},
     viewModel: OnlineChapterReaderViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.readerSettings.collectAsStateWithLifecycle()
+    val listeningSession by viewModel.listeningSession.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
     var showMenu by remember { mutableStateOf(false) }
     var restoredInitialScroll by remember(uiState.novelId, uiState.chapterIndex) { mutableStateOf(false) }
     val density = LocalDensity.current
     val contentTopPaddingPx = with(density) { CONTENT_VERTICAL_PADDING.toPx() }
     val readingLineOffsetPx = with(density) { READING_LINE_OFFSET.toPx() }
+    val autoScrollTopOffsetPx = with(density) { LISTENING_AUTO_SCROLL_TOP_OFFSET.toPx() }
     val blocks = remember(uiState.content) { ReaderParagraphSegmenter.splitBlocks(uiState.content) }
     val paragraphLayout = remember(blocks) {
         ParagraphLayoutTracker(paragraphCount = blocks.count { it.paragraphIndex != null })
+    }
+
+    val listeningBook = remember(
+        uiState.novelId,
+        uiState.novelTitle,
+        uiState.novelAuthor,
+        uiState.coverUrl,
+        uiState.chapterTitles
+    ) {
+        ListeningBook(
+            id = OnlineBookId.of(uiState.novelId),
+            title = uiState.novelTitle,
+            author = uiState.novelAuthor,
+            coverPath = uiState.coverUrl,
+            chapterTitles = uiState.chapterTitles
+        )
+    }
+    val fallbackChapterTitle = stringResource(R.string.online_chapter_format, uiState.chapterIndex)
+    val startListeningCurrentChapter: () -> Unit = {
+        if (listeningPanel != null && !uiState.isLoading && uiState.content.isNotBlank() && uiState.supportsParagraphAnchor) {
+            val anchor = paragraphLayout.measuredBounds(contentTopPaddingPx)?.let { bounds ->
+                ReadingParagraphAnchorCalculator.computeAnchor(
+                    readingLine = scrollState.value + readingLineOffsetPx,
+                    bounds = bounds
+                )
+            } ?: ReadingParagraphAnchor.START
+            val contentSnapshot = uiState.content
+            val chapterIdx = uiState.chapterIndex - 1
+            val chapterTitle = uiState.chapterTitle?.takeIf { it.isNotBlank() } ?: fallbackChapterTitle
+            coroutineScope.launch {
+                val chunks = withContext(Dispatchers.Default) {
+                    TtsTextParser.parsePlainTextToChunks(contentSnapshot)
+                }
+                listeningPanel.listenFrom(
+                    ListeningStart(
+                        chapterIndex = chapterIdx,
+                        chapterTitle = chapterTitle,
+                        chunks = chunks,
+                        paragraphIndex = anchor.index,
+                        paragraphFraction = anchor.offset
+                    )
+                )
+            }
+        }
+    }
+    val latestStartListening by rememberUpdatedState(startListeningCurrentChapter)
+    SideEffect { listeningPanel?.updateBook(listeningBook) }
+    DisposableEffect(listeningPanel) {
+        if (listeningPanel != null) {
+            listeningPanel.onRequestStartCurrentChapter = { latestStartListening() }
+        }
+        onDispose {
+            listeningPanel?.onRequestStartCurrentChapter = null
+        }
+    }
+
+    val activeChunk = remember(listeningSession, uiState.chapterIndex, uiState.version) {
+        if (!uiState.supportsParagraphAnchor) return@remember null
+        when (val state = listeningSession?.playerState) {
+            is TtsPlayerState.Preparing -> state.takeIf { it.chapterIndex == uiState.chapterIndex - 1 }?.currentChunk
+            is TtsPlayerState.Playing -> state.takeIf { it.chapterIndex == uiState.chapterIndex - 1 }?.currentChunk
+            is TtsPlayerState.Paused -> state.takeIf { it.chapterIndex == uiState.chapterIndex - 1 }?.currentChunk
+            else -> null
+        }
+    }
+    val activeParagraphIndex = activeChunk?.paragraphIndex
+    val currentListeningChapter = remember(listeningSession) {
+        when (val state = listeningSession?.playerState) {
+            is TtsPlayerState.Preparing -> state.chapterIndex
+            is TtsPlayerState.Playing -> state.chapterIndex
+            is TtsPlayerState.Paused -> state.chapterIndex
+            else -> null
+        }
+    }
+
+    // Chỉ tự chuyển màn theo giọng đọc khi chương đổi từ đúng chương đang xem hoặc màn nghe toàn màn hình đang mở.
+    var lastObservedListeningChapter by remember(uiState.novelId, uiState.chapterIndex) {
+        mutableStateOf<Int?>(null)
+    }
+    LaunchedEffect(currentListeningChapter, listeningPanel?.isPlayerOpen) {
+        val target = currentListeningChapter ?: return@LaunchedEffect
+        val previous = lastObservedListeningChapter
+        lastObservedListeningChapter = target
+        val targetNumber = target + 1
+        if (targetNumber == uiState.chapterIndex) return@LaunchedEffect
+        val wasListeningThisChapter = previous == uiState.chapterIndex - 1
+        if (wasListeningThisChapter || listeningPanel?.isPlayerOpen == true) {
+            viewModel.leaveForListeningChapter()
+            onOpenChapter(uiState.novelId, targetNumber, listeningPanel?.isPlayerOpen == true)
+        }
+    }
+
+    // Cờ tránh coi thao tác tự cuộn theo giọng đọc là người dùng tự cuộn (không ghi đè nguồn TTS_PLAYBACK).
+    var isProgrammaticScroll by remember { mutableStateOf(false) }
+
+    // Tự cuộn nhẹ tới đoạn đang đọc khi giọng đọc đang phát trên chương này.
+    LaunchedEffect(activeParagraphIndex, listeningSession?.isSpeaking, scrollState.maxValue) {
+        val paragraph = activeParagraphIndex ?: return@LaunchedEffect
+        if (listeningSession?.isSpeaking != true || scrollState.maxValue <= 0) return@LaunchedEffect
+        val bounds = paragraphLayout.measuredBounds(contentTopPaddingPx) ?: return@LaunchedEffect
+        val target = bounds.getOrNull(paragraph) ?: return@LaunchedEffect
+        restoredInitialScroll = true
+        val desiredScroll = (target.top - autoScrollTopOffsetPx).toInt().coerceIn(0, scrollState.maxValue)
+        if (abs(scrollState.value - desiredScroll) > AUTO_SCROLL_TOLERANCE_PX) {
+            isProgrammaticScroll = true
+            try {
+                scrollState.animateScrollTo(desiredScroll)
+            } finally {
+                isProgrammaticScroll = false
+            }
+        }
     }
 
     val textStyle = readingTextStyle(settings)
@@ -138,7 +275,7 @@ fun OnlineChapterReaderScreen(
             val ratio = if (max <= 0) 0f else (current.toFloat() / max.toFloat()).coerceIn(0f, 1f)
             current to ratio
         }
-            .filter { scrollState.maxValue > 0 }
+            .filter { scrollState.maxValue > 0 && !isProgrammaticScroll }
             .distinctUntilChanged()
             .collect { (scrollTopPx, ratio) ->
                 // Dòng đọc nằm ngay dưới thanh trên cùng + 8dp, giống web (56 + 8px)
@@ -153,6 +290,7 @@ fun OnlineChapterReaderScreen(
     }
 
     Scaffold(
+        bottomBar = listeningMiniBar,
         topBar = {
             TopAppBar(
                 title = {
@@ -174,6 +312,37 @@ fun OnlineChapterReaderScreen(
                     }
                 },
                 actions = {
+                    if (listeningPanel != null) {
+                        val isListeningThisChapter = listeningSession != null && (
+                            currentListeningChapter == uiState.chapterIndex - 1 ||
+                                listeningSession?.playerState is TtsPlayerState.Loading ||
+                                listeningSession?.playerState is TtsPlayerState.Error
+                            )
+                        val canStartListening = !uiState.isLoading &&
+                            uiState.content.isNotBlank() &&
+                            uiState.supportsParagraphAnchor
+                        IconButton(
+                            enabled = isListeningThisChapter || canStartListening,
+                            onClick = {
+                                if (isListeningThisChapter) {
+                                    listeningPanel.isPlayerOpen = true
+                                } else {
+                                    startListeningCurrentChapter()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Headphones,
+                                contentDescription = stringResource(R.string.reader_tts),
+                                tint = if (isListeningThisChapter) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    LocalContentColor.current
+                                }
+                            )
+                        }
+                    }
+
                     if (uiState.supportsOriginalVersion) {
                         FilterChip(
                             selected = uiState.version == "translated",
@@ -260,7 +429,7 @@ fun OnlineChapterReaderScreen(
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
-            uiState.errorMessage != null -> {
+            uiState.errorRes != null -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -272,7 +441,7 @@ fun OnlineChapterReaderScreen(
                         modifier = Modifier.padding(24.dp)
                     ) {
                         Text(
-                            text = uiState.errorMessage ?: stringResource(R.string.online_chapter_load_error),
+                            text = stringResource(uiState.errorRes ?: R.string.online_chapter_load_error),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -296,17 +465,39 @@ fun OnlineChapterReaderScreen(
                             bottom = CONTENT_VERTICAL_PADDING
                         )
                 ) {
+                    val paragraphHighlightColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                    val sentenceHighlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    val activeSentenceText = activeChunk?.text
                     blocks.forEach { block ->
                         // Mỗi khối là một đoạn theo cách đếm của web; dòng đơn bên trong vẫn hiển thị tách dòng
                         val paragraphIndex = block.paragraphIndex
+                        val isActiveParagraph = paragraphIndex != null && paragraphIndex == activeParagraphIndex
                         val blockModifier = if (paragraphIndex != null) {
-                            Modifier.onPlaced { coordinates ->
-                                paragraphLayout.record(
-                                    index = paragraphIndex,
-                                    top = coordinates.positionInParent().y,
-                                    height = coordinates.size.height.toFloat()
+                            Modifier
+                                .onPlaced { coordinates ->
+                                    paragraphLayout.record(
+                                        index = paragraphIndex,
+                                        top = coordinates.positionInParent().y,
+                                        height = coordinates.size.height.toFloat()
+                                    )
+                                }
+                                .then(
+                                    if (isActiveParagraph) {
+                                        Modifier.drawBehind {
+                                            val padX = HIGHLIGHT_HORIZONTAL_PADDING.toPx()
+                                            val padY = HIGHLIGHT_VERTICAL_PADDING.toPx()
+                                            val radius = HIGHLIGHT_CORNER_RADIUS.toPx()
+                                            drawRoundRect(
+                                                color = paragraphHighlightColor,
+                                                topLeft = Offset(-padX, -padY),
+                                                size = Size(size.width + padX * 2f, size.height + padY * 2f),
+                                                cornerRadius = CornerRadius(radius, radius)
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
                                 )
-                            }
                         } else {
                             Modifier
                         }
@@ -316,12 +507,29 @@ fun OnlineChapterReaderScreen(
                                 if (lineIndex > 0) {
                                     Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
                                 }
-                                Text(
-                                    text = line.trim(),
-                                    style = textStyle,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                val trimmedLine = line.trim()
+                                if (isActiveParagraph && !activeSentenceText.isNullOrBlank()) {
+                                    val annotated = remember(trimmedLine, activeSentenceText, sentenceHighlightColor) {
+                                        highlightSentenceInLine(
+                                            line = trimmedLine,
+                                            activeSentence = activeSentenceText,
+                                            highlightColor = sentenceHighlightColor
+                                        )
+                                    }
+                                    Text(
+                                        text = annotated,
+                                        style = textStyle,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    Text(
+                                        text = trimmedLine,
+                                        style = textStyle,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(settings.paragraphSpacingDp.dp))
@@ -330,7 +538,9 @@ fun OnlineChapterReaderScreen(
                         hasPrevious = uiState.hasPreviousChapter,
                         hasNext = uiState.hasNextChapter,
                         onNavigate = { offset ->
-                            viewModel.leaveForAdjacentChapter(offset)?.let { onOpenChapter(uiState.novelId, it) }
+                            viewModel.leaveForAdjacentChapter(offset)?.let {
+                                onOpenChapter(uiState.novelId, it, false)
+                            }
                         }
                     )
                 }
@@ -344,6 +554,45 @@ private val CONTENT_VERTICAL_PADDING = 16.dp
 
 /** Khoảng cách từ mép dưới thanh trên cùng tới dòng đọc, giống web Reader (8px). */
 private val READING_LINE_OFFSET = 8.dp
+
+/** Khoảng cách từ đỉnh vùng cuộn tới đoạn đang đọc khi tự cuộn theo giọng đọc. */
+private val LISTENING_AUTO_SCROLL_TOP_OFFSET = 96.dp
+
+/** Ngưỡng lệch tối thiểu (px) để tự cuộn theo đoạn đang đọc, tránh giật nhẹ không cần thiết. */
+private const val AUTO_SCROLL_TOLERANCE_PX = 24
+
+private val HIGHLIGHT_HORIZONTAL_PADDING = 8.dp
+private val HIGHLIGHT_VERTICAL_PADDING = 4.dp
+private val HIGHLIGHT_CORNER_RADIUS = 10.dp
+
+/**
+ * Tô nền câu đang đọc bên trong một dòng của đoạn đang phát.
+ *
+ * @param line Một dòng văn bản đã cắt khoảng trắng hai đầu.
+ * @param activeSentence Câu đang phát từ dịch vụ đọc.
+ * @param highlightColor Màu nền tô câu.
+ * @return Chuỗi có gắn màu nền ở đoạn khớp, hoặc giữ nguyên nếu câu không nằm trong dòng này.
+ */
+internal fun highlightSentenceInLine(
+    line: String,
+    activeSentence: String,
+    highlightColor: Color
+): AnnotatedString {
+    val start = line.indexOf(activeSentence)
+    if (start >= 0) {
+        return buildAnnotatedString {
+            append(line)
+            addStyle(SpanStyle(background = highlightColor), start, start + activeSentence.length)
+        }
+    }
+    if (line.isNotEmpty() && activeSentence.contains(line)) {
+        return buildAnnotatedString {
+            append(line)
+            addStyle(SpanStyle(background = highlightColor), 0, line.length)
+        }
+    }
+    return AnnotatedString(line)
+}
 
 /**
  * Kiểu chữ của nội dung chương theo cài đặt đọc chung với Reader EPUB.

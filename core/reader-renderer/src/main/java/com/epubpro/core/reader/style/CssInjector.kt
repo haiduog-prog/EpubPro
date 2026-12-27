@@ -264,6 +264,11 @@ object CssInjector {
                     color: inherit !important;
                     text-decoration: none !important;
                 }
+                /* Liên kết bấm được thì gạch chân mảnh theo màu chữ, để phân biệt với chữ thường ở mọi nền đọc. */
+                a[href] {
+                    text-decoration: underline 1px !important;
+                    text-underline-offset: 0.2em !important;
+                }
                 ::selection {
                     background: rgba(30, 58, 138, 0.3) !important;
                 }
@@ -1177,10 +1182,82 @@ object CssInjector {
                     }
                 };
 
+                var lastHandledLinkTapAt = 0;
+
+                function findLinkHrefAt(x, y) {
+                    var element = document.elementFromPoint(x, y);
+                    var anchor = element && element.closest ? element.closest('a[href]') : null;
+                    if (!anchor) return null;
+                    var href = anchor.getAttribute('href');
+                    return href ? href.trim() : null;
+                }
+
+                function findFragmentElement(rawId) {
+                    if (!rawId) return null;
+                    var id = rawId;
+                    try { id = decodeURIComponent(rawId); } catch (e) {}
+                    var el = document.getElementById(id);
+                    if (el) return el;
+                    var byName = document.getElementsByName(id);
+                    return (byName && byName.length > 0) ? byName[0] : null;
+                }
+
+                function measureFragmentRect(target) {
+                    var rects = target.getClientRects ? target.getClientRects() : null;
+                    if (rects && rects.length > 0 && (rects[0].width > 0 || rects[0].height > 0)) {
+                        return rects[0];
+                    }
+                    var rect = target.getBoundingClientRect();
+                    if (rect.width > 0 || rect.height > 0) return rect;
+                    // Neo rỗng dạng <a id="fn1"></a> thường trả rect (0,0,0,0) trong multi-column; đo theo phần tử liền kề hoặc cha.
+                    var fallback = target.nextElementSibling || target.parentElement;
+                    return fallback ? fallback.getBoundingClientRect() : rect;
+                }
+
+                window.epubproScrollToFragment = function(rawId) {
+                    var target = findFragmentElement(rawId);
+                    if (!target) return false;
+                    if (!window.epubproIsHorizontal) {
+                        isLeavingVerticalChapter = false;
+                        target.scrollIntoView({ behavior: 'auto', block: 'start' });
+                        schedulePageMetrics();
+                        return true;
+                    }
+                    if (!isLayoutReady) return false;
+                    var rect = measureFragmentRect(target);
+                    var pw = window.innerWidth || document.documentElement.clientWidth || 1;
+                    var scrollX = window.scrollX || window.pageXOffset || 0;
+                    var absLeft = rect.left + scrollX;
+                    var targetPage = Math.min(totalPages, Math.max(1, Math.floor(absLeft / pw) + 1));
+                    scrollToPage(targetPage, false);
+                    return true;
+                };
+
+                document.addEventListener('click', function(e) {
+                    var anchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                    if (!anchor) return;
+                    var href = (anchor.getAttribute('href') || '').trim();
+                    if (!href) return;
+                    e.preventDefault();
+                    if (Date.now() - lastHandledLinkTapAt < 400) return;
+                    if (window.ReaderJsBridge && window.ReaderJsBridge.onLinkTapped) {
+                        lastHandledLinkTapAt = Date.now();
+                        window.ReaderJsBridge.onLinkTapped(href);
+                    }
+                }, true);
+
                 function handleConfiguredTap(x, y) {
                     var highlightId = findSavedHighlightAt(x, y);
                     if (highlightId && window.ReaderJsBridge && window.ReaderJsBridge.onHighlightTapped) {
+                        // Chữ tô nằm trên liên kết: đã mở ghi chú thì bỏ qua sự kiện click của liên kết theo sau.
+                        lastHandledLinkTapAt = Date.now();
                         window.ReaderJsBridge.onHighlightTapped(highlightId);
+                        return;
+                    }
+                    var linkHref = findLinkHrefAt(x, y);
+                    if (linkHref && window.ReaderJsBridge && window.ReaderJsBridge.onLinkTapped) {
+                        lastHandledLinkTapAt = Date.now();
+                        window.ReaderJsBridge.onLinkTapped(linkHref);
                         return;
                     }
                     var width = window.innerWidth || 1;

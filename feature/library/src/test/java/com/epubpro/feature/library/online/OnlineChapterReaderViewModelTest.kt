@@ -1,6 +1,8 @@
 package com.epubpro.feature.library.online
 
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.SavedStateHandle
+import com.epubpro.core.reader.tts.NowListeningMonitor
 import com.epubpro.domain.model.OnlineChapterContent
 import com.epubpro.domain.model.OnlineReadingProgress
 import com.epubpro.domain.model.ReadingProgressSource
@@ -188,6 +190,43 @@ class OnlineChapterReaderViewModelTest {
         assertEquals(true, ChapterReaderUiState(chapterIndex = 5, totalChapters = 0).hasNextChapter)
     }
 
+    /** Khi chuyển chương theo giọng đọc, không ghi lại tiến độ chương cũ đè lên chương mới của dịch vụ đọc. */
+    @Test
+    fun leavingForListeningChapterDoesNotFlushOldChapter() = runTest {
+        val viewModel = openChapter12()
+        advanceUntilIdle()
+        viewModel.onScrollChanged(scrollTopPx = 900, progress = 1f)
+        clearInvocations(mockSyncCoordinator)
+
+        viewModel.leaveForListeningChapter()
+        viewModel.flushProgress()
+        advanceUntilIdle()
+
+        verify(mockSyncCoordinator, never()).persistOnlineAndScheduleSync(any(), any(), any())
+    }
+
+    /** Tô nền đúng khoảng chữ của câu đang đọc trong dòng và giữ nguyên khi không khớp. */
+    @Test
+    fun highlightSentenceInLineMarksExactSpan() {
+        val highlightColor = Color.Yellow
+        val annotated = highlightSentenceInLine(
+            line = "Câu một. Câu hai đang đọc. Câu ba.",
+            activeSentence = "Câu hai đang đọc.",
+            highlightColor = highlightColor
+        )
+        assertEquals(1, annotated.spanStyles.size)
+        assertEquals(9, annotated.spanStyles.first().start)
+        assertEquals(26, annotated.spanStyles.first().end)
+        assertEquals(highlightColor, annotated.spanStyles.first().item.background)
+
+        val unmatched = highlightSentenceInLine(
+            line = "Dòng khác hoàn toàn.",
+            activeSentence = "Câu không có.",
+            highlightColor = highlightColor
+        )
+        assertEquals(0, unmatched.spanStyles.size)
+    }
+
     /**
      * Mở chương 12 của `novel-42` với nội dung tải thành công ở cả hai phiên bản.
      *
@@ -213,7 +252,8 @@ class OnlineChapterReaderViewModelTest {
             bookBibleRepository = mockBookBibleRepository,
             onlineReadingProgressRepository = mockOnlineProgressRepository,
             readingProgressSyncCoordinator = mockSyncCoordinator,
-            readerPreferencesManager = mock()
+            readerPreferencesManager = mock(),
+            nowListeningMonitor = NowListeningMonitor()
         )
     }
 }

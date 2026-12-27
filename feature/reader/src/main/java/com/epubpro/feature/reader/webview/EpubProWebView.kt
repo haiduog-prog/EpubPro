@@ -130,6 +130,16 @@ class ReaderChapterNavigator internal constructor() {
     }
 
     /**
+     * Cuộn hoặc nhảy trang tới một neo `#fragment` nằm trong chương đang hiện.
+     *
+     * @param fragmentId Tên neo `id` hoặc `name` (không kèm dấu `#`).
+     */
+    fun scrollToFragment(fragmentId: String) {
+        val quoted = CssInjector.quoteForJsArgument(fragmentId)
+        scriptEvaluator?.invoke("window.epubproScrollToFragment && window.epubproScrollToFragment($quoted);") {}
+    }
+
+    /**
      * Lọc ra những vị trí đang nằm trên trang người đọc nhìn thấy.
      *
      * @param places Các vị trí trong chương đang hiện.
@@ -317,6 +327,7 @@ private fun WebView.captureTransitionFrame(
  * @param onListenFromSelection Callback nghe từ vùng đang chọn; `null` khi không định vị được.
  * @param onIdentifyCharacter Callback tra nhân vật theo chữ đang chọn; vùng chọn `null` khi không định vị được.
  * @param onHighlightTapped Callback khi người đọc chạm vào một đoạn đã tô, kèm ID đoạn.
+ * @param onLinkTapped Callback khi người đọc chạm vào một liên kết `<a href="...">` trong trang sách.
  * @param onAddSelectionToFilter Callback thêm đoạn văn bản đang chọn vào bộ lọc nội dung.
  * @param onCfiChanged Callback báo mã vị trí CFI thay đổi, kèm `chapterReloadToken` như [onPageChanged].
  */
@@ -355,6 +366,7 @@ fun EpubProWebView(
     onListenFromSelection: (ReaderTextSelection?) -> Unit = {},
     onIdentifyCharacter: (selectedText: String, selection: ReaderTextSelection?) -> Unit = { _, _ -> },
     onHighlightTapped: (highlightId: String) -> Unit = {},
+    onLinkTapped: (href: String) -> Unit = {},
     onAddSelectionToFilter: (String) -> Unit = {},
     onCfiChanged: (cfi: String, reloadToken: Int) -> Unit
 ) {
@@ -382,6 +394,7 @@ fun EpubProWebView(
     val currentOnListenFromSelection by rememberUpdatedState(onListenFromSelection)
     val currentOnIdentifyCharacter by rememberUpdatedState(onIdentifyCharacter)
     val currentOnHighlightTapped by rememberUpdatedState(onHighlightTapped)
+    val currentOnLinkTapped by rememberUpdatedState(onLinkTapped)
     val currentOnAddSelectionToFilter by rememberUpdatedState(onAddSelectionToFilter)
     val currentOnCfiChanged by rememberUpdatedState(onCfiChanged)
 
@@ -487,6 +500,9 @@ fun EpubProWebView(
         ReaderJsBridge(
             onHighlightTappedListener = { highlightId ->
                 mainHandler.post { currentOnHighlightTapped(highlightId) }
+            },
+            onLinkTappedListener = { href ->
+                mainHandler.post { currentOnLinkTapped(href) }
             },
             onCfiChangedListener = { cfi, loadGeneration ->
                 mainHandler.post {

@@ -50,6 +50,27 @@ class OnlineLibraryNetworkTest {
         assertEquals(R.string.online_library_refresh_failed, onlineLibraryLoadErrorRes(IOException(), true))
     }
 
+    /** Mở truyện hoặc chương lỗi thì báo theo lý do, không bao giờ dùng câu lỗi thô của thư viện mạng. */
+    @Test
+    fun novelRequestFailuresMapToReadableMessages() {
+        val fallback = R.string.online_chapter_load_error
+        val cases = mapOf(
+            401 to R.string.online_download_error_session_expired,
+            403 to R.string.online_library_access_denied,
+            404 to R.string.online_novel_not_found,
+            429 to R.string.online_novel_server_unavailable,
+            502 to R.string.online_novel_server_unavailable,
+            400 to fallback
+        )
+        cases.forEach { (code, expected) ->
+            val error = HttpException(Response.error<Unit>(code, "".toResponseBody()))
+            assertEquals(expected, onlineNovelErrorRes(error, fallback))
+        }
+        assertEquals(R.string.online_download_error_timeout, onlineNovelErrorRes(java.net.SocketTimeoutException(), fallback))
+        assertEquals(R.string.online_download_error_network, onlineNovelErrorRes(IOException("Unable to resolve host"), fallback))
+        assertEquals(fallback, onlineNovelErrorRes(IllegalStateException("raw"), fallback))
+    }
+
     /**
      * Kiểm tra URL ảnh bìa riêng của Reader dùng máy chủ hiện tại và giữ tham số phiên bản.
      */

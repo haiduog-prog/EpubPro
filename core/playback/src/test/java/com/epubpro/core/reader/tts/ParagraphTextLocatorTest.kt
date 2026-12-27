@@ -63,4 +63,34 @@ class ParagraphTextLocatorTest {
 
         assertEquals(listOf("", "Đoạn cuối."), ParagraphTextLocator.excerpts(chapterHtml, positions, 60))
     }
+
+    /** Neo id/name trên thẻ đoạn, thẻ bao ngoài hoặc thẻ neo nội tuyến đều trỏ về đúng chỉ số đoạn. */
+    @Test
+    fun `locateAnchor resolves paragraph index for block, wrapper, and inline anchors`() {
+        val anchoredHtml = """
+            <body>
+                <h1>Chương 1</h1>
+                <p>Đoạn một có <a id="inline-note"></a> chú thích.</p>
+                <div id="section-two"><p>Đoạn hai bắt đầu phần mới.</p></div>
+                <p><a name="legacy-anchor"></a>Đoạn ba dùng thuộc tính name.</p>
+            </body>
+        """.trimIndent()
+
+        assertEquals(EpubParagraphPosition(1, 0f), ParagraphTextLocator.locateAnchor(anchoredHtml, "inline-note"))
+        assertEquals(EpubParagraphPosition(2, 0f), ParagraphTextLocator.locateAnchor(anchoredHtml, "section-two"))
+        assertEquals(EpubParagraphPosition(3, 0f), ParagraphTextLocator.locateAnchor(anchoredHtml, "legacy-anchor"))
+        assertNull(ParagraphTextLocator.locateAnchor(anchoredHtml, "missing-anchor"))
+    }
+
+    @Test
+    fun anchorAfterLineBreakInsideParagraphStaysInThatParagraph() {
+        val html = "<body>\n<p>Đoạn đầu.</p>\n<p>\n<a id=\"n1\"></a>Chú thích một.</p>\n<p>Đoạn cuối.</p></body>"
+        assertEquals(1, ParagraphTextLocator.locateAnchor(html, "n1")?.index)
+    }
+
+    @Test
+    fun anchorOnNestedParagraphSkipsTextOfItsContainer() {
+        val html = "<div>Lời mở đầu.<p id=\"n2\">Chú thích hai.</p></div>"
+        assertEquals(1, ParagraphTextLocator.locateAnchor(html, "n2")?.index)
+    }
 }

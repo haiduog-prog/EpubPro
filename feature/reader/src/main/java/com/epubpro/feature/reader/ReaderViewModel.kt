@@ -43,6 +43,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.ai.AiVietnameseService
 import com.epubpro.core.reader.engine.EpubCacheFingerprint
+import com.epubpro.core.reader.engine.EpubInternalLinkResolver
+import com.epubpro.core.reader.engine.EpubLinkTarget
 import com.epubpro.core.reader.engine.EpubChapterHeader
 import com.epubpro.core.reader.engine.EpubEngine
 import com.epubpro.core.reader.filter.EpubHtmlSanitizer
@@ -1069,6 +1071,54 @@ class ReaderViewModel @Inject constructor(
     fun onTocChapterSelected(index: Int) {
         _uiState.update { it.copy(returnPoint = it.returnPointForJump(index, isBrowsing = false)) }
         onChapterSelected(index)
+    }
+
+    /**
+     * Xử lý liên kết `<a href="...">` mà người đọc bấm trong chương EPUB hiện tại.
+     *
+     * Liên kết nội bộ sang chương khác sẽ tự mở chương đích (và định vị tới `#fragment` nếu có) kèm lưu điểm quay về.
+     * Liên kết neo trong cùng chương hoặc URL ngoài được trả về để UI thực hiện cuộn/mở trình duyệt.
+     *
+     * @param href Giá trị thuộc tính `href` thô từ thẻ `<a>`.
+     * @return [EpubLinkTarget.SameChapterFragment] nếu cần cuộn tới neo trong chương hiện tại,
+     *         [EpubLinkTarget.ExternalUrl] nếu cần mở trình duyệt ngoài, hoặc `null` nếu đã chuyển chương
+     *         hoặc liên kết không hợp lệ.
+     */
+    fun openEpubLink(href: String): EpubLinkTarget? {
+        val state = _uiState.value
+        val currentHeader = state.chapters.getOrNull(state.currentChapterIndex) ?: return null
+        val target = EpubInternalLinkResolver.resolve(
+            href = href,
+            currentEntryName = currentHeader.entryName,
+            chapters = state.chapters
+        ) ?: return null
+
+        return when (target) {
+            is EpubLinkTarget.ExternalUrl -> target
+            is EpubLinkTarget.SameChapterFragment -> {
+                _uiState.update { it.copy(returnPoint = it.returnPointForJump(state.currentChapterIndex, isBrowsing = false)) }
+                target
+            }
+            is EpubLinkTarget.InternalChapter -> {
+                if (target.chapterIndex !in state.chapters.indices) return null
+                if (target.chapterIndex == state.currentChapterIndex) {
+                    val fragment = target.fragment ?: return null
+                    _uiState.update { it.copy(returnPoint = it.returnPointForJump(state.currentChapterIndex, isBrowsing = false)) }
+                    EpubLinkTarget.SameChapterFragment(fragment)
+                } else {
+                    _uiState.update { it.copy(returnPoint = it.returnPointForJump(target.chapterIndex, isBrowsing = false)) }
+                    val fragment = target.fragment
+                    if (fragment != null) {
+                        openChapterAt(target.chapterIndex) { html ->
+                            ParagraphTextLocator.locateAnchor(html, fragment)
+                        }
+                    } else {
+                        onChapterSelected(target.chapterIndex)
+                    }
+                    null
+                }
+            }
+        }
     }
 
     /**

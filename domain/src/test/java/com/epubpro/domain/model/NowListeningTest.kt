@@ -1,7 +1,5 @@
-package com.epubpro.app.navigation
+package com.epubpro.domain.model
 
-import com.epubpro.domain.model.TtsChunk
-import com.epubpro.domain.model.TtsPlayerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -41,6 +39,18 @@ class NowListeningTest {
         assertEquals(4, listening.next(TtsPlayerState.Error("lỗi", "sach-a"))?.chapterIndex)
         assertNull(listening.next(TtsPlayerState.Error("lỗi", "sach-b"))?.chapterIndex)
         assertNull(listening.next(TtsPlayerState.Error("lỗi")))
+    }
+
+    /** Đang nạp chương vẫn tính là đang đọc thành tiếng; tạm dừng và lỗi thì không. */
+    @Test
+    fun speakingCoversLoadingButNotPauseOrError() {
+        val listening = (null as NowListening?).next(playing)
+        val paused = TtsPlayerState.Paused("sach-a", 4, 0, 1, chunk)
+
+        assertEquals(true, listening?.isSpeaking)
+        assertEquals(true, listening.next(TtsPlayerState.Loading)?.isSpeaking)
+        assertEquals(false, listening.next(paused)?.isSpeaking)
+        assertEquals(false, listening.next(TtsPlayerState.Error("lỗi", "sach-a"))?.isSpeaking)
     }
 
     /** Dừng hẳn hoặc nghe hết sách thì ẩn thanh. */

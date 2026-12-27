@@ -19,7 +19,7 @@ dependencies {
     implementation(libs.mlkit.text.recognition.korean)
     implementation(libs.mlkit.translate)
 
-    // VietOCR (ONNX, ~39 MiB trong assets/vietocr) nhận dạng lại từng dòng ML Kit tìm được để giữ đúng dấu tiếng Việt.
+    // VietOCR (ONNX, tải theo yêu cầu ở lần quét đầu tiên) nhận dạng lại từng dòng ML Kit tìm được để giữ đúng dấu tiếng Việt.
     implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit4)

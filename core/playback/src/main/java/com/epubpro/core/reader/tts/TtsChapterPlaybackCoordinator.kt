@@ -15,6 +15,7 @@ import com.epubpro.domain.model.AiChapterStatus
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.ChapterDescriptor
 import com.epubpro.domain.model.ChapterNumberNormalizer
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.model.ReadingProgressSource
 import com.epubpro.domain.model.ReadingProgressSyncPayload
@@ -68,7 +69,8 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
     private val convertStore: ConvertDictionaryStore,
     private val webNovelSources: WebNovelSourceStore,
     private val nextChapterLoader: WebNovelNextChapterLoader,
-    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
+    private val onlineSource: OnlineListeningSource
 ) {
     private data class Session(
         val book: Book,
@@ -109,9 +111,35 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
     @Volatile
     private var session: Session? = null
 
+    /** Truyện online đang nghe mà chưa tải về; khác `null` thì thay cho [session]. */
+    @Volatile
+    private var onlineNovel: OnlineListeningNovel? = null
+
+    /**
+     * Tìm sách của một phiên nghe.
+     *
+     * @param bookId ID sách trong thư viện, hoặc ID của [OnlineBookId] với truyện online chưa tải về.
+     * @return Sách, hoặc `null` nếu không còn trong thư viện.
+     * @throws TtsPlaybackException Khi chưa lấy được thông tin truyện online.
+     */
+    suspend fun findBook(bookId: String): Book? =
+        if (OnlineBookId.novelIdOrNull(bookId) != null) {
+            onlineSource.open(bookId).book
+        } else {
+            bookRepository.getBookById(bookId)
+        }
+
     suspend fun prepare(bookId: String, preferAiContent: Boolean) {
         val requestGeneration = preparationGeneration.incrementAndGet()
         withContext(Dispatchers.IO) {
+            if (OnlineBookId.novelIdOrNull(bookId) != null) {
+                val novel = onlineSource.open(bookId)
+                if (requestGeneration == preparationGeneration.get()) {
+                    session = null
+                    onlineNovel = novel
+                }
+                return@withContext
+            }
             val current = session
             if (current?.book?.id == bookId && current.preferAiContent == preferAiContent) {
                 return@withContext
@@ -128,11 +156,22 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
             )
             if (requestGeneration == preparationGeneration.get()) {
                 session = preparedSession
+                onlineNovel = null
             }
         }
     }
 
+    /**
+     * Tải sẵn chương của truyện online để lúc sang chương không phải chờ mạng. Sách trên máy không cần.
+     *
+     * @param chapterIndex Chỉ số chương.
+     */
+    fun preloadChapter(chapterIndex: Int) {
+        onlineNovel?.preloadChapter(chapterIndex)
+    }
+
     suspend fun loadChapter(chapterIndex: Int): TtsChapterContent? = withContext(Dispatchers.IO) {
+        onlineNovel?.let { return@withContext it.loadChapter(chapterIndex) }
         val activeSession = refreshIfBookFileReplaced(session ?: throw TtsPlaybackException(R.string.tts_error_session_not_prepared))
         val header = activeSession.headers.getOrNull(chapterIndex) ?: return@withContext null
         val spoken = loadSpokenHtml(activeSession, chapterIndex, header)
@@ -171,6 +210,7 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
     }
 
     suspend fun saveChapterProgress(chapterIndex: Int) {
+        onlineNovel?.let { return it.saveChapterStart(chapterIndex) }
         val activeSession = session ?: return
         val totalChapters = activeSession.headers.size.coerceAtLeast(1)
         saveReadingProgress(
@@ -180,7 +220,13 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
         )
     }
 
-    suspend fun saveBookCompletedProgress() {
+    /**
+     * Lưu là đã nghe hết sách.
+     *
+     * @param lastChapterIndex Chỉ số chương vừa nghe xong.
+     */
+    suspend fun saveBookCompletedProgress(lastChapterIndex: Int) {
+        onlineNovel?.let { return it.saveCompleted(lastChapterIndex) }
         val activeSession = session ?: return
         val totalChapters = activeSession.headers.size.coerceAtLeast(1)
         saveReadingProgress(
@@ -202,6 +248,10 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
         position: TtsListeningPosition,
         trigger: ReadingProgressSyncTrigger
     ): Boolean {
+        onlineNovel?.takeIf { it.book.id == position.bookId }?.let { novel ->
+            novel.savePosition(position, trigger)
+            return true
+        }
         val activeSession = session?.takeIf { it.book.id == position.bookId } ?: return false
         val sequence = nextSaveSequence(position.bookId)
         val savedAt = System.currentTimeMillis()
@@ -374,14 +424,19 @@ class TtsChapterPlaybackCoordinator @Inject constructor(
     fun clear() {
         preparationGeneration.incrementAndGet()
         session = null
+        onlineNovel = null
+        onlineSource.close()
     }
 
     /**
-     * Lấy chương kế tiếp của truyện web khi TTS đã đọc hết các chương đang có.
+     * Lấy chương kế tiếp của truyện web hoặc truyện online khi TTS đã đọc hết các chương đang có.
      *
      * @return [TtsWebNovelExtension.EXTENDED] nếu phiên đã có thêm chương.
      */
     suspend fun extendWebNovel(): TtsWebNovelExtension = withContext(Dispatchers.IO) {
+        onlineNovel?.let { novel ->
+            return@withContext if (novel.findNewChapters()) TtsWebNovelExtension.EXTENDED else TtsWebNovelExtension.FINISHED
+        }
         val current = session ?: return@withContext TtsWebNovelExtension.FINISHED
         val bookId = current.book.id
         if (webNovelSources.get(bookId) == null) return@withContext TtsWebNovelExtension.FINISHED

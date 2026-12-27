@@ -1,6 +1,6 @@
 # Kế hoạch: giọng nhân vật, sửa đọc sai, nhạc nền, lọc rác, "Người này là ai?"
 
-Ngày 26/12/2026. Trạng thái: **đã duyệt; cả sáu đợt đã viết xong và thử trên S25+, chưa commit; các mục cần nghe bằng tai chưa đánh giá**.
+Ngày 26/12/2026. Trạng thái: **đã duyệt; cả sáu đợt đã viết xong và thử trên S25+, đã commit (`95b95ca`); các mục cần nghe bằng tai chưa đánh giá**.
 
 Làm ý 1, 2, 4, 6, 9 trong danh sách 10 ý tưởng AI chạy trên máy. Đợt này dùng quy tắc chữ và thống kê: không tải model,
 không gửi nội dung ra khỏi máy, không thêm thư viện, không đổi cấu trúc database.

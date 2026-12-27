@@ -1,11 +1,9 @@
-package com.epubpro.app.navigation
-
-import com.epubpro.domain.model.TtsPlayerState
+package com.epubpro.domain.model
 
 /**
- * Phiên nghe đang mở, để các màn ngoài Reader biết đang nghe gì.
+ * Phiên nghe đang mở, để các màn không nối trực tiếp với dịch vụ đọc biết đang nghe gì.
  *
- * @property bookId Sách đang nghe.
+ * @property bookId Sách đang nghe; truyện online chưa tải về dùng ID của [OnlineBookId].
  * @property chapterIndex Chương đang nghe, `null` khi không rõ (ví dụ lỗi trước lúc bắt đầu).
  * @property playerState Trạng thái phát hiện tại.
  */
@@ -13,7 +11,14 @@ data class NowListening(
     val bookId: String,
     val chapterIndex: Int?,
     val playerState: TtsPlayerState
-)
+) {
+    /** `true` khi giọng đọc đang phát hoặc sắp phát, kể cả lúc đang nạp chương. */
+    val isSpeaking: Boolean
+        get() = when (playerState) {
+            TtsPlayerState.Loading, is TtsPlayerState.Preparing, is TtsPlayerState.Playing -> true
+            else -> false
+        }
+}
 
 /**
  * Tính phiên nghe mới từ trạng thái phát vừa nhận.

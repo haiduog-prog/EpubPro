@@ -21,9 +21,15 @@ android {
         targetSdk = 34
         versionCode = 10
         versionName = "1.0.2"
+    }
 
-        ndk {
-            abiFilters.addAll(setOf("arm64-v8a", "armeabi-v7a"))
+    // Tách APK theo kiến trúc để máy 64-bit (~25 MB) không phải gánh thư viện 32-bit (~16 MB) và ngược lại.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 

@@ -249,7 +249,7 @@ Máy thử: RMX1971, Android 11, bản debug, dùng sách thử riêng.
 - Thông báo lỗi dễ hiểu hơn: lỗi mở sách, lỗi AI, lỗi tải hồ sơ Book Bible, nhập sách thất bại và tải giọng Sherpa trước đây có lúc hiện nguyên câu kỹ thuật (lỗi giọng Sherpa còn hiện nhầm thành "Lỗi khi phát thử VieNeu"), giờ là câu tiếng Việt nói rõ chuyện gì xảy ra.
 - Vài chữ đổi cho thống nhất: trong Reader "Sepia" thành "Ấm", "Tốc độ trượt lật trang" thành "Tốc độ lật trang"; mô tả giọng "Giọng đọc tự nhiên" thành "Phong cách tự nhiên"; tính năng AI chỉ còn một tên là "AI thuần Việt".
 - Cố ý để lại trong code, vì không phải chữ của giao diện hoặc đổi là hỏng: log, mẫu nhận dạng tên chương, từ khóa so khớp của Book Bible, câu lệnh gửi cho AI, tên riêng của giọng đọc, tên "Chương N" app tự đặt lúc nhập sách (được lưu vào sách), dữ liệu xem trước, và ký hiệu như "←", "1.2x".
-- Còn lại: màn đọc online và màn chi tiết truyện online vẫn hiện nguyên câu lỗi do mạng hoặc máy chủ trả về.
+- Phần còn lại (màn đọc online và màn chi tiết truyện online) đã sửa ở mục 52.
 - Kiểm tra: quét lại toàn bộ code bằng script; 4 unit test mới, sửa 5 file test cũ; trên máy so ảnh trước và sau của các màn cài đặt.
 
 ### 37. Reader và màn nghe dựng lại ít hơn
@@ -332,3 +332,51 @@ Các mục 42 đến 46 đã thử trên Galaxy S25+ với một truyện 799 ch
 - Màn thấp hoặc chữ lớn: ẩn thẻ sách để câu đang đọc không bị mất. Xoay ngang: chia hai cột để không mất nút. Nền tối: mũi tên chuyển chương không còn bị đen.
 - Sửa sau review: Regex chỉ khác hoa thường (`\d` và `\D`) không còn bị coi là trùng khi khôi phục hoặc thêm quy tắc; gộp/bỏ nhân vật thì dừng nghe thử; nhận "Ko", "Đc" đầu câu.
 - Kiểm tra: unit test, 5 test WebView trên S25+, ảnh dựng màn nghe ở 4 cỡ. Bản release đã bấm thử trên S25+: nghe, xoay ngang, giọng nhân vật (chỉ mở bảng), "Là ai?", gợi ý và nghe thử cách đọc, nhạc nền phát rồi dừng cùng giọng; không crash. Chưa nghe bằng tai.
+
+## Hoàn thiện nghe online, liên kết và VietOCR
+
+Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản release ngày 27/12/2026, loa để nhỏ nên chưa đánh giá bằng tai.
+
+### 48. Nghe truyện online khi chưa tải về
+- Màn đọc chương online có nút tai nghe: đọc từ chỗ đang xem, tô câu đang đọc, trang tự cuộn theo. Hết chương thì tự sang chương sau, chương kế được tải sẵn.
+- Ra màn khác vẫn có thanh đang nghe; bấm mở rộng thì về đúng chương.
+- Kiểm tra: phát, tự sang chương, sang chương bằng tay, tạm dừng, ra ngoài rồi mở lại. **Chưa thử** mất mạng giữa chừng, chương chưa dịch, mở lại từ thông báo.
+
+### 49. Bấm được liên kết trong sách EPUB
+- Mục lục và chú thích trong sách bấm được: nhảy tới chương khác hoặc tới đúng chỗ trong chương, có nút "Về chỗ vừa đọc". Link web mở bằng trình duyệt. Link nguy hiểm (`javascript:`...) bị bỏ.
+- Liên kết giờ có gạch chân mảnh; trước đó trông y như chữ thường.
+- Chạm chữ tô nằm trên liên kết thì chỉ mở ghi chú, không nhảy đi (sửa theo code, chưa bấm thử trên máy).
+- Kiểm tra bằng sách thử ở kiểu cuộn dọc. **Chưa thử** kiểu lật trang ngang và link web ngoài.
+
+### 50. Bộ nhận dạng chữ tiếng Việt chỉ tải khi cần
+- Không còn kèm trong APK. Lần đầu quét sách giấy app tải khoảng 40 MB và hiện tiến độ; không có mạng thì dùng bộ nhận dạng của Google.
+- Mạng đứt giữa chừng thì tải tiếp phần còn thiếu; trước đó file dở bị xóa và tải lại từ đầu.
+- Kiểm tra: link tải và mã SHA-256 khớp file cũ; tạo sách từ một ảnh thử, sai một dấu trong năm dòng.
+- Model tải từ một commit cố định của repo GitHub này, nên repo phải để công khai và không được xóa commit `f2d44e6`.
+
+### 51. APK tách theo loại máy
+- Bản arm64 còn 27 MB, bản armeabi-v7a 23 MB; bản cũ đang cài trên máy là 75 MB. Workflow phát hành và `scripts/publish-apk.ps1` đẩy cả hai file; hướng dẫn tester đã sửa theo.
+- **Chưa chạy** workflow phát hành và chưa thử bản armeabi-v7a trên máy thật.
+
+### 52. Câu báo lỗi ở truyện online và nền màn nghe
+- Màn đọc online và màn chi tiết truyện không còn hiện câu lỗi thô của mạng hay máy chủ, mà báo theo lý do: mất mạng, hết giờ chờ, hết phiên đăng nhập, không có quyền, không tìm thấy, máy chủ bận.
+- Không mở được chi tiết truyện thì câu lỗi nằm lại giữa màn; trước đó hiện vài giây rồi bị thay bằng "Không tìm thấy thông tin truyện".
+- Màn nghe đầy đủ không còn hai dải xám ở thanh trạng thái và thanh điều hướng.
+- Kiểm tra: 1 unit test mới cho các câu lỗi; màn nghe xem trên S25+ nền sáng, dọc, với sách EPUB. **Chưa thử** câu lỗi trên máy, cửa sổ màn nghe khi nền tối, xoay ngang và Android 10 trở xuống.
+
+### 53. Màn nghe không cắt câu đang đọc
+- Câu dài (tới 280 ký tự) trước đây chỉ hiện khoảng 6 dòng, dòng cuối bị xén ngang, phải tự cuộn. Giờ chữ tự co từ 18 xuống tối thiểu 14sp để hiện trọn câu; câu ngắn vẫn giữ 18sp.
+- Máy thấp dùng chữ lớn mà vẫn không vừa thì phần đáy mờ dần để biết là cuộn được.
+- Kiểm tra: ảnh dựng ở 4 cỡ (sáng, tối, máy thấp chữ 1.3x, xoay ngang) và nghe câu 265 ký tự trên S25+.
+
+### 54. Tiếng cười, thở dài đặt đúng người, đúng chỗ
+- Mỗi câu thoại lấy tiếng theo lời dẫn của chính người nói câu đó; người khác cười thì không còn chèn nhầm.
+- "Cười lạnh", "cười khổ", "cười gằn", "không hề cười"... không phát tiếng cười nữa. Không chắc thì bỏ qua.
+- "Ha ha", "Haizz", "Khụ khụ" ở đầu lời thoại được thay bằng tiếng thật.
+- Công tắc "Đọc có cảm xúc" đổi tên thành "Tiếng cười, thở dài", vì model chỉ có ba tiếng này, không đổi được giọng theo giận hay buồn.
+- Kiểm tra: 7 test mới. Trên S25+ với VieNeu Turbo, máy đọc hết chương thử, qua được cả câu chỉ có "Ha ha ha!". **Chưa thử** với v3-Nano; tiếng nghe có tự nhiên không cần người nghe đánh giá.
+
+### 55. Sửa sau khi review
+- Bấm liên kết tới neo nằm sau chỗ xuống dòng trong đoạn, hoặc trên đoạn lồng trong khối có chữ, không còn mở lệch một đoạn.
+- Lời dẫn ở đoạn trước ("Hắn cười:") chỉ gắn tiếng cười cho câu thoại đầu tiên, không lặp ở mọi câu.
+- Tên truyện, bìa và tên chương ở màn nghe online không thể bị ghi đè về rỗng khi màn vẽ lại.

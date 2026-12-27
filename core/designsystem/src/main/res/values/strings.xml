@@ -630,6 +630,8 @@
     <string name="tts_error_load_next_chapter">Không thể tải chương kế tiếp</string>
     <string name="tts_error_prepare_previous_chapter">Không thể chuẩn bị chương trước</string>
     <string name="tts_error_load_previous_chapter">Không thể tải chương trước</string>
+    <string name="tts_error_online_unreachable">Chưa tải được truyện online. Kiểm tra mạng rồi bấm phát để thử lại.</string>
+    <string name="tts_error_online_chapter_not_translated">Chương này chưa có bản dịch để nghe</string>
     <string name="tts_error_native_init_failed">Không thể khởi tạo giọng đọc của hệ thống (mã lỗi: %1$d)</string>
     <string name="tts_error_native_speak_failed">Giọng đọc hệ thống không thể phát câu hiện tại</string>
     <string name="tts_error_native_speak_rejected">Giọng đọc hệ thống từ chối phát câu hiện tại</string>
@@ -807,7 +809,10 @@
     <string name="reader_sync_prompt_message">Lần đọc gần nhất của bạn là Chương %1$d, trên web, thiết bị khác hoặc bản đọc online. Chuyển tới chương này?</string>
     <string name="reader_sync_prompt_confirm">Chuyển tới</string>
     <string name="online_detail_load_error">Không thể tải chi tiết truyện</string>
-    <string name="online_download_fail_http">Tải sách thất bại (HTTP %1$d): %2$s</string>
+    <string name="online_download_fail_http">Tải sách thất bại (HTTP %1$d).</string>
+    <string name="online_novel_not_found">Máy chủ không có nội dung này. Có thể truyện hoặc chương đã bị gỡ.</string>
+    <string name="online_novel_server_unavailable">Máy chủ đang bận hoặc gặp sự cố. Vui lòng thử lại sau.</string>
+    <string name="online_translate_request_failed">máy chủ không xử lý được yêu cầu.</string>
     <string name="online_download_schedule_error">Không thể lập lịch tải file EPUB</string>
     <string name="online_download_error">Lỗi khi tải file EPUB từ server</string>
     <string name="online_download_error_server_busy">Máy chủ đang bận xử lý hoặc không thể xuất EPUB (HTTP %1$d).</string>
@@ -1155,6 +1160,7 @@
     <string name="scan_book_author_label">Tác giả (không bắt buộc)</string>
     <string name="scan_book_confirm">Tạo sách</string>
     <string name="scan_book_scanner_unavailable">Không mở được trình quét tài liệu. Hãy cập nhật Google Play services hoặc dùng “Tạo sách từ ảnh trang”.</string>
+    <string name="scan_book_notification_downloading_ocr">Đang tải bộ nhận dạng tiếng Việt (%1$d%%)…</string>
     <string name="scan_book_notification_recognizing">Đang nhận dạng chữ trang %1$d/%2$d</string>
     <string name="scan_book_error_no_text">Không nhận dạng được chữ trên các trang đã quét</string>
     <string name="scan_book_error_model_unavailable">Mô hình nhận dạng chữ chưa sẵn sàng. Hãy kết nối mạng rồi thử lại.</string>
@@ -1413,8 +1419,8 @@
     <string name="audio_dialogue_female_voice_hint">Dùng khi truyện cho biết rõ người nói là nữ.</string>
     <string name="audio_dialogue_same_as_narrator">Giống giọng người dẫn</string>
     <string name="audio_dialogue_same_as_dialogue">Giống giọng lời thoại</string>
-    <string name="audio_emotion_title">Đọc có cảm xúc</string>
-    <string name="audio_emotion_desc">Nghe tiếng cười, thở dài, hắng giọng khi truyện nhắc tới.</string>
+    <string name="audio_emotion_title">Tiếng cười, thở dài</string>
+    <string name="audio_emotion_desc">Thêm tiếng cười, thở dài, hắng giọng khi nhân vật đang nói làm vậy.</string>
     <string name="audio_dialogue_preview_button">Nghe thử đoạn hội thoại</string>
     <string name="audio_dialogue_preview_sample">Hắn cười nói: “Cuối cùng nàng cũng tới.”\nNàng thở dài đáp: “Ta chỉ đi ngang qua thôi.”</string>
     <string name="audio_vieneu_preview_error">Lỗi khi phát thử VieNeu: %1$s</string>

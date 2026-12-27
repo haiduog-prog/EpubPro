@@ -1,13 +1,19 @@
 package com.epubpro.feature.library.online
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.epubpro.core.designsystem.R
+import com.epubpro.core.reader.tts.NowListeningMonitor
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.network.ReadingProgressSyncManager
+import com.epubpro.core.storage.network.onlineNovelErrorRes
 import com.epubpro.domain.model.BookBibleSource
 import com.epubpro.domain.model.BookBibleSourceType
 import com.epubpro.domain.model.ChapterNumberNormalizer
+import com.epubpro.domain.model.NowListening
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.OnlineReadingProgress
 import com.epubpro.domain.model.ReaderParagraphSegmenter
 import com.epubpro.domain.model.ReaderSettings
@@ -24,8 +30,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -40,12 +50,16 @@ import kotlin.math.abs
  * @property version Phiên bản hiển thị (`translated` hoặc `original`).
  * @property content Nội dung văn bản chương.
  * @property isLoading Cờ đang tải nội dung.
- * @property errorMessage Thông báo lỗi khi tải chương thất bại.
+ * @property errorRes Câu báo khi không tải được chương, `null` khi không có lỗi.
  * @property initialScrollTop Vị trí cuộn pixel (`>= 0`) cần khôi phục khi mở lại đúng chương đang đọc dở.
  * @property initialScrollProgress Tỷ lệ cuộn dự phòng (`0f..1f`) khi không có `initialScrollTop`.
  * @property initialParagraphAnchor Mốc đoạn cần khôi phục (ưu tiên hơn `initialScrollTop`), `null` nếu chưa có.
  * @property chapterTitle Tên chương trên server, `null` khi chưa biết.
  * @property totalChapters Tổng số chương của truyện, `0` khi chưa biết.
+ * @property novelTitle Tên truyện trên server, rỗng khi chưa tải xong.
+ * @property novelAuthor Tác giả truyện, rỗng khi chưa tải xong.
+ * @property coverUrl URL ảnh bìa truyện, `null` khi không có.
+ * @property chapterTitles Danh sách tên chương đánh số từ 0, dùng cho màn nghe.
  */
 data class ChapterReaderUiState(
     val novelId: String = "",
@@ -53,12 +67,16 @@ data class ChapterReaderUiState(
     val version: String = "translated",
     val content: String = "",
     val isLoading: Boolean = false,
-    val errorMessage: String? = null,
+    @StringRes val errorRes: Int? = null,
     val initialScrollTop: Int = 0,
     val initialScrollProgress: Float = 0f,
     val initialParagraphAnchor: ReadingParagraphAnchor? = null,
     val chapterTitle: String? = null,
-    val totalChapters: Int = 0
+    val totalChapters: Int = 0,
+    val novelTitle: String = "",
+    val novelAuthor: String = "",
+    val coverUrl: String? = null,
+    val chapterTitles: List<String> = emptyList()
 ) {
     /** Có chương trước để chuyển tới. */
     val hasPreviousChapter: Boolean get() = chapterIndex > 1
@@ -91,13 +109,15 @@ class OnlineChapterReaderViewModel @Inject constructor(
     private val bookBibleRepository: BookBibleRepository,
     private val onlineReadingProgressRepository: OnlineReadingProgressRepository,
     private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
-    private val readerPreferencesManager: ReaderPreferencesManager
+    private val readerPreferencesManager: ReaderPreferencesManager,
+    nowListeningMonitor: NowListeningMonitor
 ) : ViewModel() {
 
     val novelId: String = checkNotNull(savedStateHandle["novelId"])
     val chapterIndex: Int = ChapterNumberNormalizer.fromOnlineChapterIndex(
         savedStateHandle.get<String>("chapterIndex")?.toIntOrNull() ?: 1
     )
+    private val onlineBookId: String = OnlineBookId.of(novelId)
 
     private val _uiState = MutableStateFlow(
         ChapterReaderUiState(novelId = novelId, chapterIndex = chapterIndex, isLoading = true)
@@ -106,6 +126,12 @@ class OnlineChapterReaderViewModel @Inject constructor(
 
     /** Cài đặt chữ dùng chung với Reader EPUB, để hai màn đọc trông giống nhau. */
     val readerSettings: StateFlow<ReaderSettings> = readerPreferencesManager.settings
+
+    /** Phiên nghe đang mở của đúng truyện này, `null` khi không nghe hoặc đang nghe sách khác. */
+    val listeningSession: StateFlow<NowListening?> = nowListeningMonitor.session
+        .map { session -> session?.takeIf { it.bookId == onlineBookId } }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LISTENING_STOP_TIMEOUT_MS), null)
 
     /** Đã chuyển sang chương khác: màn này còn hiện vài trăm ms lúc chuyển cảnh, không được ghi tiến độ nữa. */
     private var hasLeftChapter = false
@@ -153,7 +179,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
     fun loadContent(version: String) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, version = version, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, version = version, errorRes = null) }
             onlineNovelRepository.getChapterContent(novelId, chapterIndex, version)
                 .onSuccess { contentDto ->
                     contentLoadedSuccessfully = true
@@ -161,7 +187,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
                         it.copy(
                             content = contentDto.content,
                             isLoading = false,
-                            errorMessage = null
+                            errorRes = null
                         )
                     }
                     recordChapterOpened()
@@ -170,7 +196,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.message
+                            errorRes = onlineNovelErrorRes(err, R.string.online_chapter_load_error)
                         )
                     }
                 }
@@ -273,6 +299,15 @@ class OnlineChapterReaderViewModel @Inject constructor(
         flushProgress()
         hasLeftChapter = true
         return chapterIndex + offset
+    }
+
+    /**
+     * Khóa màn này trước khi chuyển sang chương giọng đọc vừa tới, không ghi lại tiến độ chương cũ
+     * vì dịch vụ đọc đã lưu chương mới rồi.
+     */
+    fun leaveForListeningChapter() {
+        scrollSaveJob?.cancel()
+        hasLeftChapter = true
     }
 
     /**
@@ -415,12 +450,16 @@ class OnlineChapterReaderViewModel @Inject constructor(
                     totalChapters = detailRes.totalChapters.takeIf { it > 0 }
                         ?: detailRes.chapters.size.takeIf { it > 0 }
                         ?: chapterIndex
+                    val titleByNumber = detailRes.chapters.associate { it.chapterIndex to it.chapterTitle }
+                    val chapterTitles = List(totalChapters) { zeroBased -> titleByNumber[zeroBased + 1].orEmpty() }
                     _uiState.update { state ->
                         state.copy(
-                            chapterTitle = detailRes.chapters
-                                .firstOrNull { it.chapterIndex == chapterIndex }
-                                ?.chapterTitle?.takeIf(String::isNotBlank),
-                            totalChapters = totalChapters
+                            chapterTitle = titleByNumber[chapterIndex]?.takeIf(String::isNotBlank),
+                            totalChapters = totalChapters,
+                            novelTitle = detailRes.title,
+                            novelAuthor = detailRes.author,
+                            coverUrl = detailRes.coverUrl,
+                            chapterTitles = chapterTitles
                         )
                     }
                 }
@@ -486,6 +525,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
 
         private const val LOCAL_SCROLL_DEBOUNCE_MS = 300L
         private const val OPEN_SYNC_WAIT_MS = 5_000L
+        private const val LISTENING_STOP_TIMEOUT_MS = 5_000L
         private const val MIN_SCROLL_SAVE_DELTA = 0.02f
         private const val MIN_SCROLL_TOP_DELTA_PX = 80
     }

@@ -9,7 +9,9 @@ import androidx.annotation.StringRes
  * hay thư viện không lộ ra notification, bubble hoặc Reader.
  *
  * @property messageRes ID chuỗi trong `strings.xml` mô tả lỗi cho người dùng.
+ * @property isRetryable `true` khi thử lại có thể được (mất mạng), nên phải giữ lại chỗ đang nghe.
  */
 class TtsPlaybackException(
-    @StringRes val messageRes: Int
+    @StringRes val messageRes: Int,
+    val isRetryable: Boolean = false
 ) : IllegalStateException()

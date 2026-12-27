@@ -62,10 +62,14 @@ if (-not $Title) {
 Write-Host "Tag:      $Tag" -ForegroundColor Yellow
 Write-Host "Title:    $Title" -ForegroundColor Yellow
 
-# 3. Bien dich Release APK
-$ApkSource = Join-Path $RootDir "app\build\outputs\apk\release\app-release.apk"
-$ApkTargetName = "EpubPro-$Tag.apk"
-$ApkTarget = Join-Path $RootDir $ApkTargetName
+# 3. Bien dich Release APK (tach 64-bit va 32-bit)
+$ApkDir = Join-Path $RootDir "app\build\outputs\apk\release"
+$ApkSourceArm64 = Join-Path $ApkDir "app-arm64-v8a-release.apk"
+$ApkSourceArm32 = Join-Path $ApkDir "app-armeabi-v7a-release.apk"
+$ApkTargetNameArm64 = "EpubPro-$Tag-arm64-v8a.apk"
+$ApkTargetNameArm32 = "EpubPro-$Tag-armeabi-v7a.apk"
+$ApkTargetArm64 = Join-Path $RootDir $ApkTargetNameArm64
+$ApkTargetArm32 = Join-Path $RootDir $ApkTargetNameArm32
 
 if (-not $SkipBuild) {
     Write-Host "`nDang tien hanh bien dich Release APK..." -ForegroundColor Cyan
@@ -85,14 +89,19 @@ if (-not $SkipBuild) {
     Write-Host "`nBo qua buoc bien dich APK (SkipBuild)." -ForegroundColor Gray
 }
 
-if (-not (Test-Path $ApkSource)) {
-    Write-Error "Khong tim thay file APK dau ra tai: $ApkSource"
+if (-not (Test-Path $ApkSourceArm64)) {
+    Write-Error "Khong tim thay file APK 64-bit dau ra tai: $ApkSourceArm64"
+}
+if (-not (Test-Path $ApkSourceArm32)) {
+    Write-Error "Khong tim thay file APK 32-bit dau ra tai: $ApkSourceArm32"
 }
 
-Copy-Item -Path $ApkSource -Destination $ApkTarget -Force
-$ApkItem = Get-Item $ApkTarget
-$ApkSizeMb = [math]::Round($ApkItem.Length / 1MB, 2)
-Write-Host "File APK: $ApkTargetName ($ApkSizeMb MB)" -ForegroundColor Green
+Copy-Item -Path $ApkSourceArm64 -Destination $ApkTargetArm64 -Force
+Copy-Item -Path $ApkSourceArm32 -Destination $ApkTargetArm32 -Force
+$ApkSizeMbArm64 = [math]::Round((Get-Item $ApkTargetArm64).Length / 1MB, 2)
+$ApkSizeMbArm32 = [math]::Round((Get-Item $ApkTargetArm32).Length / 1MB, 2)
+Write-Host "File APK 64-bit: $ApkTargetNameArm64 ($ApkSizeMbArm64 MB)" -ForegroundColor Green
+Write-Host "File APK 32-bit: $ApkTargetNameArm32 ($ApkSizeMbArm32 MB)" -ForegroundColor Green
 
 # 4. Kiem tra GitHub Token
 $TokenFile = Join-Path $RootDir ".github_token"
@@ -131,8 +140,9 @@ $FallbackToWeb = $false
 if ($Token) {
     Write-Host "`nDang tao GitHub Release qua API..." -ForegroundColor Cyan
 
-    $DownloadUrl = "https://github.com/$RepoOwner/$RepoName/releases/download/$Tag/$ApkTargetName"
-    $QrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=220x220`&data=" + [System.Uri]::EscapeDataString($DownloadUrl)
+    $DownloadUrlArm64 = "https://github.com/$RepoOwner/$RepoName/releases/download/$Tag/$ApkTargetNameArm64"
+    $DownloadUrlArm32 = "https://github.com/$RepoOwner/$RepoName/releases/download/$Tag/$ApkTargetNameArm32"
+    $QrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=220x220`&data=" + [System.Uri]::EscapeDataString($DownloadUrlArm64)
 
     $BodyLines = @(
         "## Thong tin ban thu nghiem ($Tag)",
@@ -142,11 +152,13 @@ if ($Token) {
         "---",
         "",
         "### Huong dan cai dat cho Tester:",
-        "1. **Tai truc tiep bang dien thoai:**",
-        "   - [Bam vao day de tai $ApkTargetName]($DownloadUrl)",
-        "2. **Hoac quet ma QR duoi day bang dien thoai Android de tai ngay:**",
+        "1. **Dien thoai Android 64-bit (hau het may hien nay - khuyen dung):**",
+        "   - [Bam vao day de tai $ApkTargetNameArm64]($DownloadUrlArm64)",
+        "2. **Dien thoai Android 32-bit doi cu:**",
+        "   - [Tai ban 32-bit $ApkTargetNameArm32]($DownloadUrlArm32)",
+        "3. **Hoac quet ma QR duoi day de tai ban 64-bit ngay:**",
         "",
-        "![$ApkTargetName]($QrUrl)",
+        "![$ApkTargetNameArm64]($QrUrl)",
         "",
         "---",
         "*Ban dung duoc dong goi truc tiep tu may phat trien.*"
@@ -173,9 +185,6 @@ if ($Token) {
         $ReleaseHtmlUrl = $ReleaseResponse.html_url
 
         Write-Host "Da tao Release ID: $ReleaseId" -ForegroundColor Green
-        Write-Host "Dang tai file APK ($ApkSizeMb MB) len Release Assets..." -ForegroundColor Cyan
-
-        $UploadAssetUrl = "https://uploads.github.com/repos/$RepoOwner/$RepoName/releases/$ReleaseId/assets?name=$ApkTargetName"
         $UploadHeaders = @{
             "Authorization" = "Bearer $Token"
             "Accept"        = "application/vnd.github+json"
@@ -183,7 +192,13 @@ if ($Token) {
             "User-Agent"    = "EpubPro-Release-Script"
         }
 
-        $UploadResponse = Invoke-RestMethod -Uri $UploadAssetUrl -Method Post -Headers $UploadHeaders -InFile $ApkTarget
+        Write-Host "Dang tai file APK 64-bit ($ApkSizeMbArm64 MB) len Release Assets..." -ForegroundColor Cyan
+        $UploadAssetUrlArm64 = "https://uploads.github.com/repos/$RepoOwner/$RepoName/releases/$ReleaseId/assets?name=$ApkTargetNameArm64"
+        Invoke-RestMethod -Uri $UploadAssetUrlArm64 -Method Post -Headers $UploadHeaders -InFile $ApkTargetArm64 | Out-Null
+
+        Write-Host "Dang tai file APK 32-bit ($ApkSizeMbArm32 MB) len Release Assets..." -ForegroundColor Cyan
+        $UploadAssetUrlArm32 = "https://uploads.github.com/repos/$RepoOwner/$RepoName/releases/$ReleaseId/assets?name=$ApkTargetNameArm32"
+        Invoke-RestMethod -Uri $UploadAssetUrlArm32 -Method Post -Headers $UploadHeaders -InFile $ApkTargetArm32 | Out-Null
 
         Write-Host "`nXUAT BAN THANH CONG!" -ForegroundColor Green
         Write-Host "Link Release: $ReleaseHtmlUrl" -ForegroundColor Cyan
@@ -204,8 +219,8 @@ if ($FallbackToWeb) {
     $ManualReleaseUrl = "https://github.com/$RepoOwner/$RepoName/releases/new?tag=" + [System.Uri]::EscapeDataString($Tag) + "&title=" + [System.Uri]::EscapeDataString($Title)
     Start-Process $ManualReleaseUrl
 
-    Write-Host "Dang mo thu muc chua file APK: $ApkTarget" -ForegroundColor Green
-    explorer.exe /select,"$ApkTarget"
+    Write-Host "Dang mo thu muc chua file APK: $ApkTargetArm64" -ForegroundColor Green
+    explorer.exe /select,"$ApkTargetArm64"
 
-    Write-Host "`nKeo tha file '$ApkTargetName' vao trang web vua mo va bam 'Publish release' la xong!" -ForegroundColor Yellow
+    Write-Host "`nKeo tha 2 file '$ApkTargetNameArm64' va '$ApkTargetNameArm32' vao trang web vua mo va bam 'Publish release' la xong!" -ForegroundColor Yellow
 }

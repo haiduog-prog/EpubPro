@@ -39,6 +39,9 @@ dependencies {
     // AndroidX Media
     implementation(libs.androidx.media)
 
+    // Ảnh bìa truyện online trên thông báo phát; dùng chung ImageLoader có đăng nhập của app.
+    implementation(libs.coil.compose)
+
     // Jsoup for TTS Text Parsing
     implementation(libs.jsoup)
 
