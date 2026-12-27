@@ -22,11 +22,13 @@ import javax.inject.Singleton
  * Sách trên kệ kèm khóa chung giữa các máy.
  *
  * @property keyByBookId Khóa theo ID sách trên máy này; thiếu sách chưa tính được khóa.
- * @property booksByKey Sách theo khóa.
+ * @param books Sách trên kệ.
  */
 class SyncShelf(val keyByBookId: Map<String, String>, books: List<Book>) {
-    val booksByKey: Map<String, List<Book>> =
-        books.filter { it.id in keyByBookId }.groupBy { keyByBookId.getValue(it.id) }
+    /** Cùng khóa thì bản thêm vào trước đứng trước; không theo lần đọc, kẻo mở bản nào là đổi bản đại diện. */
+    val booksByKey: Map<String, List<Book>> = books.filter { it.id in keyByBookId }
+        .sortedWith(compareBy({ it.addedAt }, { it.id }))
+        .groupBy { keyByBookId.getValue(it.id) }
 
     /**
      * Tìm khóa của một sách hoặc phiên nghe online.

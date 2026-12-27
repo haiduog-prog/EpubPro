@@ -23,6 +23,16 @@ interface LibrarySyncDao {
     suspend fun items(ownerId: String, kind: String): List<SyncItemEntity>
 
     /**
+     * Theo dõi các mục của một loại.
+     *
+     * @param ownerId Tài khoản.
+     * @param kind Loại dữ liệu.
+     * @return Mọi mục đã biết, kể cả mục đã xóa.
+     */
+    @Query("SELECT * FROM sync_items WHERE ownerId = :ownerId AND kind = :kind")
+    fun observeItems(ownerId: String, kind: String): Flow<List<SyncItemEntity>>
+
+    /**
      * Đọc một mục.
      *
      * @param ownerId Tài khoản.

@@ -1,26 +1,23 @@
 package com.epubpro.core.storage.sync
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import androidx.core.content.edit
 import com.epubpro.core.database.dao.LibrarySyncDao
 import com.epubpro.core.storage.AuthPreferencesManager
-import com.epubpro.core.storage.BookVoiceCastStore
-import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.core.storage.worker.LibrarySyncScheduler
 import com.epubpro.domain.model.AuthState
+import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.repository.LibrarySyncCoordinator
 import com.epubpro.domain.repository.LibrarySyncStatus
 import com.epubpro.domain.repository.ListeningOffer
-import com.epubpro.domain.repository.ListeningPlaceRepository
 import com.epubpro.domain.repository.OpenListeningSession
+import com.epubpro.domain.repository.OtherDeviceBook
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
@@ -53,12 +52,8 @@ class LibrarySyncManager @Inject constructor(
     private val auth: AuthPreferencesManager,
     private val dao: LibrarySyncDao,
     api: LibrarySyncApi,
-    private val listeningKind: ListeningSyncKind,
-    voiceKind: VoiceProfileSyncKind,
-    castKind: VoiceCastSyncKind,
-    private val places: ListeningPlaceRepository,
-    private val profiles: BookVoiceProfileStore,
-    private val casts: BookVoiceCastStore,
+    private val kinds: SyncKinds,
+    device: SyncDevice,
     private val openSession: OpenListeningSession,
     private val scheduler: LibrarySyncScheduler
 ) : LibrarySyncCoordinator, SyncCursorStore {
@@ -68,15 +63,19 @@ class LibrarySyncManager @Inject constructor(
     private val engine = LibrarySyncEngine(
         dao = dao,
         api = api,
-        kinds = listOf(listeningKind, voiceKind, castKind),
+        kinds = kinds.all,
         cursors = this,
-        deviceId = deviceId(),
-        deviceName = deviceName(),
+        deviceId = device.id,
+        deviceName = device.name,
         onKindSkipped = { kind, error -> Log.w(TAG, "Bỏ qua loại $kind: ${error.javaClass.simpleName}") }
     )
 
     @Volatile
     private var lastAttemptAt = 0L
+
+    /** Lần gần nhất so dữ liệu trên máy với sổ, kể cả khi không có gì để gửi. */
+    @Volatile
+    private var lastCheckAt = 0L
 
     /** Máy chủ trả lời là không có API này; lâu lâu mới hỏi lại, trừ khi người dùng bấm. */
     @Volatile
@@ -88,7 +87,15 @@ class LibrarySyncManager @Inject constructor(
     private val _status = MutableStateFlow(restingStatus())
     override val status: StateFlow<LibrarySyncStatus> = _status.asStateFlow()
 
-    override val arrivedPlaces: SharedFlow<String> = listeningKind.arrivals
+    override val arrivedPlaces: SharedFlow<String> = kinds.listening.arrivals
+
+    override val arrivedReading: SharedFlow<ReadingProgress> = kinds.reading.arrivals
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val otherDeviceBooks: Flow<List<OtherDeviceBook>> = _status
+        .map { if (canSync()) userId(auth.authStateFlow.value) else null }
+        .distinctUntilChanged()
+        .flatMapLatest { ownerId -> ownerId?.let(kinds.shelf::observeElsewhere) ?: flowOf(emptyList()) }
 
     @OptIn(FlowPreview::class)
     override fun start() {
@@ -101,15 +108,15 @@ class LibrarySyncManager @Inject constructor(
         scope.launch {
             var isSpeaking = false
             val listening = openSession.isSpeaking.distinctUntilChanged().onEach { isSpeaking = it }
-            merge(listening.drop(1), places.observeAll().drop(1), profiles.profiles.drop(1), casts.changes.drop(1))
-                // Áp dụng dữ liệu nhận được cũng phát ở đây; sổ đã khớp nên không gửi lại gì.
-                .debounce {
-                    // Đang nghe thì chỗ nghe đổi liên tục: gửi thưa ra; tạm dừng là gửi ngay.
-                    val sinceLast = System.currentTimeMillis() - lastAttemptAt
-                    if (isSpeaking) (WHILE_LISTENING_MS - sinceLast).coerceIn(CHANGE_SETTLE_MS, WHILE_LISTENING_MS)
+            merge(listening.drop(1).map { false }, kinds.changes())
+                .debounce { isPageTurn ->
+                    // Đang nghe hay đang lật trang thì chỗ nghe, chỗ đọc đổi liên tục: gửi thưa ra; tạm dừng hoặc rời
+                    // app là gửi ngay.
+                    val sinceLast = System.currentTimeMillis() - maxOf(lastAttemptAt, lastCheckAt)
+                    if (isSpeaking || isPageTurn) (FREQUENT_CHANGE_MS - sinceLast).coerceIn(CHANGE_SETTLE_MS, FREQUENT_CHANGE_MS)
                     else CHANGE_SETTLE_MS
                 }
-                .collect { if (canSync() && !isUnsupported && hasLocalChanges()) syncNow() }
+                .collect { sendIfChanged() }
         }
     }
 
@@ -118,6 +125,16 @@ class LibrarySyncManager @Inject constructor(
         val cooldown = if (isUnsupported) UNSUPPORTED_RETRY_MS else PULL_COOLDOWN_MS
         if (!isUserRequest && now - lastAttemptAt in 0 until cooldown) return
         scope.launch { syncNow() }
+    }
+
+    override fun sendPendingChanges() {
+        scope.launch { sendIfChanged() }
+    }
+
+    /** Đồng bộ khi trên máy có thứ chưa gửi. */
+    private suspend fun sendIfChanged() {
+        lastCheckAt = System.currentTimeMillis()
+        if (canSync() && !isUnsupported && hasLocalChanges()) syncNow()
     }
 
     /**
@@ -250,39 +267,18 @@ class LibrarySyncManager @Inject constructor(
      */
     private fun userId(state: AuthState): String? = (state as? AuthState.Authenticated)?.user?.id
 
-    /**
-     * Mã của máy này đối với máy chủ. Lấy từ mã Android cấp riêng cho app trên từng máy rồi băm, nên không đi theo khi
-     * chuyển dữ liệu sang máy mới và không lộ mã gốc.
-     *
-     * @return Mã 32 ký tự hex.
-     */
-    @SuppressLint("HardwareIds")
-    private fun deviceId(): String = SyncBooks.sha256(
-        "epubpro-sync:" + Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-    )
-
-    /**
-     * Tên máy hiện cho người dùng ở máy kia, ví dụ "Galaxy S25 Ultra" thay vì mã "SM-S938B".
-     *
-     * @return Tên người dùng đặt trong Cài đặt, hoặc mã máy khi không có.
-     */
-    private fun deviceName(): String =
-        (Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
-            ?: Build.MODEL.orEmpty()).take(MAX_DEVICE_NAME)
-
     private companion object {
         const val TAG = "LibrarySync"
         const val KEY_ENABLED = "enabled"
         const val KEY_OWNER = "data_owner"
         const val KEY_LAST_SYNC_AT = "last_sync_at"
         const val KEY_CURSOR_PREFIX = "cursor_"
-        const val MAX_DEVICE_NAME = 80
 
         /** Đợi người dùng chỉnh xong, ví dụ kéo thanh tốc độ. */
         const val CHANGE_SETTLE_MS = 3_000L
 
-        /** Khoảng cách giữa hai lần gửi khi đang nghe. */
-        const val WHILE_LISTENING_MS = 60_000L
+        /** Khoảng cách giữa hai lần gửi khi đang nghe hoặc đang lật trang. */
+        const val FREQUENT_CHANGE_MS = 60_000L
 
         /** Mở nhanh vài sách liền nhau chỉ kéo một lần. */
         const val PULL_COOLDOWN_MS = 15_000L

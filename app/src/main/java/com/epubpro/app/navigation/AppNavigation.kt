@@ -404,7 +404,11 @@ fun AppNavHost(
                     onNavigateToReadingDefaults = { navController.navigate(Screen.ReadingDefaults.route) },
                     onNavigateToPageTurnControl = { navController.navigate(Screen.PageTurnControl.route) },
                     onNavigateToContentFilter = { navController.navigate(Screen.ContentFilter.route) },
-                    onNavigateToConvertDictionaries = { navController.navigate(Screen.ConvertDictionaries.route) }
+                    onNavigateToConvertDictionaries = { navController.navigate(Screen.ConvertDictionaries.route) },
+                    onOpenOnlineNovel = { novelId ->
+                        navController.navigate(Screen.OnlineNovelDetail.createRoute(novelId))
+                    },
+                    onOpenWebPage = { url -> navController.navigate(Screen.Browser.createRoute(url)) }
                 )
             }
 

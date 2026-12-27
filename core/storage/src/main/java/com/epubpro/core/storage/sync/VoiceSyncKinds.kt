@@ -19,7 +19,10 @@ import javax.inject.Singleton
  */
 private fun <T : Any> byBookKey(shelf: SyncShelf, byBookId: Map<String, T>): Map<String, T> {
     val keys = byBookId.keys.mapNotNull(shelf::keyOf).toSet()
-    return keys.mapNotNull { key -> shelf.bookIdsOf(key).firstOrNull()?.let(byBookId::get)?.let { key to it } }.toMap()
+    return keys.mapNotNull { key ->
+        val onShelf = shelf.booksByKey[key].orEmpty().map { it.id }
+        onShelf.ifEmpty { shelf.bookIdsOf(key) }.firstNotNullOfOrNull(byBookId::get)?.let { key to it }
+    }.toMap()
 }
 
 /** Giọng đọc riêng của từng sách. */

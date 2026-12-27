@@ -212,6 +212,38 @@ class ReaderPreferencesManager @Inject constructor(
         )
     }
 
+    /**
+     * Lấy cài đặt dùng chung cho các máy: cài đặt đọc, giao diện và hai công tắc bộ lọc.
+     *
+     * @return Các cài đặt đã lưu, trừ những thứ gắn với từng máy; `null` nếu người dùng chưa đổi cài đặt nào.
+     */
+    fun exportSyncedSettings(): JSONObject? {
+        val settings = exportSettings()?.apply { DEVICE_KEYS.forEach(::remove) } ?: JSONObject()
+        if (prefs.contains(KEY_FILTER_ENABLED)) {
+            val filter = _filterPreferences.value
+            settings.put(KEY_FILTER_ENABLED, filter.isFilterEnabled)
+            settings.put(KEY_PRONUNCIATION_ENABLED, filter.isPronunciationEnabled)
+        }
+        return settings.takeIf { it.length() > 0 }
+    }
+
+    /**
+     * Áp dụng cài đặt nhận từ máy khác, giữ nguyên những thứ gắn với máy này.
+     *
+     * @param json Cài đặt lấy từ [exportSyncedSettings].
+     */
+    @Synchronized
+    fun importSyncedSettings(json: JSONObject) {
+        importSettings(JSONObject(json.toString()).apply { DEVICE_KEYS.forEach(::remove) })
+        if (!json.has(KEY_FILTER_ENABLED) && !json.has(KEY_PRONUNCIATION_ENABLED)) return
+        updateFilterPreferences {
+            it.copy(
+                isFilterEnabled = json.optBoolean(KEY_FILTER_ENABLED, it.isFilterEnabled),
+                isPronunciationEnabled = json.optBoolean(KEY_PRONUNCIATION_ENABLED, it.isPronunciationEnabled)
+            )
+        }
+    }
+
     private fun readSettings(): ReaderSettings {
         val engineType = enumPreference(KEY_ENGINE_TYPE, ReaderEngineType.WEBVIEW)
         val themeMode = enumPreference(KEY_THEME_MODE, ReaderThemeMode.LIGHT)
@@ -430,6 +462,10 @@ class ReaderPreferencesManager @Inject constructor(
 
         /** Quy tắc lọc nằm chung file nhưng được sao lưu riêng để có thể gộp thay vì ghi đè. */
         private val FILTER_KEYS = setOf(KEY_FILTER_ENABLED, KEY_PRONUNCIATION_ENABLED, KEY_FILTER_RULES)
+
+        /** Độ sáng, tốc độ đọc tự đo và giá trị cũ không còn dùng thuộc về từng máy. */
+        private val DEVICE_KEYS =
+            listOf(KEY_READER_BRIGHTNESS, KEY_READING_PACE, KEY_AUTO_SCROLL_WORDS_PER_MINUTE, KEY_MARGIN_DP)
 
         // Giới hạn rộng hơn màn cài đặt, chỉ để chặn giá trị hỏng làm trang đọc không dùng được.
         private val RESTORED_FONT_SIZE_RANGE = 8f..72f

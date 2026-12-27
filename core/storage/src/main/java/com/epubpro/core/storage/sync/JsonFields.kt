@@ -42,3 +42,11 @@ internal fun JsonObject.long(key: String): Long = primitive(key)?.takeIf { it.is
  * @return Giá trị, `0f` khi không có.
  */
 internal fun JsonObject.float(key: String): Float = primitive(key)?.takeIf { it.isNumber }?.asFloat ?: 0f
+
+/**
+ * Đọc một công tắc.
+ *
+ * @param key Tên trường.
+ * @return Giá trị, `false` khi không có.
+ */
+internal fun JsonObject.flag(key: String): Boolean = primitive(key)?.takeIf { it.isBoolean }?.asBoolean ?: false

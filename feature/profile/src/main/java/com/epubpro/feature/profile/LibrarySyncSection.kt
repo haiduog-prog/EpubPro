@@ -5,6 +5,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Sync
@@ -33,6 +34,8 @@ import com.epubpro.domain.repository.LibrarySyncStatus
  * @param onSyncNow Đồng bộ ngay.
  * @param onLogin Mở màn đăng nhập.
  * @param onUseCurrentAccount Gộp dữ liệu trên máy vào tài khoản đang đăng nhập.
+ * @param otherDeviceBookCount Số sách có ở máy khác mà máy này chưa có.
+ * @param onShowOtherDeviceBooks Mở danh sách các sách đó.
  * @param modifier Modifier cho nhóm.
  */
 @Composable
@@ -42,6 +45,8 @@ internal fun LibrarySyncSection(
     onSyncNow: () -> Unit,
     onLogin: () -> Unit,
     onUseCurrentAccount: () -> Unit,
+    otherDeviceBookCount: Int,
+    onShowOtherDeviceBooks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isAccountDialogOpen by rememberSaveable { mutableStateOf(false) }
@@ -73,6 +78,14 @@ internal fun LibrarySyncSection(
                 icon = Icons.Outlined.Sync,
                 onClick = onSyncNow,
                 showChevron = false
+            )
+        }
+        if (otherDeviceBookCount > 0) {
+            ProfileNavRow(
+                title = stringResource(R.string.other_device_books_title),
+                subtitle = stringResource(R.string.other_device_books_count_format, otherDeviceBookCount),
+                icon = Icons.Outlined.CollectionsBookmark,
+                onClick = onShowOtherDeviceBooks
             )
         }
     }
@@ -130,7 +143,7 @@ fun LibrarySyncSectionPreview() {
                     LibrarySyncStatus.SignedOut,
                     LibrarySyncStatus.OtherAccount,
                     LibrarySyncStatus.Off
-                ).forEach { status -> LibrarySyncSection(status, {}, {}, {}, {}) }
+                ).forEach { status -> LibrarySyncSection(status, {}, {}, {}, {}, if (status is LibrarySyncStatus.Idle) 3 else 0, {}) }
             }
         }
     }

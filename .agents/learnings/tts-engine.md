@@ -599,5 +599,7 @@
 - **Ngày**: 2026-12-28
 - `SyncKind.read()` không đọc được thì phải ném lỗi hoặc bỏ mục đó khỏi `covers`; trả về rỗng sẽ bị hiểu là người dùng đã xóa và xóa cả ở máy kia. Xóa sách thì xóa dữ liệu kèm theo **sau khi** sách đã rời kệ.
 - Gson báo lỗi khi gặp `null` ở trường kiểu `JsonObject`, phải khai báo `JsonElement`. Máy chủ giả trong test không lộ ra lỗi này; phải chạy thử với backend thật.
+- Đọc dữ liệu trước rồi mới đọc kệ sách: sách bị xóa xen giữa sẽ thành "không có sách" chứ không thành "đã xóa mục".
+- Hai bản app ký cùng khóa trên một máy có chung `ANDROID_ID`, nên mã máy phải kèm tên package thì mới thử được hai "máy" cạnh nhau.
 - Dấu vết câu chỉ so được khi hai bên cắt câu giống nhau, nên đổi `TtsSentenceSegmenter` sẽ làm chỗ nghe cũ rơi về cách tính theo đoạn.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/`, `core/playback/src/main/java/com/epubpro/core/reader/tts/MediaButtonClaim.kt`

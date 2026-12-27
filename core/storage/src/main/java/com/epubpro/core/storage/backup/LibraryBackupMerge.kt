@@ -103,8 +103,13 @@ private fun highlightKey(highlight: Highlight): Triple<Int, String, String> =
 /** Giữ mã cũ khi vẫn là cuốn sách đó; đổi mã khi gắn sang bản sách khác để không đè dữ liệu của bản kia. */
 private fun restoredId(id: String, isSameBook: Boolean): String = if (isSameBook) id else UUID.randomUUID().toString()
 
-/** Hai quy tắc trùng khóa này là cùng một quy tắc, dù chữ thay thế khác nhau. */
-private fun filterKey(rule: ContentFilterRule) = listOf(
+/**
+ * Khóa nhận dạng quy tắc lọc: hai quy tắc trùng khóa là cùng một quy tắc, dù chữ thay thế khác nhau.
+ *
+ * @param rule Quy tắc.
+ * @return Các phần của khóa.
+ */
+internal fun filterKey(rule: ContentFilterRule) = listOf(
     rule.isRegex,
     rule.isSpeechOnly,
     rule.isCaseSensitive,

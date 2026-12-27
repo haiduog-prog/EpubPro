@@ -235,6 +235,9 @@ class AiRuleRepositoryImpl @Inject constructor(
     override suspend fun getRulesForBook(bookId: String): List<AiRule> =
         aiRuleDao.getRulesForBook(bookId).mapNotNull { it.toDomainOrNull() }
 
+    override fun observeAllRules(): Flow<List<AiRule>> =
+        aiRuleDao.observeAllRules().map { rules -> rules.mapNotNull { it.toDomainOrNull() } }
+
     override suspend fun upsertRule(rule: AiRule) =
         aiRuleDao.upsertRule(AiRuleEntity.fromDomain(rule))
 

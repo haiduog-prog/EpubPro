@@ -190,7 +190,12 @@
     <string name="profile_audio_settings_title">Giọng đọc và âm thanh</string>
     <string name="library_sync_section">Nhiều máy</string>
     <string name="library_sync_title">Đồng bộ giữa các máy</string>
-    <string name="library_sync_subtitle">Chỗ nghe, giọng đọc và giọng nhân vật của từng sách</string>
+    <string name="library_sync_subtitle">Chỗ đọc và nghe, dấu trang, ghi chú, giọng, từ điển và cài đặt đọc</string>
+    <string name="other_device_books_title">Sách ở máy khác</string>
+    <string name="other_device_books_count_format">%1$d cuốn chưa có trên máy này</string>
+    <string name="other_device_books_online_hint">Có trên máy chủ, chạm để đọc hoặc tải về</string>
+    <string name="other_device_books_web_hint">Lưu từ web, chạm để mở trang nguồn</string>
+    <string name="other_device_books_file_hint">Chỉ có file trên máy đó. Muốn lấy, chọn \"Tải lên VPS\" ở máy đó hoặc chép file sang máy này.</string>
     <string name="library_sync_now">Đồng bộ ngay</string>
     <string name="library_sync_running">Đang đồng bộ…</string>
     <string name="library_sync_never">Chưa đồng bộ lần nào</string>
@@ -202,7 +207,7 @@
     <string name="library_sync_other_account">Đang tạm dừng</string>
     <string name="library_sync_other_account_hint">Dữ liệu trên máy này thuộc tài khoản khác. Chạm để chọn.</string>
     <string name="library_sync_use_account_title">Đồng bộ vào tài khoản này?</string>
-    <string name="library_sync_use_account_message">Chỗ nghe và giọng đọc đang có trên máy sẽ được gộp vào tài khoản đang đăng nhập. Dữ liệu ở tài khoản cũ không bị xóa.</string>
+    <string name="library_sync_use_account_message">Chỗ đọc, chỗ nghe, ghi chú và cài đặt đang có trên máy sẽ được gộp vào tài khoản đang đăng nhập. Dữ liệu ở tài khoản cũ không bị xóa.</string>
     <string name="library_sync_use_account_confirm">Gộp vào</string>
     <string name="profile_section_library_data">Dữ liệu thư viện</string>
     <string name="library_backup_title">Sao lưu thư viện</string>

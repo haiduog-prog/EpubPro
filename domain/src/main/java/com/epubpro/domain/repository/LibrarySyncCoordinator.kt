@@ -1,6 +1,7 @@
 package com.epubpro.domain.repository
 
 import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.ReadingProgress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +41,25 @@ sealed interface LibrarySyncStatus {
 data class ListeningOffer(val place: ListeningPlace, val deviceName: String)
 
 /**
+ * Sách có trên kệ của máy khác mà máy này chưa có.
+ *
+ * @property key Khóa chung giữa các máy.
+ * @property title Tên sách.
+ * @property author Tác giả, rỗng khi không rõ.
+ * @property deviceNames Tên các máy đang có sách.
+ * @property onlineNovelId Mã truyện trên máy chủ, `null` khi không phải truyện trên máy chủ.
+ * @property webUrl Trang nguồn của truyện lưu từ web, `null` khi không có.
+ */
+data class OtherDeviceBook(
+    val key: String,
+    val title: String,
+    val author: String,
+    val deviceNames: List<String>,
+    val onlineNovelId: String?,
+    val webUrl: String?
+)
+
+/**
  * Giữ chỗ nghe, giọng đọc và các dữ liệu riêng khác giống nhau trên các máy cùng tài khoản.
  *
  * Dữ liệu trên máy luôn là bản đúng của máy đó: mất mạng thì vẫn dùng bình thường, có mạng lại thì tự gửi phần đã đổi.
@@ -51,6 +71,12 @@ interface LibrarySyncCoordinator {
     /** ID các sách vừa nhận chỗ nghe mới từ máy khác, để màn đang mở sách đó hỏi lại chỗ nghe. */
     val arrivedPlaces: SharedFlow<String>
 
+    /** Chỗ đọc vừa nhận từ máy khác của sách riêng và truyện lưu từ web, để màn đang mở sách đó hỏi người đọc. */
+    val arrivedReading: SharedFlow<ReadingProgress>
+
+    /** Sách đang có ở máy khác mà máy này chưa có; rỗng khi chưa đăng nhập hoặc đã tắt đồng bộ. */
+    val otherDeviceBooks: Flow<List<OtherDeviceBook>>
+
     /** Bắt đầu theo dõi thay đổi trên máy. Gọi một lần lúc mở app. */
     fun start()
 
@@ -60,6 +86,9 @@ interface LibrarySyncCoordinator {
      * @param isUserRequest `true` khi người dùng bấm: bỏ qua thời gian chờ giữa hai lần.
      */
     fun requestSync(isUserRequest: Boolean = false)
+
+    /** Gửi ngay ở nền những gì trên máy vừa đổi, dùng khi rời app; không có gì đổi thì không dùng mạng. */
+    fun sendPendingChanges()
 
     /**
      * Bật hoặc tắt đồng bộ. Tắt không xóa gì trên máy hay máy chủ.

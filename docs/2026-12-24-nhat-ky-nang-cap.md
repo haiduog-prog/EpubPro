@@ -478,3 +478,23 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Kiểm tra: trên S25+ bằng phím giả lập.
 
 **Chưa thử** cho cả bản 1.1.1: S25 Ultra, đồng bộ qua máy chủ thật, tai nghe Bluetooth thật.
+
+## Bản 1.2.0 (mã 15)
+
+### 69. Đồng bộ dấu trang, ghi chú, quy tắc, từ điển, cài đặt và chỗ đọc
+- Thêm vào phần đồng bộ của 1.1.1: dấu trang, đoạn tô màu và ghi chú, quy tắc lọc, cách phát âm, quy tắc AI, bảng Name và công tắc Convert từng sách, cài đặt đọc và giao diện, các mốc đã nghe gần đây.
+- Chỗ **đọc** của sách riêng và truyện lưu từ web nay cũng đi theo. Máy đang mở sách thì hỏi "Chuyển tới", không tự nhảy. Truyện trên máy chủ vẫn dùng đường cũ chung với trang web.
+- Ghi chú bị sửa ở cả hai máy thì giữ cả hai bản trong một ghi chú, có ghi tên máy. Một máy xóa còn máy kia vừa sửa thì giữ bản đã sửa.
+- Xóa một mục thì máy kia cũng xóa. Xóa cả cuốn sách thì máy kia vẫn giữ mọi thứ; thêm lại sách là lấy về được.
+- Hai máy tự tạo cùng một dấu trang hay quy tắc thì vẫn là một. Máy chưa có sách hoặc chưa tải tới chương đó thì mục được giữ chờ.
+- Lần đầu đồng bộ, cài đặt nào hai máy khác nhau thì theo máy đã đồng bộ trước.
+- Ở riêng từng máy: độ sáng, tốc độ đọc tự đo, từ điển VietPhrase/Names đã nhập (file lớn), model giọng, khóa AI, phiên đăng nhập.
+- App chưa có mục yêu thích và theo dõi truyện nên không có gì để đồng bộ ở hai mục đó.
+- Kiểm tra: 12 test mới. Trên S25+ cài hai bản app cạnh nhau với backend thật chạy trên máy tính: nhận đủ từng loại, sửa ghi chú ở cả hai, xóa, mở sách rồi nhận chỗ đọc mới, xóa sách.
+
+### 70. Sách ở máy khác
+- Mục "Nhiều máy" có dòng "Sách ở máy khác": những cuốn máy kia có mà máy này chưa có. Truyện trên máy chủ thì chạm để đọc hoặc tải, truyện lưu từ web thì mở trang nguồn.
+- File sách riêng không tự gửi đi. Muốn lấy thì tải lên từ máy đang có, hoặc chép file sang.
+- Kiểm tra: xem trên S25+ và ảnh xem trước nền tối, chữ 1,3 lần.
+
+**Chưa thử** cho cả bản 1.2.0: S25 Ultra, đồng bộ qua máy chủ thật (máy chủ chưa cập nhật).

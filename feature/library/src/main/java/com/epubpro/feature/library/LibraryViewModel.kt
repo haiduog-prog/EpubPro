@@ -872,10 +872,8 @@ class LibraryViewModel @Inject constructor(
         storageManager.deleteAiBookCache(book.id)
         bookBibleRepository.deleteDataForBook(book.id)
         comicPreferencesStore.clear(book.id)
-        convertDictionaryStore.clearBook(book.id)
         listeningHistoryStore.clear(book.id)
         listeningPlaces.delete(book.id)
-        readerPreferences.updateFilterPreferences { it.withoutBook(book.id) }
         dismissedSuggestionStore.clear(book.id)
         comicTranslationStore.clearBook(book.id)
         // Các bản EPUB cũ còn sót từ những lần nối chương truyện web hoặc nhập đè.
@@ -892,7 +890,9 @@ class LibraryViewModel @Inject constructor(
             onlineComicProgressStore.clearComicKey(comicKey)
         }
         bookRepository.deleteBook(book.id)
-        // Xóa sau khi sách đã rời kệ, kẻo đồng bộ chen giữa hiểu là người dùng bỏ giọng riêng và xóa cả ở máy khác.
+        // Xóa sau khi sách đã rời kệ, kẻo đồng bộ chen giữa hiểu là người dùng bỏ dữ liệu này và xóa cả ở máy khác.
+        convertDictionaryStore.clearBook(book.id)
+        readerPreferences.updateFilterPreferences { it.withoutBook(book.id) }
         bookVoiceCastStore.clear(book.id)
         bookVoiceProfileStore.remove(book.id)
     }

@@ -211,11 +211,13 @@ enum class ReaderContentVersion {
  * @property chapterNumber Số chương 1-based mới hơn trên server.
  * @property targetEpubChapterIndex Chỉ số chương 0-based tương ứng trong file EPUB hiện tại.
  * @property paragraphAnchor Mốc đoạn web trong chương đích (nếu server có) để mở đúng đoạn sau khi chuyển.
+ * @property locator Vị trí trong chương đích của sách riêng, nhận từ máy khác; `null` với truyện trên server.
  */
 data class RemoteReadingProgressPrompt(
     val chapterNumber: Int,
     val targetEpubChapterIndex: Int,
-    val paragraphAnchor: ReadingParagraphAnchor? = null
+    val paragraphAnchor: ReadingParagraphAnchor? = null,
+    val locator: String? = null
 )
 
 /**
@@ -884,6 +886,9 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch {
             librarySync.arrivedPlaces.filter { it == bookId }.collect { offerArrivedPlace() }
         }
+        viewModelScope.launch {
+            librarySync.arrivedReading.filter { it.bookId == bookId }.collect(::offerArrivedReading)
+        }
         librarySync.requestSync()
         loadBookData()
     }
@@ -1148,6 +1153,27 @@ class ReaderViewModel @Inject constructor(
         val place = findListeningPlace(book, state.chapters)
             ?.takeIf { it.point.isAwayFrom(state.currentChapterIndex, state.firstVisibleParagraphIndex) } ?: return
         _uiState.update { it.copy(listeningOffer = place.takeUnless { _ -> it.isTtsSpeaking }) }
+    }
+
+    /**
+     * Hỏi người đọc khi chỗ đọc của máy khác về tới lúc sách đang mở; trang không tự nhảy.
+     *
+     * @param place Chỗ đọc ở máy khác.
+     */
+    private suspend fun offerArrivedReading(place: ReadingProgress) {
+        val state = _uiState.first { !it.isLoading }
+        val isHere = place.chapterIndex == state.currentChapterIndex &&
+            parseParagraphLocator(place.currentCfi) == state.firstVisibleParagraphIndex
+        if (isHere || place.chapterIndex !in state.chapters.indices || state.isTtsSpeaking) return
+        _uiState.update {
+            it.copy(
+                remoteSyncPrompt = RemoteReadingProgressPrompt(
+                    chapterNumber = place.chapterIndex + 1,
+                    targetEpubChapterIndex = place.chapterIndex,
+                    locator = place.currentCfi
+                )
+            )
+        }
     }
 
     /** Đóng thẻ chỗ nghe của máy khác; chỗ nghe trên máy này được giữ. */
@@ -3009,6 +3035,10 @@ class ReaderViewModel @Inject constructor(
         val prompt = _uiState.value.remoteSyncPrompt ?: return
         _uiState.update { it.copy(remoteSyncPrompt = null) }
         releaseRemoteSyncHold()
+        if (prompt.locator != null) {
+            openSavedPlace(prompt.targetEpubChapterIndex, prompt.locator)
+            return
+        }
         pendingRemoteAnchor = prompt.paragraphAnchor?.let {
             PendingRemoteAnchor(epubChapterIndex = prompt.targetEpubChapterIndex, anchor = it)
         }

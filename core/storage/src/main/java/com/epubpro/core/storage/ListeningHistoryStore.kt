@@ -43,6 +43,21 @@ class ListeningHistoryStore @Inject constructor(
     }
 
     /**
+     * Thêm các mốc nghe ở máy khác, bỏ các mốc cũ nhất khi đã quá nhiều.
+     *
+     * @param bookId ID sách.
+     * @param added Các mốc cần thêm; mốc trùng giờ với mốc đang có thì bỏ qua.
+     * @throws java.io.IOException Khi không ghi được file.
+     */
+    suspend fun addAll(bookId: String, added: List<ListeningMark>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = readFile(bookId)
+            val merged = (current + added).distinctBy { it.recordedAt }.sortedBy { it.recordedAt }.takeLast(MAX_MARKS)
+            if (merged != current) writeFile(bookId, merged)
+        }
+    }
+
+    /**
      * Đọc các mốc của sách.
      *
      * @param bookId ID sách.

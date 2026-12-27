@@ -208,6 +208,23 @@ class ConvertDictionaryStore @Inject constructor(
     }
 
     /**
+     * Thay cả bảng Name của truyện, dùng khi nhận bảng từ máy khác.
+     *
+     * @param bookId ID sách.
+     * @param names Danh sách (chữ Hán, tên tiếng Việt); dòng không hợp lệ bị bỏ qua, rỗng là xóa hết.
+     */
+    suspend fun replaceBookNames(bookId: String, names: List<Pair<String, String>>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val valid = names
+                .mapNotNull { (source, target) -> DictionaryBuilder.parseQuickTranslatorLine("$source=$target") }
+                .filter { (source, target) -> '\n' !in source && '\n' !in target }
+            if (valid == readBookNames(bookId)) return@withLock
+            writeBookNames(bookId, valid)
+            _revision.update { it + 1 }
+        }
+    }
+
+    /**
      * Thêm hoặc sửa một Name cho truyện.
      *
      * @param bookId ID sách.

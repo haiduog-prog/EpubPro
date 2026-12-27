@@ -48,6 +48,8 @@ import kotlinx.coroutines.launch
  * @param onNavigateToPageTurnControl Callback mở thẳng màn Điều khiển chuyển trang (cử chỉ vuốt, vùng chạm, nút âm lượng).
  * @param onNavigateToContentFilter Callback mở màn hình lọc nội dung.
  * @param onNavigateToConvertDictionaries Callback mở màn hình từ điển Convert.
+ * @param onOpenOnlineNovel Callback mở trang truyện trên máy chủ theo mã truyện.
+ * @param onOpenWebPage Callback mở một trang web trong trình duyệt của app.
  * @param viewModel ViewModel quản lý dữ liệu cấu hình và trạng thái tài khoản.
  */
 @Composable
@@ -58,6 +60,8 @@ fun ProfileScreen(
     onNavigateToPageTurnControl: () -> Unit = {},
     onNavigateToContentFilter: () -> Unit = {},
     onNavigateToConvertDictionaries: () -> Unit = {},
+    onOpenOnlineNovel: (String) -> Unit = {},
+    onOpenWebPage: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     var showServerSettingsDialog by rememberSaveable { mutableStateOf(false) }
@@ -99,13 +103,31 @@ fun ProfileScreen(
         appLockSection = { AppLockSettingsSection(manager = viewModel.appLockManager) },
         librarySyncSection = {
             val syncStatus by viewModel.librarySync.status.collectAsStateWithLifecycle()
+            val otherBooks by viewModel.librarySync.otherDeviceBooks.collectAsStateWithLifecycle(emptyList())
+            var isOtherBooksOpen by rememberSaveable { mutableStateOf(false) }
             LibrarySyncSection(
                 status = syncStatus,
                 onEnabledChange = viewModel.librarySync::setEnabled,
                 onSyncNow = { viewModel.librarySync.requestSync(isUserRequest = true) },
                 onLogin = onNavigateToLogin,
-                onUseCurrentAccount = viewModel.librarySync::useDataForCurrentAccount
+                onUseCurrentAccount = viewModel.librarySync::useDataForCurrentAccount,
+                otherDeviceBookCount = otherBooks.size,
+                onShowOtherDeviceBooks = { isOtherBooksOpen = true }
             )
+            if (isOtherBooksOpen && otherBooks.isNotEmpty()) {
+                OtherDeviceBooksSheet(
+                    books = otherBooks,
+                    onOpenNovel = { novelId ->
+                        isOtherBooksOpen = false
+                        onOpenOnlineNovel(novelId)
+                    },
+                    onOpenWeb = { url ->
+                        isOtherBooksOpen = false
+                        onOpenWebPage(url)
+                    },
+                    onDismiss = { isOtherBooksOpen = false }
+                )
+            }
         },
         libraryBackupSection = { LibraryBackupSection(viewModel.libraryBackupManager, viewModel.libraryAutoBackup) }
     )

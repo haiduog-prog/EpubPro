@@ -344,6 +344,8 @@ class LibrarySyncEngineTest {
 
         override suspend fun bookKeys(): List<SyncBookKeyEntity> = emptyList()
         override suspend fun saveBookKeys(keys: List<SyncBookKeyEntity>) = Unit
+        override fun observeItems(ownerId: String, kind: String): Flow<List<SyncItemEntity>> = flowOf(emptyList())
+
         override fun observeOffer(bookId: String): Flow<ListeningOfferEntity?> = flowOf(null)
         override suspend fun saveOffers(offers: List<ListeningOfferEntity>) = Unit
         override suspend fun deleteOffers(bookIds: List<String>) = Unit

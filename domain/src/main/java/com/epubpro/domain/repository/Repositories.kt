@@ -128,6 +128,13 @@ interface BookSearchIndexer {
 interface AiRuleRepository {
     fun observeRulesForBook(bookId: String): Flow<List<AiRule>>
     suspend fun getRulesForBook(bookId: String): List<AiRule>
+
+    /**
+     * Theo dõi quy tắc chung và quy tắc riêng của mọi sách.
+     *
+     * @return Luồng danh sách quy tắc.
+     */
+    fun observeAllRules(): Flow<List<AiRule>>
     suspend fun upsertRule(rule: AiRule)
     suspend fun deleteRule(ruleId: String)
 }

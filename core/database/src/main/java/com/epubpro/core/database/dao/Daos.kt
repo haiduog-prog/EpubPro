@@ -266,6 +266,14 @@ interface AiRuleDao {
     """)
     suspend fun getRulesForBook(bookId: String): List<AiRuleEntity>
 
+    /**
+     * Theo dõi quy tắc của mọi sách và quy tắc chung.
+     *
+     * @return Luồng danh sách quy tắc.
+     */
+    @Query("SELECT * FROM ai_rules")
+    fun observeAllRules(): Flow<List<AiRuleEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRule(rule: AiRuleEntity)
 

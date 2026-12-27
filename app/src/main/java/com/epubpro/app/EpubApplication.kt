@@ -79,7 +79,8 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
 
     /**
      * Đăng ký lắng nghe vòng đời tiến trình (`ProcessLifecycleOwner.ON_START`) để mỗi khi ứng dụng
-     * mở lên hoặc quay lại từ nền đều đẩy bù hàng đợi pending và kéo tiến độ mới nhất (có cooldown 30s).
+     * mở lên hoặc quay lại từ nền đều đẩy bù hàng đợi pending và kéo tiến độ mới nhất (có cooldown 30s);
+     * lúc rời ứng dụng thì gửi nốt dữ liệu riêng vừa đổi.
      */
     private fun observeAppForegroundForProgressSync() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -87,6 +88,9 @@ class EpubApplication : Application(), Configuration.Provider, ImageLoaderFactor
                 readingProgressSyncCoordinator.syncOnAppForeground()
                 librarySyncCoordinator.requestSync()
             }
+
+            // Gửi nốt chỗ đọc vừa đổi trước khi hệ thống dừng tiến trình, để cầm máy kia lên là có.
+            override fun onStop(owner: LifecycleOwner) = librarySyncCoordinator.sendPendingChanges()
         })
     }
 
