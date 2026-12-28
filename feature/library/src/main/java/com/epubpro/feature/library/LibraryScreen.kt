@@ -107,7 +107,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -120,9 +119,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import coil.compose.AsyncImage
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.BookSourceFormat
@@ -245,7 +242,6 @@ fun LibraryScreen(
         )
     }
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddBookBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showDriveImportHelp by rememberSaveable { mutableStateOf(false) }
@@ -259,18 +255,7 @@ fun LibraryScreen(
     // Giữ ID sách đang xuất qua lần tạo lại Activity khi trình chọn nơi lưu đang mở.
     var pendingExportBookId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(viewModel, lifecycleOwner, snackbarHostState) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            viewModel.events.collect { message ->
-                snackbarHostState.showSnackbar(
-                    context.getString(
-                        message.textRes,
-                        *message.formatArgs.toTypedArray()
-                    )
-                )
-            }
-        }
-    }
+    UserMessageSnackbarEffect(viewModel.events, snackbarHostState)
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()

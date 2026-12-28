@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -45,13 +44,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.SavedWebChapter
 import com.epubpro.domain.model.OnlineNovelKind
 import com.epubpro.domain.model.OnlineNovelSummary
+import com.epubpro.feature.library.UserMessageSnackbarEffect
 import com.epubpro.feature.library.components.GeneratedBookCover
 
 /**
@@ -102,22 +100,10 @@ fun OnlineLibraryScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showWebSearch by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(viewModel, lifecycleOwner, snackbarHostState) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            viewModel.events.collect { message ->
-                snackbarHostState.showSnackbar(
-                    context.getString(
-                        message.textRes,
-                        *message.formatArgs.toTypedArray()
-                    )
-                )
-            }
-        }
-    }
+    UserMessageSnackbarEffect(viewModel.events, snackbarHostState)
 
     var pendingDownloadNovel by remember { mutableStateOf<OnlineNovelSummary?>(null) }
     var pendingDownloadIsUpdate by remember { mutableStateOf(false) }

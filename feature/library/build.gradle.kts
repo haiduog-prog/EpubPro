@@ -6,9 +6,21 @@ plugins {
 
 android {
     namespace = "com.epubpro.feature.library"
+
+    // Bắt buộc khi bật tài nguyên cho unit test, vì :core:playback và :core:epub cần desugaring.
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+    }
+
+    testOptions {
+        // Test giao diện chạy trên JVM bằng Robolectric nên cần chuỗi và theme thật.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
+
     implementation(project(":domain"))
     implementation(project(":core:common"))
     implementation(project(":core:designsystem"))
@@ -36,4 +48,9 @@ dependencies {
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    // Khai báo Activity trống mà createComposeRule mở; chỉ có trong bản debug.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
