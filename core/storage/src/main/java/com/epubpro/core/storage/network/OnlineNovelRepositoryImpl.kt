@@ -131,8 +131,9 @@ class OnlineNovelRepositoryImpl @Inject constructor(
      * Lấy chi tiết bộ truyện và danh sách chương từ server; không tới được server thì dùng bản đã giữ sẵn.
      */
     override suspend fun getNovelDetail(novelId: String): Result<OnlineNovelDetail> = withContext(Dispatchers.IO) {
-        val saved = offlineChapters.detail(novelId) ?: return@withContext fetchNovelDetail(novelId)
-        orSaved(saved) { fetchNovelDetail(novelId).onSuccess(::keepDetail) }
+        val owner = offlineChapters.currentOwner()
+        val saved = offlineChapters.detail(novelId, owner) ?: return@withContext fetchNovelDetail(novelId)
+        orSaved(saved) { fetchNovelDetail(novelId).onSuccess { keepDetail(it, owner) } }
     }
 
     /**
@@ -173,12 +174,15 @@ class OnlineNovelRepositoryImpl @Inject constructor(
         chapterIndex: Int,
         version: String
     ): Result<OnlineChapterContent> = withContext(Dispatchers.IO) {
-        val saved = if (version == TRANSLATED) offlineChapters.chapter(novelId, chapterIndex) else null
+        val owner = offlineChapters.currentOwner()
+        val saved = if (version == TRANSLATED) offlineChapters.chapter(novelId, chapterIndex, owner) else null
         if (saved == null) return@withContext fetchChapterContent(novelId, chapterIndex, version)
         orSaved(OnlineChapterContent(novelId, chapterIndex, version, saved.content)) {
             fetchChapterContent(novelId, chapterIndex, version).onSuccess { fresh ->
                 if (fresh.content.isNotBlank() && fresh.content != saved.content) {
-                    keepQuietly { offlineChapters.saveChapter(novelId, chapterIndex, saved.copy(content = fresh.content)) }
+                    keepQuietly {
+                        offlineChapters.saveChapter(novelId, chapterIndex, saved.copy(content = fresh.content), owner)
+                    }
                 }
             }
         }
@@ -202,8 +206,10 @@ class OnlineNovelRepositoryImpl @Inject constructor(
      * Cập nhật thông tin truyện đang giữ sẵn.
      *
      * @param detail Thông tin vừa lấy.
+     * @param owner Chủ của kho lúc bắt đầu hỏi máy chủ.
      */
-    private fun keepDetail(detail: OnlineNovelDetail) = keepQuietly { offlineChapters.saveDetail(detail) }
+    private fun keepDetail(detail: OnlineNovelDetail, owner: String) =
+        keepQuietly { offlineChapters.saveDetail(detail, owner) }
 
     /**
      * Ghi vào kho giữ sẵn mà không làm hỏng việc đang đọc khi máy hết chỗ.

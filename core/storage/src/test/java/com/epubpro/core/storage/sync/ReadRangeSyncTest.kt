@@ -1,6 +1,7 @@
 package com.epubpro.core.storage.sync
 
 import com.epubpro.core.database.dao.LibrarySyncDao
+import com.epubpro.core.storage.InMemoryPreferences
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.WebNovelSourceStore
 import com.epubpro.domain.model.Book
@@ -233,6 +234,7 @@ class ReadRangeSyncTest {
                 override fun refusedOf(ownerId: String) = emptySet<RefusedItem>()
                 override fun saveRefused(ownerId: String, items: Set<RefusedItem>) = error("Không được có mục bị từ chối")
             },
+            doubts = DoubtfulItemPreferences(InMemoryPreferences()),
             deviceId = name,
             deviceName = name,
             onKindSkipped = { kind, error -> throw AssertionError(kind, error) }

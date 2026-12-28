@@ -607,7 +607,7 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 
 **Cần chủ máy thử trước khi phát hành**: đăng nhập thật cùng tài khoản trên S25+ và S25 Ultra, mở cùng một sách, bật công tắc ở một máy rồi hỏi ở máy kia. Chưa xem nền tối.
 
-## Bản 1.7.0 (mã 22), chưa phát hành
+## Bản 1.7.0 (mã 22)
 
 Bản này gồm cả mục 83 của 1.6.0.
 
@@ -665,3 +665,9 @@ Cả 13 nhận định đều đúng khi đối chiếu với code.
 **Kiểm tra**: toàn bộ unit test (gồm test hồi quy mới) và build release đạt.
 
 **Chưa thử**: chưa chạy bản này trên máy thật. Cần thử đổi tài khoản lúc đang đồng bộ, nâng cấp từ 1.3.1 có dữ liệu thật, và nút tai nghe. Các câu chữ mới chưa xem trên màn hình.
+
+### 88. Vá nốt ba điểm sót sau vòng rà lại
+- **Khôi phục quy tắc**: quy tắc AI, lọc chữ và phát âm đã đổi phạm vi giữa một sách và mọi sách, hoặc đã sửa mẫu, không còn bị bản sao lưu đè hay thêm lại mẫu cũ. File sao lưu nay ghi mã của quy tắc lọc và phát âm; file cũ không có mã vẫn khôi phục được, nhưng mẫu đã sửa sau lần sao lưu đó vẫn có thể được thêm lại.
+- **Giữ sẵn chương khi đổi tài khoản**: cả lượt tải và lượt dọn chỉ đọc, ghi, xóa trong kho của tài khoản đã bắt đầu. Mở màn chi tiết truyện và mở chương cũng theo quy tắc này.
+- **Nâng cấp từ 1.3.1**: lần đồng bộ đầu tiên sau khi cập nhật ghi nhớ các mục cũ không chắc đã lên máy chủ. Khi máy khác gửi bản mới của mục đó, hai bản được gộp thay vì ghi đè. Các mục này không tự gửi lại cho tới khi có bản mới hoặc bạn sửa tiếp, vì chúng trông giống hệt chỗ nghe đang chờ bạn chọn.
+- **Kiểm tra**: test hồi quy cho cả ba điểm, trong đó sao lưu đi đủ vòng ghi ZIP, đọc lại, khôi phục. Gỡ từng bản vá thì test báo lỗi. Chưa chạy trên máy thật.

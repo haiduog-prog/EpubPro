@@ -56,6 +56,34 @@ internal interface RefusedItemStore {
 }
 
 /**
+ * Một dòng sổ có từ trước mà không chắc mốc của nó đã từng lên máy chủ.
+ *
+ * @property kind Loại dữ liệu.
+ * @property itemId Mã mục.
+ * @property baseHash Mã băm của mốc lúc ghi nhận; mốc đã đổi thì dòng không còn đáng ngờ.
+ */
+internal data class DoubtfulItem(val kind: String, val itemId: String, val baseHash: String)
+
+/** Nơi nhớ các dòng đáng ngờ, chỉ tìm một lần cho mỗi tài khoản sau khi nâng cấp từ bản cũ. */
+internal interface DoubtfulItemStore {
+    /**
+     * Đọc các dòng đáng ngờ.
+     *
+     * @param ownerId Tài khoản.
+     * @return Các dòng, `null` khi chưa tìm lần nào.
+     */
+    fun doubtfulOf(ownerId: String): Set<DoubtfulItem>?
+
+    /**
+     * Ghi kết quả tìm, kể cả khi không có dòng nào.
+     *
+     * @param ownerId Tài khoản.
+     * @param items Các dòng đáng ngờ.
+     */
+    fun saveDoubtful(ownerId: String, items: Set<DoubtfulItem>)
+}
+
+/**
  * So dữ liệu trên máy với sổ đồng bộ để biết bên nào đã đổi, rồi kéo, gộp và gửi.
  *
  * Không có hàng đợi thay đổi: dữ liệu hiện tại khác bản ghi trong sổ nghĩa là có việc phải gửi. Nhờ vậy mọi nơi ghi dữ
@@ -66,6 +94,7 @@ internal interface RefusedItemStore {
  * @param kinds Các loại dữ liệu được đồng bộ.
  * @param cursors Nơi giữ con trỏ.
  * @param refused Nơi nhớ các bản bị máy chủ từ chối.
+ * @param doubts Nơi nhớ các dòng cũ không chắc mốc.
  * @param deviceId Mã của máy này.
  * @param deviceName Tên máy hiện cho người dùng ở máy khác.
  * @param isCurrentOwner Cho biết máy còn được đồng bộ dưới tên tài khoản này không; hỏi lại quanh mỗi lần dùng mạng và
@@ -78,6 +107,7 @@ internal class LibrarySyncEngine(
     private val kinds: List<SyncKind>,
     private val cursors: SyncCursorStore,
     private val refused: RefusedItemStore,
+    private val doubts: DoubtfulItemStore,
     private val deviceId: String,
     private val deviceName: String,
     private val isCurrentOwner: (ownerId: String) -> Boolean = { true },
@@ -92,6 +122,7 @@ internal class LibrarySyncEngine(
      * @throws Exception Khi không tới được máy chủ. Phần đã xong vẫn được giữ, lần sau làm tiếp.
      */
     suspend fun sync(ownerId: String): Boolean {
+        findDoubtful(ownerId)
         pull(ownerId)
         var isAllSent = true
         kinds.forEach { kind ->
@@ -107,6 +138,25 @@ internal class LibrarySyncEngine(
             }
         }
         return isAllSent
+    }
+
+    /**
+     * Ghi nhận một lần các dòng có mốc khác bản trên máy chủ, trước khi nhận gì mới.
+     *
+     * Bản 1.3.1 trở về trước ghi mốc bằng cả bản bị từ chối. Với mục máy chủ từng biết rồi mất (khôi phục bản sao lưu cũ,
+     * sau đó đầy chỗ), dòng đó trông y hệt chỗ nghe đang chờ chọn hay dữ liệu máy này ghi khác đi. Không gửi lại các dòng
+     * này; chỉ khi có bản mới từ máy khác thì gộp với bản trên máy thay vì ghi đè. Các bản sau không tạo thêm dòng như
+     * vậy nên chỉ cần tìm một lần.
+     *
+     * @param ownerId Tài khoản.
+     */
+    private suspend fun findDoubtful(ownerId: String) {
+        if (doubts.doubtfulOf(ownerId) != null) return
+        val rows = kinds.flatMap { dao.items(ownerId, it.name) }
+        doubts.saveDoubtful(ownerId, rows.mapNotNullTo(HashSet()) { row ->
+            row.localValue?.takeIf { parse(it) != parse(row.remoteValue) }
+                ?.let { DoubtfulItem(row.kind, row.itemId, SyncBooks.sha256(it)) }
+        })
     }
 
     /**
@@ -163,7 +213,8 @@ internal class LibrarySyncEngine(
     private suspend fun pull(ownerId: String) {
         do {
             val page = overNetwork(ownerId) { api.pull(cursors.cursorOf(ownerId), it) }
-            dao.saveItems(page.items.mapNotNull { received(ownerId, it) })
+            val doubtful = doubts.doubtfulOf(ownerId).orEmpty()
+            dao.saveItems(page.items.mapNotNull { received(ownerId, it, doubtful) })
             cursors.saveCursor(ownerId, page.cursor)
         } while (page.hasMore)
     }
@@ -173,10 +224,11 @@ internal class LibrarySyncEngine(
      *
      * @param ownerId Tài khoản.
      * @param item Mục nhận được.
+     * @param doubtful Các dòng không chắc mốc.
      * @return Dòng cần ghi, `null` khi sổ đã có đúng bản đó.
      */
-    private suspend fun received(ownerId: String, item: SyncItemDto): SyncItemEntity? {
-        val known = dao.item(ownerId, item.kind, item.itemId)?.withTrueBase()
+    private suspend fun received(ownerId: String, item: SyncItemDto, doubtful: Set<DoubtfulItem>): SyncItemEntity? {
+        val known = dao.item(ownerId, item.kind, item.itemId)?.withTrueBase()?.withSafeBase(doubtful)
         val value = item.value
         if (known != null && known.version == item.version && parse(known.remoteValue) == value) return null
         // Lần gửi trước của chính máy này đã tới nơi mà không nhận được trả lời.
@@ -200,7 +252,8 @@ internal class LibrarySyncEngine(
      * @param kind Loại dữ liệu.
      */
     private suspend fun applyIncoming(ownerId: String, kind: SyncKind) {
-        val rows = dao.items(ownerId, kind.name).map { it.withTrueBase() }
+        val doubtful = doubts.doubtfulOf(ownerId).orEmpty()
+        val rows = dao.items(ownerId, kind.name).map { it.withTrueBase().withSafeBase(doubtful) }
         val local = kind.read()
         val gone = rows.filter { it.isApplied && !local.covers(it.itemId) }
         dao.saveItems(gone.map { it.copy(isApplied = false, localValue = null, sendingValue = null) })
@@ -297,17 +350,20 @@ internal class LibrarySyncEngine(
     private suspend fun localChanges(ownerId: String, kind: SyncKind): List<LocalChange> {
         val rows = dao.items(ownerId, kind.name).associate { it.itemId to it.withTrueBase() }
         val local = kind.read()
+        val doubtful = doubts.doubtfulOf(ownerId).orEmpty()
         val refusedHashes = refused.refusedOf(ownerId).filter { it.kind == kind.name }
             .associate { it.itemId to it.valueHash }
         return (local.values.keys + rows.keys).mapNotNull { itemId ->
-            val row = rows[itemId]
+            val known = rows[itemId]
+            // Dòng đáng ngờ mà chưa sửa gì thì không tự gửi; đã sửa thì gửi kèm mốc an toàn, phòng khi phải gộp.
+            val row = known?.withSafeBase(doubtful)
             val current = local.values[itemId]
             val remote = parse(row?.remoteValue)
             val value = current?.let { kind.completeForSending(it, remote) }
             when {
                 !local.covers(itemId) || row?.isApplied == false -> null
                 row == null -> LocalChange(newRow(ownerId, kind, itemId), current, value, needsSending = true)
-                current == parse(row.localValue) -> null
+                current == parse(known.localValue) -> null
                 value == remote ->
                     LocalChange(row.settled(localValue = current), current, value, needsSending = false)
                 // Mất trên máy mà không phải do người dùng xóa: lần sau lấy lại từ máy chủ.
@@ -449,6 +505,18 @@ internal class LibrarySyncEngine(
             // Một ký tự dài nhất 3 byte, nên phần lớn dòng không phải đổi ra byte để đo.
             val isTooLarge = base.length > MAX_VALUE_BYTES / 3 && base.toByteArray().size > MAX_VALUE_BYTES
             return if (isUnsentNew || isTooLarge) copy(localValue = remoteValue.takeIf { isApplied }) else this
+        }
+
+        /**
+         * Thay mốc của dòng đáng ngờ bằng bản chắc chắn từng có trên máy chủ, để bản trên máy được tính là đã sửa.
+         *
+         * @param doubtful Các dòng đáng ngờ.
+         * @return Dòng với mốc an toàn; giữ nguyên khi không đáng ngờ hoặc mốc đã đổi từ lúc ghi nhận.
+         */
+        fun SyncItemEntity.withSafeBase(doubtful: Set<DoubtfulItem>): SyncItemEntity {
+            val base = localValue ?: return this
+            if (doubtful.isEmpty() || DoubtfulItem(kind, itemId, SyncBooks.sha256(base)) !in doubtful) return this
+            return copy(localValue = remoteValue.takeIf { isApplied })
         }
 
         /**

@@ -48,6 +48,9 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -163,6 +166,7 @@ class LibraryBackupArchiveTest {
                 whenever(ruleRepository.getRulesForBook(any())).doAnswer { call ->
                     rules.values.filter { it.scope == AiRuleScope.GLOBAL || it.bookId == call.getArgument(0) }
                 }
+                whenever(ruleRepository.observeAllRules()).doAnswer { flowOf(rules.values.toList()) }
                 whenever(ruleRepository.upsertRule(any())).doAnswer { call ->
                     call.getArgument<AiRule>(0).let { rules[it.id] = it }
                 }
@@ -476,6 +480,88 @@ class LibraryBackupArchiveTest {
         assertEquals(mapOf("h" to moved), device.highlights)
         assertEquals(rules, device.rules)
     }
+
+    /** Quy tắc AI đổi phạm vi giữa một sách và mọi sách vẫn là quy tắc đó, không bị bản sao lưu đè theo mã. */
+    @Test
+    fun rulesMovedToAnotherScopeStay() {
+        val device = Device("may")
+        device.addBook("a.epub", "A")
+        device.rules["g"] = AiRule("g", AiRuleScope.GLOBAL, null, "ta", AiRuleAction.entries.first(), "tôi", false, 1L)
+        device.rules["r"] = AiRule("r", AiRuleScope.BOOK, "a.epub", "hắn", AiRuleAction.entries.first(), "anh", false, 1L)
+        val bytes = device.backUp()
+        device.rules["g"] = device.rules.getValue("g").copy(scope = AiRuleScope.BOOK, bookId = "a.epub", source = "ta đây")
+        device.rules["r"] = device.rules.getValue("r").copy(scope = AiRuleScope.GLOBAL, bookId = null, replacement = "y")
+        val rules = device.rules.toMap()
+
+        repeat(2) { device.restore(bytes) }
+
+        assertEquals(rules, device.rules)
+    }
+
+    /** Mã quy tắc đang thuộc về sách khác thì không bị đè; quy tắc trong bản sao lưu được thêm với mã mới. */
+    @Test
+    fun ruleOfAnotherBookIsNotReplaced() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A")
+        old.rules["r"] = AiRule("r", AiRuleScope.BOOK, "a.epub", "hắn", AiRuleAction.entries.first(), "anh", false, 1L)
+        val fresh = Device("moi")
+        val other = old.rules.getValue("r").copy(bookId = "b.epub", replacement = "y")
+        fresh.rules["r"] = other
+
+        fresh.restore(old.backUp())
+
+        assertEquals(other, fresh.rules["r"])
+        assertEquals("anh", fresh.rules.values.single { it.bookId == "a.epub" }.replacement)
+    }
+
+    /**
+     * Quy tắc lọc và phát âm đã sửa mẫu hoặc đổi phạm vi sau lần sao lưu: đi hết vòng ghi ZIP, đọc lại, khôi phục mà
+     * không thêm lại mẫu cũ. Bản sao lưu cũ không ghi mã vẫn đọc được.
+     */
+    @Test
+    fun editedFilterRulesSurviveTheWholeRoundTrip() {
+        val device = Device("may")
+        device.addBook("a.epub", "A")
+        device.listening["online:n1"] = listeningPlace("online:n1", 1, 500L)
+        val filter = ContentFilterRule(id = "f", pattern = "quảng cáo")
+        val own = ContentFilterRule(id = "p", pattern = "Klein", replacement = "Clai", isSpeechOnly = true, bookId = "a.epub")
+        val widened = own.copy(id = "w", pattern = "HP")
+        val online = own.copy(id = "o", pattern = "MP", bookId = "online:n1")
+        device.settings.saveFilterPreferences(ContentFilterPreferences(true, listOf(filter, own, widened, online), true))
+        val bytes = device.backUp()
+        val edited = listOf(
+            filter.copy(pattern = "quảng cáo mới"), own.copy(pattern = "Kleinn"),
+            widened.copy(pattern = "HPP", bookId = null), online.copy(pattern = "MPP")
+        )
+        device.settings.saveFilterPreferences(ContentFilterPreferences(true, edited, true))
+
+        repeat(2) { device.restore(bytes) }
+        assertEquals(edited, device.settings.getFilterPreferences().rules)
+
+        val fresh = Device("moi")
+        fresh.restore(withoutRuleIds(bytes))
+        val restored = fresh.settings.getFilterPreferences().rules
+        assertEquals(setOf("quảng cáo", "Klein", "HP", "MP"), restored.map { it.pattern }.toSet())
+        assertEquals(4, restored.map { it.id }.filter { it.isNotBlank() }.toSet().size)
+        assertTrue("Bản cũ không có mã", restored.none { it.id in setOf("f", "p", "w", "o") })
+    }
+
+    /** Dựng lại file sao lưu như bản app cũ ghi: các quy tắc lọc và phát âm không có mã. */
+    private fun withoutRuleIds(bytes: ByteArray): ByteArray = ByteArrayOutputStream().also { output ->
+        ZipOutputStream(output).use { target ->
+            ZipInputStream(ByteArrayInputStream(bytes)).use { source ->
+                generateSequence { source.nextEntry }.forEach { entry ->
+                    var content = source.readBytes()
+                    if (entry.name == LibraryBackupArchive.MANIFEST_ENTRY) {
+                        content = content.decodeToString().replace(Regex(""""id":"[fpwo]",?"""), "").encodeToByteArray()
+                    }
+                    target.putNextEntry(ZipEntry(entry.name))
+                    target.write(content)
+                    target.closeEntry()
+                }
+            }
+        }
+    }.toByteArray()
 
     /** Một file sách hỏng không chặn sách sau và không để lại file rác. */
     @Test

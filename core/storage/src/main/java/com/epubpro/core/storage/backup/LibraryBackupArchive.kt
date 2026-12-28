@@ -220,8 +220,8 @@ class LibraryBackupArchive @Inject constructor(
                 if (item.book.id in match.same) restoreReadChapters(item, it, isFileFromBackup = false)
             }
         }
-        // Quy tắc còn đó nhưng đã sửa chữ gốc: giữ bản đã sửa thay vì để bản sao lưu đè theo mã.
-        val ruleIds = aiRules.getRulesForBook("").mapTo(HashSet()) { it.id }
+        // Quy tắc còn đó nhưng đã sửa chữ gốc hoặc đổi thành riêng một sách: giữ bản đang có thay vì để bản sao lưu đè.
+        val ruleIds = aiRules.observeAllRules().first().mapTo(HashSet()) { it.id }
         backup.globalRules.filterNot { rule ->
             aiRules.getRulesForBook("").any { it.scope == AiRuleScope.GLOBAL && it.source == rule.source }
         }.filterNot { it.id in ruleIds }.forEach { aiRules.upsertRule(it) }
@@ -437,12 +437,16 @@ class LibraryBackupArchive @Inject constructor(
             if (item.isConvertEnabled) convertDictionaries.setConvertEnabled(target.id, true)
         }
         if (item.convertNames.isNotEmpty()) convertDictionaries.addMissingBookNames(target.id, item.convertNames)
-        val currentRules = aiRules.getRulesForBook(target.id).filter { it.scope == AiRuleScope.BOOK }
-        val knownRules = currentRules.mapTo(mutableSetOf()) { it.source }
-        val ruleIds = currentRules.mapTo(HashSet()) { it.id }
-        item.rules.filter { it.id !in ruleIds && knownRules.add(it.source) }.forEach { rule ->
+        val rulesById = if (item.rules.isEmpty()) emptyMap() else aiRules.observeAllRules().first().associateBy { it.id }
+        val knownRules = rulesById.values.filter { it.scope == AiRuleScope.BOOK && it.bookId == target.id }
+            .mapTo(mutableSetOf()) { it.source }
+        item.rules.filterNot { rule ->
+            // Quy tắc đã sửa chữ gốc hoặc đổi thành dùng cho mọi sách vẫn là quy tắc đó.
+            rulesById[rule.id]?.let { it.scope == AiRuleScope.GLOBAL || it.bookId == target.id } == true
+        }.filter { knownRules.add(it.source) }.forEach { rule ->
+            // Mã đang thuộc về một sách khác thì phải đổi, vì ghi trùng mã là đè mất quy tắc kia.
             aiRules.upsertRule(
-                rule.copy(id = if (target.id == item.book.id) rule.id else UUID.randomUUID().toString(), bookId = target.id)
+                rule.copy(id = if (rule.id in rulesById) UUID.randomUUID().toString() else rule.id, bookId = target.id)
             )
         }
         merge.bookmarks.forEach { bookmarks.addBookmark(it) }

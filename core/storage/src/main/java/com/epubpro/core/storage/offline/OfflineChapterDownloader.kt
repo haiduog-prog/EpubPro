@@ -44,8 +44,8 @@ class OfflineChapterDownloader @Inject constructor(
         now: Long = System.currentTimeMillis()
     ): OfflineFillResult {
         val owner = store.currentOwner()
-        val kept = store.kept(novelId) ?: return OfflineFillResult.DONE
-        val detail = detailFor(kept, now).getOrElse { return failureOf(it) }
+        val kept = store.kept(novelId, owner) ?: return OfflineFillResult.DONE
+        val detail = detailFor(kept, owner, now).getOrElse { return failureOf(it) }
         val wordCounts = detail.chapters.associate { it.chapterIndex to it.wordCount }
         val total = detail.totalChapters.takeIf { it > 0 } ?: detail.chapters.maxOfOrNull { it.chapterIndex } ?: 0
         val fetched = HashSet<Int>()
@@ -57,7 +57,7 @@ class OfflineChapterDownloader @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 if (store.currentOwner() != owner) return OfflineFillResult.DONE
                 val wordCount = wordCounts[chapter] ?: 0
-                if (store.chapter(novelId, chapter)?.wordCount != wordCount) {
+                if (store.chapter(novelId, chapter, owner)?.wordCount != wordCount) {
                     val content = contentOf(novelId, chapter).getOrElse { return failureOf(it) }
                     // Giọng đọc không qua được chương chưa dịch, nên giữ các chương sau nó cũng không nghe tới.
                     if (content.isNullOrBlank()) break
@@ -66,7 +66,7 @@ class OfflineChapterDownloader @Inject constructor(
                 }
                 if (kept.minutes <= 0 || chapter == wanted.first) continue
                 // Chương đang nghe có thể sắp hết nên không tính vào thời gian cần giữ.
-                listeningMs += store.listeningMs(novelId, chapter, pace) ?: 0L
+                listeningMs += store.listeningMs(novelId, chapter, pace, owner) ?: 0L
                 if (listeningMs >= kept.minutes * 60_000L) {
                     last = chapter
                     break
@@ -77,7 +77,7 @@ class OfflineChapterDownloader @Inject constructor(
         currentCoroutineContext().ensureActive()
         store.dropPassedChapters(kept, owner, filled)
         val stale = filled.flatten().distinct().filter { chapter ->
-            chapter !in fetched && store.chapterSavedAt(novelId, chapter) in 1 until kept.refreshRequestedAt
+            chapter !in fetched && store.chapterSavedAt(novelId, chapter, owner) in 1 until kept.refreshRequestedAt
         }
         for (chapter in stale) {
             if (store.currentOwner() != owner) return OfflineFillResult.DONE
@@ -107,15 +107,19 @@ class OfflineChapterDownloader @Inject constructor(
      * Lấy thông tin truyện, chỉ hỏi máy chủ khi bản đã lưu cũ hoặc người dùng vừa yêu cầu, vì mục lục truyện dài khá nặng.
      *
      * @param kept Lựa chọn giữ sẵn.
+     * @param owner Chủ lúc bắt đầu lượt tải; chỉ đọc và ghi trong kho của người này.
      * @param now Giờ hiện tại.
      * @return Thông tin truyện hoặc lỗi.
      */
-    private suspend fun detailFor(kept: KeptNovel, now: Long): Result<OnlineNovelDetail> {
-        val savedAt = store.detailSavedAt(kept.novelId)
+    private suspend fun detailFor(kept: KeptNovel, owner: String, now: Long): Result<OnlineNovelDetail> {
+        val savedAt = store.detailSavedAt(kept.novelId, owner)
         if (savedAt >= kept.refreshRequestedAt && now - savedAt in 0 until DETAIL_FRESH_MS) {
-            store.detail(kept.novelId)?.let { return Result.success(it) }
+            store.detail(kept.novelId, owner)?.let { return Result.success(it) }
         }
-        return novels.fetchNovelDetail(kept.novelId).onSuccess(store::saveDetail)
+        return novels.fetchNovelDetail(kept.novelId).onSuccess {
+            currentCoroutineContext().ensureActive()
+            store.saveDetail(it, owner)
+        }
     }
 
     private fun failureOf(error: Throwable) =

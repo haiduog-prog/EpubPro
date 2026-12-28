@@ -46,8 +46,10 @@ class OfflineChapterTest {
     private val requested = mutableListOf<Int>()
     private var detailRequests = 0
     private var onChapter: (Int) -> Unit = {}
+    private var onDetail: () -> Unit = {}
+    private var onOwnerRead: () -> Unit = {}
 
-    private val store by lazy { OfflineChapterStore(folder.root, Gson()) { owner } }
+    private val store by lazy { OfflineChapterStore(folder.root, Gson()) { owner.also { onOwnerRead() } } }
     private val api = mock<OnlineNovelApiService>()
     private val repository by lazy { OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), mock(), store) }
     private val downloader by lazy { OfflineChapterDownloader(store, repository) }
@@ -56,6 +58,7 @@ class OfflineChapterTest {
     fun setUp() = runBlocking<Unit> {
         whenever(api.getNovelDetail(any())).doSuspendableAnswer {
             detailRequests++
+            onDetail()
             answerOrFail()
             detail(it.getArgument(0))
         }
@@ -238,6 +241,52 @@ class OfflineChapterTest {
         assertTrue("Kho của người mới không nhận gì", store.savedChapters("n").isEmpty())
         owner = "a"
         assertEquals(listOf(1), store.savedChapters("n"))
+    }
+
+    /** Đổi tài khoản đúng lúc đang chờ thông tin truyện, người mới cũng giữ truyện đó: không lưu vào kho của ai. */
+    @Test
+    fun detailFetchedForOneAccountNeverReachesAnother() = runBlocking {
+        owner = "b"
+        keep(2, reading = 1)
+        owner = "a"
+        keep(2, reading = 1)
+        onDetail = { owner = "b" }
+
+        assertEquals(OfflineFillResult.DONE, downloader.fill("n"))
+        assertNull(store.detail("n", "b"))
+        assertNull(store.detail("n", "a"))
+        assertTrue(requested.isEmpty())
+
+        // Mở màn chi tiết truyện cũng đi qua kho này.
+        owner = "a"
+        onDetail = {}
+        downloader.fill("n")
+        val savedAt = store.detail("n", "a")
+        wordCount = 99
+        onDetail = { owner = "b" }
+        repository.getNovelDetail("n").getOrThrow()
+        assertNull(store.detail("n", "b"))
+        assertEquals(savedAt, store.detail("n", "a"))
+    }
+
+    /** Đổi tài khoản giữa lúc đang xóa chương đã qua: chỉ xóa trong kho của người bắt đầu lượt tải. */
+    @Test
+    fun cleaningNeverTouchesTheNextAccount() = runBlocking {
+        listOf("b", "a").forEach { account ->
+            owner = account
+            keep(3, reading = 1)
+            downloader.fill("n")
+        }
+        val kept = store.kept("n")!!
+        var reads = 0
+        // Đổi ngay sau lần kiểm tra chủ đầu tiên của lượt dọn.
+        onOwnerRead = { if (++reads == 1) owner = "b" }
+        store.dropPassedChapters(kept, "a", listOf(20..23))
+        onOwnerRead = {}
+
+        assertEquals("b", owner)
+        assertEquals((1..4).toList(), store.savedChapters("n", "b"))
+        assertTrue(store.savedChapters("n", "a").isEmpty())
     }
 
     @Test

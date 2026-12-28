@@ -175,15 +175,18 @@ internal fun filterKey(rule: ContentFilterRule) = listOf(
  */
 internal fun mergeFilters(current: ContentFilterPreferences, backedUp: ContentFilterPreferences): ContentFilterPreferences {
     val known = current.rules.mapTo(mutableSetOf(), ::filterKey)
-    val bookById = current.rules.associate { it.id to it.bookId }
-    val added = backedUp.rules.map { rule ->
-        // Cùng mã mà gắn với sách khác là hai quy tắc: đổi mã để danh sách không có hai mục trùng mã.
-        if (rule.id in bookById && bookById[rule.id] != rule.bookId) rule.copy(id = UUID.randomUUID().toString()) else rule
-    }.filter { rule ->
-        rule.id !in bookById &&
-            rule.pattern.isNotBlank() &&
+    val currentById = current.rules.associateBy { it.id }
+    val usedIds = currentById.keys.toMutableSet()
+    val added = backedUp.rules.filter { rule ->
+        // Người dùng có thể đã đổi phạm vi giữa một sách và mọi sách: vẫn là quy tắc đó.
+        val mine = currentById[rule.id]
+        val isKept = mine != null && (mine.bookId == rule.bookId || mine.bookId == null || rule.bookId == null)
+        !isKept && rule.pattern.isNotBlank() &&
             (!rule.isRegex || isJavaScriptCompatibleRegex(rule.pattern)) &&
             known.add(filterKey(rule))
+    }.map { rule ->
+        // Cùng mã mà gắn với sách khác là hai quy tắc: đổi mã để danh sách không có hai mục trùng mã.
+        if (usedIds.add(rule.id)) rule else rule.copy(id = UUID.randomUUID().toString())
     }
     val takesSwitch = { isSpeech: Boolean ->
         current.rules.none { it.isSpeechOnly == isSpeech } && added.any { it.isSpeechOnly == isSpeech }

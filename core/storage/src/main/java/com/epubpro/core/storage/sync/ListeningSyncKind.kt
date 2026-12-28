@@ -104,6 +104,8 @@ class ListeningSyncKind @Inject constructor(
             val isRemoteNewer = remote.long(FIELD_AT) > local.long(FIELD_AT)
             return if (isRemoteNewer) MergeResult.TakeRemote else MergeResult.KeepLocal
         }
+        // Máy này chỉ ghi khác cách, chưa nghe đi đâu so với mốc chung.
+        if (isSameSpot(local, base)) return MergeResult.TakeRemote
         placesFrom(itemId, remote, books.shelf()).forEach { offer(it, deviceName) }
         return MergeResult.WaitForUser
     }

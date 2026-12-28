@@ -4,6 +4,7 @@ import com.epubpro.core.database.dao.LibrarySyncDao
 import com.epubpro.core.database.entity.ListeningOfferEntity
 import com.epubpro.core.database.entity.SyncBookKeyEntity
 import com.epubpro.core.database.entity.SyncItemEntity
+import com.epubpro.core.storage.InMemoryPreferences
 import com.epubpro.core.storage.network.SessionOwner
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -265,6 +266,57 @@ class LibrarySyncEngineTest {
         assertEquals(both, ultra.kind.values["sach"])
     }
 
+    /** Máy chủ khôi phục bản cũ làm mất mục rồi đầy chỗ: bản 1.3.1 đã biết phiên bản 1 vẫn bị từ chối `too_many`. */
+    private suspend fun refuseKnownItemLike131(shared: JsonObject, edited: JsonObject) {
+        s25.kind.values["sach"] = shared
+        ultra.kind.values["sach"] = shared
+        val row = SyncItemEntity(OWNER, "thu", "sach", 1, shared.toString(), shared.toString(), isApplied = true)
+        ultra.dao.saveItems(listOf(row))
+        s25.kind.values["sach"] = edited
+        s25.dao.saveItems(listOf(row.copy(localValue = edited.toString())))
+    }
+
+    @Test
+    fun `a known item refused before 1_4_0 is merged when another phone sends a new copy`() = runTest {
+        refuseKnownItemLike131(json("""{"toc":1,"giong":"a"}"""), json("""{"toc":1,"giong":"b"}"""))
+        s25.sync()
+        assertEquals("Chưa rõ thì không tự gửi", 0, server.pushCount)
+
+        server.restore(SyncItemDto("thu", "sach", json("""{"toc":2,"giong":"a"}"""), 2, "ultra"))
+        s25.sync()
+
+        val both = json("""{"toc":2,"giong":"b"}""")
+        assertEquals(both, s25.kind.values["sach"])
+        assertEquals(both, server.valueOf("sach"))
+    }
+
+    @Test
+    fun `an edit on top of a refused one keeps both when the server answers with a conflict`() = runTest {
+        refuseKnownItemLike131(json("""{"toc":1,"giong":"a","nen":0}"""), json("""{"toc":1,"giong":"b","nen":0}"""))
+        s25.sync()
+        s25.kind.values["sach"] = json("""{"toc":1,"giong":"b","nen":5}""")
+        s25.api.beforePush = {
+            server.restore(SyncItemDto("thu", "sach", json("""{"toc":2,"giong":"a","nen":0}"""), 2, "ultra"))
+        }
+        s25.sync()
+
+        assertEquals(json("""{"toc":2,"giong":"b","nen":5}"""), s25.kind.values["sach"])
+        assertEquals(json("""{"toc":2,"giong":"b","nen":5}"""), server.valueOf("sach"))
+    }
+
+    @Test
+    fun `rows that differ for normal reasons after the update still take the other phone's copy`() = runTest {
+        s25.sync()
+        assertEquals("Chỉ tìm một lần", emptySet<DoubtfulItem>(), s25.doubts.doubtfulOf(OWNER))
+        refuseKnownItemLike131(json("""{"toc":1}"""), json("""{"toc":1.5}"""))
+        server.restore(SyncItemDto("thu", "sach", json("""{"toc":2}"""), 2, "ultra"))
+        s25.sync()
+
+        assertEquals(json("""{"toc":2}"""), s25.kind.values["sach"])
+        assertEquals(0, s25.kind.mergeCount)
+        assertEquals(0, server.pushCount)
+    }
+
     @Test
     fun `nothing is sent once the phone moves to another account after the pull`() = runTest {
         s25.kind.values["sach"] = json("""{"toc":1}""")
@@ -361,6 +413,7 @@ class LibrarySyncEngineTest {
         var refused = emptySet<RefusedItem>()
         var currentOwner: String? = OWNER
         val dao = FakeDao()
+        val doubts = DoubtfulItemPreferences(InMemoryPreferences())
         val engine = LibrarySyncEngine(
             dao = dao,
             api = api,
@@ -380,6 +433,7 @@ class LibrarySyncEngineTest {
                     refused = items
                 }
             },
+            doubts = doubts,
             deviceId = name,
             deviceName = name,
             isCurrentOwner = { it == currentOwner },
@@ -467,6 +521,15 @@ class LibrarySyncEngineTest {
             )
             items[id] = ++clock to saved
             return SyncResultDto(SyncResultDto.SAVED, saved)
+        }
+
+        /**
+         * Đặt thẳng một mục, như khi máy khác đã gửi nó lên sau lần máy chủ khôi phục.
+         *
+         * @param item Mục cần đặt.
+         */
+        fun restore(item: SyncItemDto) {
+            items[item.itemId] = ++clock to item
         }
 
         /**

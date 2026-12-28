@@ -135,9 +135,11 @@ class OfflineChapterStore internal constructor(
      * Đọc lựa chọn giữ sẵn.
      *
      * @param novelId Mã truyện.
+     * @param forOwner Chủ của kho theo [currentOwner].
      * @return Lựa chọn, `null` khi truyện không bật giữ sẵn.
      */
-    internal fun kept(novelId: String): KeptNovel? = read(File(folder(novelId), KEPT_FILE), KeptNovel::class.java)
+    internal fun kept(novelId: String, forOwner: String = owner()): KeptNovel? =
+        read(File(folder(novelId, forOwner), KEPT_FILE), KeptNovel::class.java)
 
     /**
      * Sửa lựa chọn giữ sẵn.
@@ -148,9 +150,10 @@ class OfflineChapterStore internal constructor(
      */
     @Synchronized
     internal fun updateKept(novelId: String, change: (KeptNovel?) -> KeptNovel?): KeptNovel? {
-        val before = kept(novelId)
+        val forOwner = owner()
+        val before = kept(novelId, forOwner)
         val after = change(before) ?: return before
-        if (after != before) write(File(folder(novelId), KEPT_FILE), after)
+        if (after != before) write(File(folder(novelId, forOwner), KEPT_FILE), after)
         return after
     }
 
@@ -158,30 +161,34 @@ class OfflineChapterStore internal constructor(
      * Đọc thông tin truyện đã lưu.
      *
      * @param novelId Mã truyện.
+     * @param forOwner Chủ của kho theo [currentOwner].
      * @return Thông tin truyện, `null` khi chưa lưu.
      */
-    internal fun detail(novelId: String): OnlineNovelDetail? =
-        read(File(folder(novelId), DETAIL_FILE), OnlineNovelDetail::class.java)
+    internal fun detail(novelId: String, forOwner: String = owner()): OnlineNovelDetail? =
+        read(File(folder(novelId, forOwner), DETAIL_FILE), OnlineNovelDetail::class.java)
 
     /**
      * Cho biết thông tin truyện được lưu lúc nào.
      *
      * @param novelId Mã truyện.
+     * @param forOwner Chủ của kho theo [currentOwner].
      * @return Mili-giây, `0` khi chưa lưu.
      */
-    internal fun detailSavedAt(novelId: String): Long = File(folder(novelId), DETAIL_FILE).lastModified()
+    internal fun detailSavedAt(novelId: String, forOwner: String = owner()): Long =
+        File(folder(novelId, forOwner), DETAIL_FILE).lastModified()
 
     /**
      * Lưu thông tin truyện nếu truyện đang bật giữ sẵn.
      *
      * @param detail Thông tin vừa lấy từ máy chủ.
+     * @param forOwner Chủ lúc bắt đầu hỏi máy chủ, theo [currentOwner]; đã đổi chủ thì không lưu.
      */
     @Synchronized
-    internal fun saveDetail(detail: OnlineNovelDetail) {
-        if (kept(detail.novelId) == null) return
+    internal fun saveDetail(detail: OnlineNovelDetail, forOwner: String) {
+        if (forOwner != owner() || kept(detail.novelId, forOwner) == null) return
         // Đoạn xem trước của hàng nghìn chương không dùng tới khi mất mạng.
         val slim = detail.copy(chapters = detail.chapters.map { it.copy(translatedTextPreview = null) })
-        write(File(folder(detail.novelId), DETAIL_FILE), slim)
+        write(File(folder(detail.novelId, forOwner), DETAIL_FILE), slim)
     }
 
     /**
@@ -189,10 +196,11 @@ class OfflineChapterStore internal constructor(
      *
      * @param novelId Mã truyện.
      * @param chapter Số chương.
+     * @param forOwner Chủ của kho theo [currentOwner].
      * @return Chương, `null` khi chưa có hoặc file hỏng.
      */
-    internal fun chapter(novelId: String, chapter: Int): SavedChapter? =
-        read(chapterFile(novelId, chapter), SavedChapter::class.java)?.takeIf { it.content.isNotBlank() }
+    internal fun chapter(novelId: String, chapter: Int, forOwner: String = owner()): SavedChapter? =
+        read(chapterFile(novelId, chapter, forOwner), SavedChapter::class.java)?.takeIf { it.content.isNotBlank() }
 
     /**
      * Ước tính nghe hết một chương đã giữ bao lâu. Kết quả được nhớ lại vì một truyện có thể giữ cả trăm chương.
@@ -200,13 +208,14 @@ class OfflineChapterStore internal constructor(
      * @param novelId Mã truyện.
      * @param chapter Số chương.
      * @param pace Tốc độ nghe.
+     * @param forOwner Chủ của kho theo [currentOwner].
      * @return Mili-giây, `null` khi chương chưa có trên máy.
      */
-    internal fun listeningMs(novelId: String, chapter: Int, pace: ListeningPace): Long? {
-        val file = chapterFile(novelId, chapter)
+    internal fun listeningMs(novelId: String, chapter: Int, pace: ListeningPace, forOwner: String = owner()): Long? {
+        val file = chapterFile(novelId, chapter, forOwner)
         val key = Triple(file.path, file.lastModified(), pace)
         durations[key]?.let { return it }
-        val duration = pace.durationMs((chapter(novelId, chapter) ?: return null).content)
+        val duration = pace.durationMs((chapter(novelId, chapter, forOwner) ?: return null).content)
         if (durations.size >= MAX_DURATIONS) durations.clear()
         durations[key] = duration
         return duration
@@ -250,9 +259,11 @@ class OfflineChapterStore internal constructor(
      *
      * @param novelId Mã truyện.
      * @param chapter Số chương.
+     * @param forOwner Chủ của kho theo [currentOwner].
      * @return Mili-giây, `0` khi chưa có.
      */
-    internal fun chapterSavedAt(novelId: String, chapter: Int): Long = chapterFile(novelId, chapter).lastModified()
+    internal fun chapterSavedAt(novelId: String, chapter: Int, forOwner: String = owner()): Long =
+        chapterFile(novelId, chapter, forOwner).lastModified()
 
     /**
      * Lưu một chương nếu truyện vẫn đang cần chương đó.
@@ -264,21 +275,24 @@ class OfflineChapterStore internal constructor(
      */
     @Synchronized
     internal fun saveChapter(novelId: String, chapter: Int, saved: SavedChapter, forOwner: String = owner()) {
-        if (forOwner == owner() && kept(novelId)?.keeps(chapter) == true) write(chapterFile(novelId, chapter), saved)
+        if (forOwner != owner() || kept(novelId, forOwner)?.keeps(chapter) != true) return
+        write(chapterFile(novelId, chapter, forOwner), saved)
     }
 
     /**
      * Liệt kê các chương đã giữ.
      *
      * @param novelId Mã truyện.
+     * @param forOwner Chủ của kho theo [currentOwner].
      * @return Số các chương, tăng dần.
      */
-    internal fun savedChapters(novelId: String): List<Int> = folder(novelId).listFiles().orEmpty()
+    internal fun savedChapters(novelId: String, forOwner: String = owner()): List<Int> = folder(novelId, forOwner).listFiles().orEmpty()
         .filter { it.extension == CHAPTER_EXTENSION }.mapNotNull { it.nameWithoutExtension.toIntOrNull() }.sorted()
 
     /**
      * Xóa các chương đã ra khỏi khoảng cần giữ. Lựa chọn hoặc chủ đã đổi so với lúc bắt đầu lượt tải thì không xóa gì:
-     * các khoảng đó tính cho chỗ đọc cũ, lượt tải mới sẽ tự dọn.
+     * các khoảng đó tính cho chỗ đọc cũ, lượt tải mới sẽ tự dọn. Đổi chủ giữa lúc đang xóa thì vẫn chỉ đụng tới kho của
+     * [forOwner].
      *
      * @param kept Lựa chọn mà lượt tải đã dùng.
      * @param forOwner Chủ lúc bắt đầu lượt tải, theo [currentOwner].
@@ -287,8 +301,9 @@ class OfflineChapterStore internal constructor(
     @Synchronized
     internal fun dropPassedChapters(kept: KeptNovel, forOwner: String, filled: List<IntRange>) {
         val novelId = kept.novelId
-        if (forOwner != owner() || kept(novelId) != kept) return
-        val dropped = savedChapters(novelId).filterNot { KeptNovel.isNear(it, filled) }.count { chapterFile(novelId, it).delete() }
+        if (forOwner != owner() || kept(novelId, forOwner) != kept) return
+        val dropped = savedChapters(novelId, forOwner).filterNot { KeptNovel.isNear(it, filled) }
+            .count { chapterFile(novelId, it, forOwner).delete() }
         if (dropped > 0) _changes.update { it + 1 }
     }
 
@@ -299,7 +314,7 @@ class OfflineChapterStore internal constructor(
      */
     @Synchronized
     internal fun remove(novelId: String) {
-        folder(novelId).deleteRecursively()
+        folder(novelId, owner()).deleteRecursively()
         _changes.update { it + 1 }
     }
 
@@ -308,15 +323,20 @@ class OfflineChapterStore internal constructor(
      *
      * @return Thông tin truyện.
      */
-    internal fun novels(): List<OnlineNovelDetail> = ownerFolder().listFiles().orEmpty().mapNotNull { folder ->
-        read(File(folder, DETAIL_FILE), OnlineNovelDetail::class.java)?.takeIf { savedChapters(it.novelId).isNotEmpty() }
+    internal fun novels(): List<OnlineNovelDetail> {
+        val forOwner = owner()
+        return ownerFolder(forOwner).listFiles().orEmpty().mapNotNull { folder ->
+            read(File(folder, DETAIL_FILE), OnlineNovelDetail::class.java)
+                ?.takeIf { savedChapters(it.novelId, forOwner).isNotEmpty() }
+        }
     }
 
-    private fun ownerFolder() = File(root, SyncBooks.sha256(owner()))
+    private fun ownerFolder(forOwner: String) = File(root, SyncBooks.sha256(forOwner))
 
-    private fun folder(novelId: String) = File(ownerFolder(), SyncBooks.sha256(novelId))
+    private fun folder(novelId: String, forOwner: String) = File(ownerFolder(forOwner), SyncBooks.sha256(novelId))
 
-    private fun chapterFile(novelId: String, chapter: Int) = File(folder(novelId), "$chapter.$CHAPTER_EXTENSION")
+    private fun chapterFile(novelId: String, chapter: Int, forOwner: String) =
+        File(folder(novelId, forOwner), "$chapter.$CHAPTER_EXTENSION")
 
     /**
      * Đọc một file JSON.

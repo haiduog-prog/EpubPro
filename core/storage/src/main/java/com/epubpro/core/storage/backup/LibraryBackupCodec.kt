@@ -19,6 +19,7 @@ import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.ReadChapter
 import com.epubpro.domain.model.ReadRange
 import com.epubpro.domain.model.ReadingProgress
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -520,8 +521,9 @@ internal object LibraryBackupCodec {
         .put("pronunciationEnabled", filter.isPronunciationEnabled)
         .put("rules", filter.rules.toJsonArray(::encodeFilterRule))
 
-    /** Ghi một quy tắc lọc hoặc phát âm. */
+    /** Ghi một quy tắc lọc hoặc phát âm, kèm mã để lúc khôi phục nhận ra quy tắc đã sửa mẫu. */
     private fun encodeFilterRule(rule: ContentFilterRule) = JSONObject()
+        .put("id", rule.id)
         .put("pattern", rule.pattern)
         .put("replacement", rule.replacement)
         .put("regex", rule.isRegex)
@@ -541,13 +543,14 @@ internal object LibraryBackupCodec {
     }
 
     /**
-     * Đọc một quy tắc lọc hoặc phát âm; quy tắc nhận mã mới.
+     * Đọc một quy tắc lọc hoặc phát âm; bản sao lưu cũ không ghi mã thì quy tắc nhận mã mới.
      *
      * @param json Object JSON.
      * @return Quy tắc.
      * @throws JSONException Khi thiếu mẫu.
      */
     private fun decodeFilterRule(json: JSONObject) = ContentFilterRule(
+        id = json.stringOrNull("id") ?: UUID.randomUUID().toString(),
         pattern = json.getString("pattern"),
         replacement = json.optString("replacement"),
         isRegex = json.optBoolean("regex"),

@@ -81,6 +81,7 @@ class LibrarySyncManager @Inject constructor(
         kinds = kinds.all,
         cursors = this,
         refused = refusedItems,
+        doubts = DoubtfulItemPreferences(prefs),
         deviceId = device.id,
         deviceName = device.name,
         isCurrentOwner = { it == userId(auth.authStateFlow.value) && canSync() },

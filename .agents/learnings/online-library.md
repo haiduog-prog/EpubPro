@@ -272,3 +272,4 @@
 - `filledPace` nhớ tốc độ của lượt tải gần nhất; tốc độ đổi thì `observe` và `onChapterOpened` tự hẹn tải lại.
 - Danh sách chương của máy chủ chỉ có `word_count`, không có mã hay ngày sửa. Bản sửa giữ nguyên số chữ chỉ được tải lại khi người dùng yêu cầu (`refreshRequestedAt` mới hơn ngày lưu file).
 - Lượt `fill` bị thay vẫn có thể chạy tới bước xóa vì đọc đĩa không phải điểm hủy; `dropPassedChapters` phải so lại lựa chọn và chủ sở hữu.
+- Trong `OfflineChapterStore`, việc chạy lâu phải chốt `currentOwner()` lúc bắt đầu rồi truyền `forOwner` cho mọi lần đọc, ghi, xóa; gọi lại `owner()` giữa chừng có thể trỏ sang kho của tài khoản khác.

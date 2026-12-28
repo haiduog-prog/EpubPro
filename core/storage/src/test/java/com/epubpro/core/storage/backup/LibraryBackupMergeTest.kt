@@ -314,7 +314,7 @@ class LibraryBackupMergeTest {
     @Test
     fun editedFilterRulesAreNotDuplicated() {
         val old = ContentFilterRule(id = "q", pattern = "cũ")
-        val current = ContentFilterPreferences(true, listOf(old.copy(pattern = "mới")))
+        val current = ContentFilterPreferences(true, listOf(old.copy(pattern = "mới", bookId = "a.epub")))
 
         assertEquals(current.rules, mergeFilters(current, ContentFilterPreferences(true, listOf(old))).rules)
         val other = mergeFilters(current, ContentFilterPreferences(true, listOf(old.copy(bookId = "b.epub")))).rules

@@ -107,3 +107,5 @@
 - `remoteValue` khác `localValue` không có nghĩa là bị từ chối: chỗ nghe chờ chọn và dữ liệu được chuẩn hóa cũng vậy. Dòng cũ của 1.3.1 nhận ra bằng `withTrueBase()`.
 - Loại nào máy này có thể thiếu phần của máy khác thì ghi đè `SyncKind.completeForSending`.
 - Khôi phục sao lưu: DAO ghi bằng REPLACE theo ID, nên phải lọc trùng ID chứ không chỉ trùng vị trí.
+- Dòng cũ có mốc khác bản trên máy chủ mà không rõ lý do: `DoubtfulItemStore` ghi nhận một lần cho mỗi tài khoản, chỉ dùng để gộp khi có bản mới, không dùng để tự gửi.
+- Quy tắc AI và quy tắc lọc giữ nguyên mã khi đổi phạm vi sách/mọi sách, nên so trùng mã phải xét mọi phạm vi.
