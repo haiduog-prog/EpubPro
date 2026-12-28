@@ -133,4 +133,28 @@ class BookmarkViewModelTest {
         verify(bookmarkRepository).addBookmark(bookmarkB)
         verify(bookmarkRepository, never()).addBookmark(bookmarkA)
     }
+
+    /** Đổi tab chỉ đổi tab đang xem, số lượng trên cả hai tab giữ nguyên. */
+    @Test
+    fun `switching tabs keeps both counts`() = runTest {
+        val viewModel = viewModel(BookmarkViewModel.ALL_BOOKS_ID)
+
+        viewModel.onTabSelected(1)
+        val highlights = viewModel.uiState.first { it.selectedTab == 1 }
+        viewModel.onTabSelected(0)
+        val bookmarks = viewModel.uiState.first { !it.isLoading && it.selectedTab == 0 }
+
+        assertEquals(listOf(3, 1), listOf(highlights.bookmarkCount, highlights.highlightCount))
+        assertEquals(listOf(3, 1), listOf(bookmarks.bookmarkCount, bookmarks.highlightCount))
+    }
+
+    /** Route thiếu mã sách thì hiện màn trống, không lấy nhầm dấu trang của mọi sách. */
+    @Test
+    fun `blank book id shows nothing`() = runTest {
+        val state = viewModel("").uiState.first { !it.isLoading }
+
+        assertEquals(0, state.bookmarkCount + state.highlightCount)
+        verify(bookmarkRepository, never()).getAllBookmarks()
+        verify(bookmarkRepository, never()).getAllHighlights()
+    }
 }

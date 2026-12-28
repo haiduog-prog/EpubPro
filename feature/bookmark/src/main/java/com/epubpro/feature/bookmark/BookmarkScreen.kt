@@ -62,9 +62,8 @@ import com.epubpro.domain.model.Highlight
  * @param onJumpToBookChapter Mở vị trí trong đúng cuốn sách của chỗ đã lưu.
  * @param viewModel ViewModel của màn.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BookmarkScreen(
+fun BookmarkRoute(
     onNavigateBack: () -> Unit,
     onJumpToCfi: (chapterIndex: Int, cfi: String) -> Unit,
     onJumpToBookChapter: ((bookId: String, chapterIndex: Int, cfi: String) -> Unit)? = null,
@@ -78,11 +77,45 @@ fun BookmarkScreen(
         onUndo = viewModel::undoDelete,
         onExpired = viewModel::onUndoExpired
     )
-    val openPlace = { bookId: String, chapterIndex: Int, cfi: String ->
-        onJumpToBookChapter?.invoke(bookId, chapterIndex, cfi) ?: onJumpToCfi(chapterIndex, cfi)
-    }
+    BookmarkContent(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onNavigateBack = onNavigateBack,
+        onTabSelected = viewModel::onTabSelected,
+        onOpenPlace = { bookId, chapterIndex, cfi ->
+            onJumpToBookChapter?.invoke(bookId, chapterIndex, cfi) ?: onJumpToCfi(chapterIndex, cfi)
+        },
+        onDeleteBookmark = viewModel::deleteBookmark,
+        onDeleteHighlight = viewModel::deleteHighlight
+    )
+}
 
+/**
+ * Nội dung màn dấu trang, không phụ thuộc ViewModel để xem trước và kiểm tra được.
+ *
+ * @param uiState Dữ liệu hiển thị.
+ * @param snackbarHostState Nơi hiện lời mời hoàn tác.
+ * @param onNavigateBack Quay về màn trước.
+ * @param onTabSelected Đổi tab: `0` là dấu trang, `1` là đoạn tô màu.
+ * @param onOpenPlace Mở chỗ đã lưu trong đúng cuốn sách của nó.
+ * @param onDeleteBookmark Xóa một dấu trang.
+ * @param onDeleteHighlight Xóa một đoạn tô màu.
+ * @param modifier Modifier của cả màn.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BookmarkContent(
+    uiState: BookmarkUiState,
+    snackbarHostState: SnackbarHostState,
+    onNavigateBack: () -> Unit,
+    onTabSelected: (Int) -> Unit,
+    onOpenPlace: (bookId: String, chapterIndex: Int, cfi: String) -> Unit,
+    onDeleteBookmark: (Bookmark) -> Unit,
+    onDeleteHighlight: (Highlight) -> Unit,
+    modifier: Modifier = Modifier
+) {
     Scaffold(
+        modifier = modifier,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.bookmark_title), fontWeight = FontWeight.Bold) },
@@ -106,12 +139,12 @@ fun BookmarkScreen(
             TabRow(selectedTabIndex = uiState.selectedTab) {
                 Tab(
                     selected = uiState.selectedTab == 0,
-                    onClick = { viewModel.onTabSelected(0) },
+                    onClick = { onTabSelected(0) },
                     text = { Text(stringResource(R.string.bookmark_tab_format, uiState.bookmarkCount)) }
                 )
                 Tab(
                     selected = uiState.selectedTab == 1,
-                    onClick = { viewModel.onTabSelected(1) },
+                    onClick = { onTabSelected(1) },
                     text = { Text(stringResource(R.string.highlight_tab_format, uiState.highlightCount)) }
                 )
             }
@@ -125,8 +158,8 @@ fun BookmarkScreen(
                     BookmarkRow(
                         bookmark = bookmark,
                         excerpt = uiState.excerpts[bookmark.id].orEmpty(),
-                        onClick = { openPlace(bookmark.bookId, bookmark.chapterIndex, bookmark.cfi) },
-                        onDelete = { viewModel.deleteBookmark(bookmark) }
+                        onClick = { onOpenPlace(bookmark.bookId, bookmark.chapterIndex, bookmark.cfi) },
+                        onDelete = { onDeleteBookmark(bookmark) }
                     )
                 }
                 else -> PlacesByBook(
@@ -138,8 +171,8 @@ fun BookmarkScreen(
                         highlight = highlight,
                         chapterTitle = uiState.chapterTitles[highlight.bookId]?.getOrNull(highlight.chapterIndex)
                             ?: stringResource(R.string.reader_chapter_number_format, highlight.chapterIndex + 1),
-                        onClick = { openPlace(highlight.bookId, highlight.chapterIndex, highlight.startCfi) },
-                        onDelete = { viewModel.deleteHighlight(highlight) }
+                        onClick = { onOpenPlace(highlight.bookId, highlight.chapterIndex, highlight.startCfi) },
+                        onDelete = { onDeleteHighlight(highlight) }
                     )
                 }
             }

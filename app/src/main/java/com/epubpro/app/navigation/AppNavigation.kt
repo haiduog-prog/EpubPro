@@ -48,7 +48,7 @@ import com.epubpro.core.reader.tts.rememberListeningPanelState
 import com.epubpro.domain.model.BookSourceFormat
 import com.epubpro.domain.model.NowListening
 import com.epubpro.domain.model.OnlineBookId
-import com.epubpro.feature.bookmark.BookmarkScreen
+import com.epubpro.feature.bookmark.BookmarkRoute
 import com.epubpro.feature.bookmark.BookmarkViewModel
 import com.epubpro.feature.browser.BrowserScreen
 import com.epubpro.feature.browser.BrowserViewModel
@@ -571,7 +571,7 @@ fun AppNavHost(
                 arguments = listOf(navArgument("bookId") { type = NavType.StringType })
             ) { backStackEntry ->
                 val routeBookId = backStackEntry.arguments?.getString("bookId").orEmpty()
-                BookmarkScreen(
+                BookmarkRoute(
                     onNavigateBack = { navController.popBackStack() },
                     onJumpToCfi = { chapterIndex, cfi ->
                         if (routeBookId.isNotBlank() && routeBookId != BookmarkViewModel.ALL_BOOKS_ID) {
