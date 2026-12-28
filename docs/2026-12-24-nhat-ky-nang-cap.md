@@ -691,3 +691,12 @@ Cả 13 nhận định đều đúng khi đối chiếu với code.
 - **Nay**: nút về "Nghe thử" ngay. Đã rà mọi chỗ khác có dừng nghe thử trong Cài đặt âm thanh, không còn chỗ nào giữ trạng thái cũ.
 - Kiểm tra: test đổi giọng người dẫn khi đang tải và đang phát, cho cả Nano và Turbo; thêm test Nano lỗi hoặc bị dừng đúng lúc mở tiếng, và Sherpa lỗi muộn. Trả lại đoạn mã cũ thì test báo lỗi. Chưa thử trên máy thật.
 - Phiên bản 1.7.1 (mã 23) gồm mục 89, 90 và 91.
+
+### 92. Dọn nền code để thêm tính năng an toàn hơn
+Người dùng không thấy gì đổi. Chưa tăng phiên bản.
+- **Tự kiểm tra Pull Request**: GitHub chạy unit test, Lint và Detekt cho mỗi PR. Trước đây Lint có lỗi vẫn cho qua. Nay Lint quét mọi module app dùng và chặn lỗi mới. 17 lỗi có từ trước đã xem từng cái, đều là báo nhầm hoặc vô hại, nên ghi vào `app/lint-baseline.xml`. Detekt chỉ chặn khối `catch` rỗng. Commit thẳng lên `master` thì chưa được kiểm tra tự động.
+- **Màn Dấu trang**: tách phần vẽ khỏi phần dữ liệu, có bản xem trước cho từng trạng thái và test giao diện.
+- **Thông báo của Thư viện và Truyện online**: hai màn dùng chung một đoạn code thay vì chép hai bản.
+- **`DESIGN.md`**: ghi cách làm giao diện đang có trong code.
+- **Test giao diện chạy trên máy tính** bằng Robolectric (chỉ dùng cho test, không vào APK), nên GitHub cũng chạy được.
+- Kiểm tra: cố ý thêm lỗi thì Lint, Detekt và test đều chặn; bỏ lỗi thì đạt lại. Chưa chạy thử trên GitHub vì chưa push, và chưa thử hai màn trên máy thật.
