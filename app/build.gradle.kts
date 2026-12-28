@@ -89,7 +89,12 @@ android {
 
     lint {
         checkReleaseBuilds = false
-        abortOnError = false
+        abortOnError = true
+        // Quét cả các module app dùng, nên chỉ cần chạy :app:lintDebug và giữ một file baseline.
+        checkDependencies = true
+        // Chỉ ghi lỗi (Error/Fatal) có từ trước; cảnh báo không chặn build nên không đưa vào.
+        // Lint tạo lại file sẽ ghi cả cảnh báo: xóa bớt, chỉ giữ lỗi đã xem.
+        baseline = file("lint-baseline.xml")
     }
 }
 

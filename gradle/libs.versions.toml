@@ -36,8 +36,10 @@ javaxInject = "1"
 sherpaOnnx = "1.13.4"
 # Phải trùng bản onnxruntime đóng gói trong sherpa-onnx (1.27.0) vì hai AAR cùng chứa libonnxruntime.so.
 onnxruntime = "1.27.0"
+detekt = "1.23.6"
 
 [libraries]
+detekt-cli = { group = "io.gitlab.arturbosch.detekt", name = "detekt-cli", version.ref = "detekt" }
 javax-inject = { group = "javax.inject", name = "javax.inject", version.ref = "javaxInject" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }

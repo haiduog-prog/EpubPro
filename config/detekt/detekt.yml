@@ -1,0 +1,8 @@
+# Chỉ bật luật chưa có lỗi cũ nào trong repo, nên không cần baseline.
+build:
+  maxIssues: 0
+
+empty-blocks:
+  active: true
+  EmptyCatchBlock:
+    active: true

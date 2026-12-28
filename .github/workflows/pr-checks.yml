@@ -1,0 +1,52 @@
+name: Kiểm tra Pull Request
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-checks:
+    name: Unit test, Lint, Detekt
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      # Thiếu file baseline thì lint tự tạo file mới rồi mới báo lỗi, nên kiểm tra trước cho rõ nguyên nhân.
+      - name: Check Lint baseline exists
+        run: test -s app/lint-baseline.xml
+
+      # testDebugUnitTest chỉ có ở module Android; :domain và :core:convert là module Kotlin thuần.
+      - name: Run unit tests, Lint and Detekt
+        run: ./gradlew testDebugUnitTest :domain:test :core:convert:test :app:lintDebug detekt --continue --stacktrace
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-check-reports
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**/TEST-*.xml
+            app/build/reports/lint-results-debug.*
+          retention-days: 7
