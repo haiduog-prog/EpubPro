@@ -2502,6 +2502,13 @@ class ReaderViewModel @Inject constructor(
         _uiState.update { it.copy(aiError = context.getString(R.string.ai_error_missing_key)) }
     }
 
+    /**
+     * Bật hoặc tắt dùng chung phần đã đọc của sách này với các máy cùng tài khoản.
+     *
+     * @param isShared Lựa chọn mới.
+     */
+    fun shareReadHistory(isShared: Boolean) = storyAskController.setShared(isShared)
+
     /** Ghi nhận người đọc đã đọc hết phần trước trang này. */
     fun markEarlierRead() = storyAskController.markEarlierRead()
 

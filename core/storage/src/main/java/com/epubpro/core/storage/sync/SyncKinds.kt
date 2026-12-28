@@ -31,6 +31,9 @@ class SyncKinds @Inject constructor(
     heard: ListeningMarksSyncKind,
     names: BookNamesSyncKind,
     settings: ReaderSettingsSyncKind,
+    readShare: ReadShareSyncKind,
+    readRanges: ReadRangeSyncKind,
+    private val sharedReads: SharedReadStore,
     private val places: ListeningPlaceRepository,
     private val profiles: BookVoiceProfileStore,
     private val casts: BookVoiceCastStore,
@@ -43,7 +46,8 @@ class SyncKinds @Inject constructor(
     /** Theo thứ tự gửi: thứ người dùng cần ngay khi đổi máy đứng trước. */
     val all: List<SyncKind> = listOf(
         listening, reading, voices, voiceCasts, bookmarkKind, highlightKind, filterRules, aiRuleKind, names, settings,
-        heard, shelf
+        // Biết sách nào dùng chung rồi mới ghép phần đã đọc của sách đó.
+        readShare, readRanges, heard, shelf
     )
 
     /**
@@ -72,6 +76,7 @@ class SyncKinds @Inject constructor(
         aiRules.observeAllRules().drop(1),
         preferences.settings.drop(1),
         preferences.filterPreferences.drop(1),
-        dictionaries.revision.drop(1)
+        dictionaries.revision.drop(1),
+        sharedReads.changes.drop(1)
     )
 }

@@ -314,12 +314,15 @@ class LibrarySyncEngineTest {
     }
 
     /** Máy chủ giả, cùng luật phiên bản với API thật. */
-    private class FakeServer {
+    internal class FakeServer {
         private val items = LinkedHashMap<String, Pair<Long, SyncItemDto>>()
         private var clock = 0L
         var pushCount = 0
         var rejects = false
         val rejectedIds = mutableSetOf<String>()
+
+        /** Nội dung đang lưu theo mã mục. */
+        val values: Map<String, JsonObject?> get() = items.mapValues { it.value.second.value }
 
         /**
          * Lấy các mục đổi sau con trỏ.
@@ -363,7 +366,7 @@ class LibrarySyncEngineTest {
     }
 
     /** Đường mạng của một máy tới máy chủ giả. */
-    private class FakeApi(private val device: String, private val server: FakeServer) : LibrarySyncApi {
+    internal class FakeApi(private val device: String, private val server: FakeServer) : LibrarySyncApi {
         var beforePush: (suspend () -> Unit)? = null
         var losesReply = false
 
@@ -386,7 +389,7 @@ class LibrarySyncEngineTest {
     }
 
     /** Sổ đồng bộ trong bộ nhớ. */
-    private class FakeDao : LibrarySyncDao {
+    internal class FakeDao : LibrarySyncDao {
         private val rows = mutableMapOf<Triple<String, String, String>, SyncItemEntity>()
 
         override suspend fun items(ownerId: String, kind: String): List<SyncItemEntity> =

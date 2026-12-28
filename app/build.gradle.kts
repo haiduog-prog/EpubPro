@@ -19,8 +19,8 @@ android {
     defaultConfig {
         applicationId = "com.epubpro.app"
         targetSdk = 34
-        versionCode = 20
-        versionName = "1.5.0"
+        versionCode = 21
+        versionName = "1.6.0"
     }
 
     // Tách APK theo kiến trúc để máy 64-bit (~25 MB) không phải gánh thư viện 32-bit (~16 MB) và ngược lại.

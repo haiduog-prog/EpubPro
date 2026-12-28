@@ -592,3 +592,17 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Kiểm tra: test cho tải, mất mạng, sóng yếu, chương được sửa, đổi tài khoản, tắt. Trên Realme với máy chủ giả và giọng Ngọc Huyền: đọc và nghe từ chương 5 sang 6 khi ngắt kết nối, dừng đúng ở chương 7, nối lại thì nghe tiếp. Xem giao diện sáng và chữ 1,3 lần.
 
 **Chưa thử**: truyện thật trên máy chủ (cần đăng nhập), nền tối, S25+ và S25 Ultra.
+
+## Bản 1.6.0 (mã 21), chưa phát hành
+
+### 83. Hỏi về truyện từ cả phần đọc ở máy khác
+- Bảng "Hỏi về truyện" có công tắc "Tính cả phần đọc ở máy khác", mặc định tắt, chọn theo từng sách. Bật hay tắt ở một máy là đổi ở mọi máy cùng tài khoản.
+- Hai máy gộp phần đã đọc và đã nghe. Chương bỏ qua vẫn là chưa đọc. Chỗ đọc và chỗ nghe của từng máy không bị đổi.
+- Chỉ gửi số chương, mã nội dung chương và khoảng đã đọc, không gửi chữ hay tên chương.
+- Chỉ ghép khi chương ở cùng vị trí có đúng nội dung đó. Chương khác bản được để dành và báo số lượng; cập nhật sách thành đúng bản đó thì tự ghép.
+- Tắt được ghi thành "tắt" trên máy chủ, nên máy mất mạng lâu ngày không tự bật lại. Phần đã ghép vẫn ở trên từng máy.
+- Kiểm tra: 9 test hai máy ảo chạy bộ đồng bộ thật. Trên Realme với máy chủ giả, tài khoản giả và một script làm máy thứ hai: đang mở bảng thì số chương tự tăng, hỏi ra đoạn ở chương chỉ đọc bên máy kia, đọc tiếp không làm mất phần của máy kia, tắt được. Xem giao diện sáng và chữ 1,3 lần.
+
+**Giới hạn**: chương đọc dở ở bản AI được tính theo số đoạn như bản gốc, giống cách app đang làm trên một máy.
+
+**Cần chủ máy thử trước khi phát hành**: đăng nhập thật cùng tài khoản trên S25+ và S25 Ultra, mở cùng một sách, bật công tắc ở một máy rồi hỏi ở máy kia. Chưa xem nền tối.

@@ -225,6 +225,8 @@
     <string name="sync_type_names">Tên riêng của truyện</string>
     <string name="sync_type_settings">Cài đặt đọc</string>
     <string name="sync_type_listening_marks">Lịch sử nghe</string>
+    <string name="sync_type_read_sharing">Lựa chọn dùng chung phần đã đọc</string>
+    <string name="sync_type_read_history">Phần đã đọc để hỏi về truyện</string>
     <string name="sync_type_shelf">Danh sách sách trên kệ</string>
     <string name="library_sync_failed">Chưa kết nối được máy chủ, sẽ tự thử lại</string>
     <string name="library_sync_unsupported">Máy chủ chưa có tính năng này</string>
@@ -1596,6 +1598,11 @@
     <string name="reader_ask_ai">Nhờ AI trả lời</string>
     <string name="reader_ask_ai_off">Đang tắt: chỉ tìm trong máy, không gửi gì đi.</string>
     <string name="reader_ask_ai_on">Mỗi lần hỏi, câu hỏi và tối đa 12 đoạn bạn đã đọc được gửi tới Google Gemini. Chỉ áp dụng cho sách này.</string>
+    <string name="reader_ask_share">Tính cả phần đọc ở máy khác</string>
+    <string name="reader_ask_share_off">Đang tắt: chỉ dùng phần đọc trên máy này.</string>
+    <string name="reader_ask_share_on">Các máy cùng tài khoản gộp phần đã đọc của sách này. Chỉ gửi số chương và vị trí, không gửi chữ trong truyện. Tắt ở đây là tắt ở mọi máy.</string>
+    <string name="reader_ask_share_not_ready">Chưa đồng bộ được. Vào Hồ sơ để đăng nhập và bật đồng bộ giữa các máy.</string>
+    <string name="reader_ask_share_unmatched">Có %1$d chương đọc ở máy khác chưa tính vào đây, vì nội dung khác với bản trên máy này.</string>
     <string name="reader_ask_ai_waiting">AI đang đọc các đoạn tìm được…</string>
     <string name="reader_ask_ai_title">AI trả lời</string>
     <string name="reader_ask_ai_note">AI viết nên có thể sai. Bấm vào nguồn để đọc lại nguyên văn.</string>

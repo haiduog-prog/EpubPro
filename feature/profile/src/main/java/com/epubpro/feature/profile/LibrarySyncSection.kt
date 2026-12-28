@@ -278,6 +278,8 @@ private fun syncTypeNameRes(type: SyncDataType): Int = when (type) {
     SyncDataType.NAMES -> R.string.sync_type_names
     SyncDataType.SETTINGS -> R.string.sync_type_settings
     SyncDataType.LISTENING_MARKS -> R.string.sync_type_listening_marks
+    SyncDataType.READ_SHARING -> R.string.sync_type_read_sharing
+    SyncDataType.READ_HISTORY -> R.string.sync_type_read_history
     SyncDataType.SHELF -> R.string.sync_type_shelf
 }
 

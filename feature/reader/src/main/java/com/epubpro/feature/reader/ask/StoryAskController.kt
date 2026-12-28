@@ -13,7 +13,9 @@ import com.epubpro.domain.model.ReadRange
 import com.epubpro.domain.model.StoryQuestion
 import com.epubpro.domain.model.TtsChunk
 import com.epubpro.domain.repository.BookSearchIndexer
+import com.epubpro.domain.repository.ReadHistorySharing
 import com.epubpro.domain.repository.ReadRangeRepository
+import com.epubpro.domain.repository.SharedReadHistory
 import com.epubpro.domain.repository.SearchRepository
 import com.epubpro.domain.repository.StoryQuestionRepository
 import com.epubpro.feature.reader.aiErrorText
@@ -26,9 +28,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -94,6 +98,7 @@ sealed interface AskProgress {
  * @property names Tên hay gặp trong phần đã đọc, để gợi ý câu hỏi.
  * @property usesAi `true` khi người đọc cho phép gửi đoạn đã đọc cho AI.
  * @property isAiVersion `true` khi đang đọc bản AI.
+ * @property sharing Tình trạng dùng chung phần đã đọc với máy khác; `null` khi sách này không dùng chung được.
  * @property progress Bước đang làm.
  * @property result Kết quả đang hiện.
  * @property aiError Lý do AI không trả lời được.
@@ -108,6 +113,7 @@ data class StoryAskState(
     val names: List<String> = emptyList(),
     val usesAi: Boolean = false,
     val isAiVersion: Boolean = false,
+    val sharing: SharedReadHistory? = null,
     val progress: AskProgress = AskProgress.Idle,
     val result: StoryQuestion? = null,
     val aiError: String? = null,
@@ -127,7 +133,8 @@ class StoryAskFactory @Inject constructor(
     private val ai: AiVietnameseService,
     private val aiPreferences: AiPreferencesManager,
     private val casts: BookVoiceCastStore,
-    private val consent: StoryAskConsentStore
+    private val consent: StoryAskConsentStore,
+    private val sharing: ReadHistorySharing
 ) {
     /**
      * Tạo bộ điều khiển cho một sách.
@@ -140,6 +147,7 @@ class StoryAskFactory @Inject constructor(
     internal fun create(scope: CoroutineScope, bookId: String, source: suspend () -> StoryAskSource?) =
         StoryAskController(
             scope, bookId, source, readRanges, questions, search, indexer, ai, aiPreferences, casts, consent,
+            sharing,
             aiErrorText = { context.aiErrorText(it, R.string.reader_ask_ai_failed) }
         )
 }
@@ -158,6 +166,7 @@ class StoryAskFactory @Inject constructor(
  * @param aiPreferences Cấu hình AI.
  * @param casts Nhân vật và bí danh do người đọc tự gộp.
  * @param consent Lựa chọn cho phép gửi AI.
+ * @param sharing Dùng chung phần đã đọc giữa các máy.
  * @param aiErrorText Đổi lỗi AI thành câu cho người đọc.
  */
 internal class StoryAskController(
@@ -172,6 +181,7 @@ internal class StoryAskController(
     private val aiPreferences: AiPreferencesManager,
     private val casts: BookVoiceCastStore,
     private val consent: StoryAskConsentStore,
+    private val sharing: ReadHistorySharing,
     private val aiErrorText: (Throwable) -> String
 ) {
     private val _state = MutableStateFlow<StoryAskState?>(null)
@@ -182,6 +192,7 @@ internal class StoryAskController(
     private var scopeJob: Job? = null
     private var historyJob: Job? = null
     private var askJob: Job? = null
+    private var sharingJob: Job? = null
 
     /**
      * Mở bảng.
@@ -195,6 +206,15 @@ internal class StoryAskController(
             questions.observe(bookId).collect { rows -> _state.update { it?.copy(history = rows) } }
         }
         refreshScope()
+        sharingJob = scope.launch {
+            var isFirst = true
+            sharing.observe(bookId).catch { Log.w(TAG, "Failed to read shared history", it) }.collect { shared ->
+                _state.update { it?.copy(sharing = shared) }
+                // Máy khác vừa gửi thêm phần đã đọc: tính lại số chương ngay trên bảng đang mở.
+                if (!isFirst && shared?.isShared == true) refreshScope()
+                isFirst = false
+            }
+        }
     }
 
     /** Đóng bảng và hủy việc đang làm. */
@@ -219,6 +239,21 @@ internal class StoryAskController(
         }
         _state.update { it?.copy(usesAi = allowed) }
         return true
+    }
+
+    /**
+     * Bật hoặc tắt dùng chung phần đã đọc của sách này với các máy cùng tài khoản.
+     *
+     * @param isShared Lựa chọn mới.
+     */
+    fun setShared(isShared: Boolean) {
+        scope.launch {
+            try {
+                sharing.setShared(bookId, isShared)
+            } catch (error: IOException) {
+                Log.w(TAG, "Failed to save sharing choice", error)
+            }
+        }
     }
 
     /**
@@ -290,7 +325,7 @@ internal class StoryAskController(
 
     /** Hủy mọi việc đang chạy của bảng. */
     private fun cancelJobs() {
-        listOf(scopeJob, historyJob, askJob).forEach { it?.cancel() }
+        listOf(scopeJob, historyJob, askJob, sharingJob).forEach { it?.cancel() }
     }
 
     /** Tính lại phạm vi đã đọc và các tên gợi ý. */

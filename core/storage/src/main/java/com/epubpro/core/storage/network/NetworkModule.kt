@@ -8,6 +8,7 @@ import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.core.storage.bookbible.BookBibleRepositoryImpl
 import com.epubpro.core.storage.sync.LibrarySyncApi
 import com.epubpro.core.storage.sync.LibrarySyncManager
+import com.epubpro.core.storage.sync.ReadHistorySharingImpl
 import com.epubpro.domain.repository.AuthRepository
 import com.epubpro.core.storage.offline.OfflineChapterKeeperImpl
 import com.epubpro.domain.repository.BookBibleRepository
@@ -16,6 +17,7 @@ import com.epubpro.domain.repository.LibrarySyncCoordinator
 import com.epubpro.domain.repository.OfflineChapterKeeper
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
+import com.epubpro.domain.repository.ReadHistorySharing
 import com.epubpro.domain.repository.ReadingProgressRemoteDataSource
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import com.google.gson.Gson
@@ -99,6 +101,10 @@ abstract class NetworkBindModule {
     @Binds
     @Singleton
     abstract fun bindLibrarySyncCoordinator(manager: LibrarySyncManager): LibrarySyncCoordinator
+
+    @Binds
+    @Singleton
+    abstract fun bindReadHistorySharing(impl: ReadHistorySharingImpl): ReadHistorySharing
 
     @Binds
     @Singleton

@@ -93,3 +93,10 @@
 - Khôi phục: chỉ `ShelfMatch.same` (trùng mã hoặc khóa nội dung) mới được áp phần đã đọc; `named` và `unsure` thì không.
 - **Thử trên máy**: `adb input tap` không chọn được file trong trình chọn của Android 11. Nhập sách bằng `am start -a VIEW -d content://media/external/file/<id>`; với khôi phục thì dùng activity debug tạm thay `LocalActivityResultRegistryOwner`.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/LibrarySyncEngine.kt`, `core/storage/src/main/java/com/epubpro/core/storage/backup/LibraryBackupMerge.kt`
+
+### Đồng bộ phần đã đọc (`readshare`, `readrange`)
+- **Ngày**: 2026-12-28
+- Loại đồng bộ nào có dữ liệu mà máy này không dùng được (chương khác bản, chương chưa có) thì phải cất lại và trả ra trong `read()`; thiếu là lần gửi sau xóa mất phần của máy kia. `SharedReadStore.unmatched` làm việc này.
+- `apply` trả `false` nghĩa là "giữ bản trên máy", lần gửi sau sẽ đè lên máy chủ. Chưa ghép được vì lý do tạm thời thì ném lỗi, hoặc để `covers` là `false`.
+- `readshare` phải đứng trước `readrange` trong `SyncKinds.all`.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/ReadRangeSyncKinds.kt`, `SharedReadStore.kt`, `ReadHistorySharingImpl.kt`

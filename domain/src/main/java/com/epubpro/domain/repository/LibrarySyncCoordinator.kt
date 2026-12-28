@@ -49,6 +49,8 @@ enum class SyncDataType(val kind: String) {
     NAMES("names"),
     SETTINGS("settings"),
     LISTENING_MARKS("heard"),
+    READ_SHARING("readshare"),
+    READ_HISTORY("readrange"),
     SHELF("shelf");
 
     companion object {

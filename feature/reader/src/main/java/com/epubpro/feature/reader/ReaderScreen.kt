@@ -968,6 +968,7 @@ fun ReaderScreen(
                     StoryAskActions(
                         onAsk = viewModel::askStory,
                         onAiAllowedChange = viewModel::allowAskAi,
+                        onSharedChange = viewModel::shareReadHistory,
                         onMarkEarlierRead = viewModel::markEarlierRead,
                         onPassageClick = viewModel::openStoryPassage,
                         onShowQuestion = viewModel::showStoryQuestion,

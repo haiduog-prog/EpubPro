@@ -58,6 +58,7 @@ import com.epubpro.core.designsystem.theme.EpubProTheme
 import com.epubpro.domain.model.StoryAnswerPart
 import com.epubpro.domain.model.StoryPassage
 import com.epubpro.domain.model.StoryQuestion
+import com.epubpro.domain.repository.SharedReadHistory
 import com.epubpro.feature.reader.recap.RecapMessage
 
 /**
@@ -65,6 +66,7 @@ import com.epubpro.feature.reader.recap.RecapMessage
  *
  * @property onAsk Hỏi một câu.
  * @property onAiAllowedChange Bật hoặc tắt việc gửi đoạn đã đọc cho AI.
+ * @property onSharedChange Bật hoặc tắt dùng chung phần đã đọc với máy khác.
  * @property onMarkEarlierRead Xác nhận đã đọc hết phần trước.
  * @property onPassageClick Mở truyện tới chỗ của đoạn.
  * @property onShowQuestion Xem lại một câu đã hỏi.
@@ -74,6 +76,7 @@ import com.epubpro.feature.reader.recap.RecapMessage
 internal class StoryAskActions(
     val onAsk: (String) -> Unit,
     val onAiAllowedChange: (Boolean) -> Unit,
+    val onSharedChange: (Boolean) -> Unit,
     val onMarkEarlierRead: () -> Unit,
     val onPassageClick: (StoryPassage) -> Unit,
     val onShowQuestion: (StoryQuestion) -> Unit,
@@ -161,7 +164,13 @@ internal fun StoryAskContent(state: StoryAskState, actions: StoryAskActions, mod
             modifier = Modifier.fillMaxWidth()
         )
         if (state.result == null && !state.isBusy && state.hasRead) AskSuggestions(state, ask)
-        AskAiSwitch(state.usesAi, actions.onAiAllowedChange)
+        AskSwitch(
+            title = stringResource(R.string.reader_ask_ai),
+            note = stringResource(if (state.usesAi) R.string.reader_ask_ai_on else R.string.reader_ask_ai_off),
+            isOn = state.usesAi,
+            onChange = actions.onAiAllowedChange
+        )
+        state.sharing?.let { AskSharing(it, actions.onSharedChange) }
         AskProgressPart(state.progress)
         state.result?.let { AskResult(it, state, actions.onPassageClick) }
         AskHistory(state, actions, onClear = { confirm = AskConfirm.CLEAR_HISTORY })
@@ -233,13 +242,36 @@ private fun AskSuggestions(state: StoryAskState, onAsk: (String) -> Unit) {
 }
 
 /**
- * Công tắc cho AI trả lời, kèm câu nói rõ thứ sẽ được gửi.
+ * Công tắc dùng chung phần đã đọc, kèm phần của máy khác chưa ghép được.
  *
+ * @param sharing Tình trạng dùng chung.
+ * @param onChange Nhận lựa chọn mới.
+ */
+@Composable
+private fun AskSharing(sharing: SharedReadHistory, onChange: (Boolean) -> Unit) {
+    AskSwitch(
+        title = stringResource(R.string.reader_ask_share),
+        note = stringResource(if (sharing.isShared) R.string.reader_ask_share_on else R.string.reader_ask_share_off),
+        isOn = sharing.isShared,
+        onChange = onChange
+    )
+    if (!sharing.isShared) return
+    if (!sharing.isSyncReady) RecapMessage(stringResource(R.string.reader_ask_share_not_ready))
+    if (sharing.unmatchedChapters > 0) {
+        RecapMessage(stringResource(R.string.reader_ask_share_unmatched, sharing.unmatchedChapters))
+    }
+}
+
+/**
+ * Công tắc của bảng, kèm câu nói rõ thứ sẽ được gửi.
+ *
+ * @param title Tên công tắc.
+ * @param note Câu giải thích cho trạng thái đang chọn.
  * @param isOn `true` khi đang bật.
  * @param onChange Nhận lựa chọn mới.
  */
 @Composable
-private fun AskAiSwitch(isOn: Boolean, onChange: (Boolean) -> Unit) {
+private fun AskSwitch(title: String, note: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -250,12 +282,12 @@ private fun AskAiSwitch(isOn: Boolean, onChange: (Boolean) -> Unit) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.reader_ask_ai),
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = stringResource(if (isOn) R.string.reader_ask_ai_on else R.string.reader_ask_ai_off),
+                text = note,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -479,7 +511,7 @@ private fun AskConfirmDialog(kind: AskConfirm, onConfirm: () -> Unit, onDismiss:
 @Composable
 private fun StoryAskPreviewFrame(state: StoryAskState) {
     EpubProTheme(darkTheme = isSystemInDarkTheme()) {
-        Surface { StoryAskContent(state, StoryAskActions({}, {}, {}, {}, {}, {}, {})) }
+        Surface { StoryAskContent(state, StoryAskActions({}, {}, {}, {}, {}, {}, {}, {})) }
     }
 }
 
@@ -509,6 +541,7 @@ fun StoryAskOpenPreview() {
             hasRead = true,
             unreadBefore = 3,
             names = listOf("Lâm Phong", "Tô Vân", "Hàn Lập"),
+            sharing = SharedReadHistory(isShared = true, isSyncReady = false, unmatchedChapters = 4),
             history = listOf(previewQuestion, previewQuestion.copy(id = 2, question = "Thanh kiếm gãy từ đâu ra?"))
         )
     )
