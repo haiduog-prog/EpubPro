@@ -44,7 +44,7 @@ class OnlineNovelDownloadResumeTest {
             whenever(api.downloadEpub(any(), anyOrNull())).doSuspendableAnswer { serve(it.getArgument(1)) }
         }
         OnlineNovelRepositoryImpl(
-            mock<Context>().also { whenever(it.getString(any())).thenReturn("lỗi") }, api, mock(), storage, mock()
+            mock<Context>().also { whenever(it.getString(any())).thenReturn("lỗi") }, api, mock(), storage, mock(), mock()
         )
     }
 
@@ -149,7 +149,7 @@ class OnlineNovelDownloadResumeTest {
             whenever(context.getString(R.string.online_download_error_building)).thenReturn("đang dựng")
             whenever(context.getString(R.string.online_download_error_outdated)).thenReturn("cần dựng lại")
             val state = runBlocking {
-                OnlineNovelRepositoryImpl(context, api, mock(), storage, mock()).downloadEpub("n2", "a.epub", null).toList().last()
+                OnlineNovelRepositoryImpl(context, api, mock(), storage, mock(), mock()).downloadEpub("n2", "a.epub", null).toList().last()
             }
             return (state as DownloadState.Error).message
         }

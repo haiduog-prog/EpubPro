@@ -253,6 +253,7 @@ class OnlineChapterReaderViewModelTest {
             onlineReadingProgressRepository = mockOnlineProgressRepository,
             readingProgressSyncCoordinator = mockSyncCoordinator,
             readerPreferencesManager = mock(),
+            offlineChapterKeeper = mock(),
             nowListeningMonitor = NowListeningMonitor()
         )
     }

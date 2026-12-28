@@ -1,11 +1,13 @@
 package com.epubpro.core.storage.network
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.StringRes
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.DownloadVersion
 import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ServerPreferencesManager
+import com.epubpro.core.storage.offline.OfflineChapterStore
 import com.epubpro.domain.model.*
 import com.epubpro.domain.repository.OnlineNovelRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -65,6 +68,15 @@ fun onlineNovelErrorRes(error: Throwable?, @StringRes fallbackRes: Int): Int {
 }
 
 /**
+ * Cho biết yêu cầu hỏng vì không tới được máy chủ hoặc máy chủ đang bận, nên lát nữa thử lại là được.
+ *
+ * @param error Lỗi của yêu cầu.
+ * @return `true` khi nên thử lại.
+ */
+fun isServerUnreachable(error: Throwable): Boolean =
+    error is IOException || (error as? retrofit2.HttpException)?.code().let { it == 408 || it == 429 || it != null && it in 500..599 }
+
+/**
  * Triển khai interface [OnlineNovelRepository], xử lý giao tiếp mạng qua Retrofit, bóc tách DTO sang Domain Model
  * và lưu trữ trực tiếp file EPUB vào bộ nhớ ứng dụng.
  */
@@ -74,7 +86,8 @@ class OnlineNovelRepositoryImpl @Inject constructor(
     private val apiService: OnlineNovelApiService,
     private val backendAuthApiService: BackendAuthApiService,
     private val storageManager: EpubStorageManager,
-    private val serverPreferencesManager: ServerPreferencesManager
+    private val serverPreferencesManager: ServerPreferencesManager,
+    private val offlineChapters: OfflineChapterStore
 ) : OnlineNovelRepository {
 
     /**
@@ -115,9 +128,20 @@ class OnlineNovelRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Lấy chi tiết bộ truyện và danh sách chương từ server.
+     * Lấy chi tiết bộ truyện và danh sách chương từ server; không tới được server thì dùng bản đã giữ sẵn.
      */
     override suspend fun getNovelDetail(novelId: String): Result<OnlineNovelDetail> = withContext(Dispatchers.IO) {
+        val saved = offlineChapters.detail(novelId) ?: return@withContext fetchNovelDetail(novelId)
+        orSaved(saved) { fetchNovelDetail(novelId).onSuccess(::keepDetail) }
+    }
+
+    /**
+     * Lấy chi tiết truyện thẳng từ server.
+     *
+     * @param novelId Mã truyện.
+     * @return Chi tiết truyện hoặc lỗi.
+     */
+    internal suspend fun fetchNovelDetail(novelId: String): Result<OnlineNovelDetail> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val dto = apiService.getNovelDetail(novelId)
             OnlineNovelDetail(
@@ -142,12 +166,70 @@ class OnlineNovelRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Lấy nội dung chi tiết của một chương truyện từ server để đọc trực tuyến.
+     * Lấy nội dung một chương để đọc trực tuyến; không tới được server thì dùng chương đã giữ sẵn.
      */
     override suspend fun getChapterContent(
         novelId: String,
         chapterIndex: Int,
         version: String
+    ): Result<OnlineChapterContent> = withContext(Dispatchers.IO) {
+        val saved = if (version == TRANSLATED) offlineChapters.chapter(novelId, chapterIndex) else null
+        if (saved == null) return@withContext fetchChapterContent(novelId, chapterIndex, version)
+        orSaved(OnlineChapterContent(novelId, chapterIndex, version, saved.content)) {
+            fetchChapterContent(novelId, chapterIndex, version).onSuccess { fresh ->
+                if (fresh.content.isNotBlank() && fresh.content != saved.content) {
+                    keepQuietly { offlineChapters.saveChapter(novelId, chapterIndex, saved.copy(content = fresh.content)) }
+                }
+            }
+        }
+    }
+
+    /**
+     * Dùng bản đã giữ sẵn khi server không trả lời hoặc trả lời quá chậm. Các lỗi khác như hết phiên đăng nhập, mất
+     * quyền xem thì vẫn báo ra.
+     *
+     * @param saved Bản đã giữ sẵn.
+     * @param fetch Lấy bản mới từ server.
+     * @return Bản mới, hoặc [saved].
+     */
+    private suspend fun <T> orSaved(saved: T, fetch: suspend () -> Result<T>): Result<T> {
+        val result = withTimeoutOrNull(SAVED_COPY_WAIT_MS) { fetch() } ?: return Result.success(saved)
+        val error = result.exceptionOrNull() ?: return result
+        return if (isServerUnreachable(error)) Result.success(saved) else result
+    }
+
+    /**
+     * Cập nhật thông tin truyện đang giữ sẵn.
+     *
+     * @param detail Thông tin vừa lấy.
+     */
+    private fun keepDetail(detail: OnlineNovelDetail) = keepQuietly { offlineChapters.saveDetail(detail) }
+
+    /**
+     * Ghi vào kho giữ sẵn mà không làm hỏng việc đang đọc khi máy hết chỗ.
+     *
+     * @param write Việc ghi.
+     */
+    private fun keepQuietly(write: () -> Unit) {
+        try {
+            write()
+        } catch (error: IOException) {
+            Log.w(TAG, "Không ghi được chương giữ sẵn", error)
+        }
+    }
+
+    /**
+     * Lấy nội dung một chương thẳng từ server.
+     *
+     * @param novelId Mã truyện.
+     * @param chapterIndex Số chương, đếm từ 1.
+     * @param version Bản dịch hoặc bản gốc.
+     * @return Nội dung hoặc lỗi.
+     */
+    internal suspend fun fetchChapterContent(
+        novelId: String,
+        chapterIndex: Int,
+        version: String = TRANSLATED
     ): Result<OnlineChapterContent> = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             val dto = apiService.getChapterContent(
@@ -478,5 +560,10 @@ class OnlineNovelRepositoryImpl @Inject constructor(
 
     private companion object {
         const val PROGRESS_UPDATE_BYTES = 64L * 1024L
+        const val TRANSLATED = "translated"
+        const val TAG = "OnlineNovelRepository"
+
+        /** Đã có bản trên máy thì chỉ đợi server chừng này, kẻo sóng yếu làm đứng màn đọc cả phút. */
+        const val SAVED_COPY_WAIT_MS = 4_000L
     }
 }

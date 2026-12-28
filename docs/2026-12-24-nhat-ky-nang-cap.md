@@ -580,3 +580,15 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Trên Realme chữ của hai nút "Chọn giọng khác" và "Thử lại" bị cắt. Nay phần chữ nhường chỗ và tự cuộn, hai nút luôn đủ cao.
 
 **Chưa thử**: đồng bộ thật với máy chủ (cần đăng nhập), nghe thử trong truyện online thật, so hai bản đọc bằng tai, S25+ và S25 Ultra.
+
+## Bản 1.5.0 (mã 20)
+
+### 82. Giữ sẵn chương để đọc và nghe khi mất mạng
+- Màn chi tiết truyện online có hàng "Giữ sẵn chương": chọn 5, 10 hoặc 20 chương kế tiếp. Hàng này ghi rõ đang có sẵn những chương nào.
+- Khi bạn đọc hoặc nghe tiếp, app tự tải thêm chương mới và xóa chương đã qua (giữ lại hai chương vừa qua). Chỗ đọc và chỗ nghe được giữ sẵn riêng.
+- Có mạng thì vẫn lấy bản mới trên máy chủ. Mất mạng, máy chủ bận hoặc sóng yếu quá 4 giây thì dùng bản trên máy. Hết phiên đăng nhập hoặc mất quyền xem thì vẫn báo lỗi.
+- Mất mạng thì Kho truyện hiện các truyện có chương giữ sẵn. Hết phần đã giữ thì giọng đọc dừng và báo, có mạng bấm phát là nghe tiếp.
+- Chương chưa dịch thì dừng ở đó. Mỗi tài khoản một kho riêng, không vào bản sao lưu của Android, gỡ được trong màn Dung lượng.
+- Kiểm tra: test cho tải, mất mạng, sóng yếu, chương được sửa, đổi tài khoản, tắt. Trên Realme với máy chủ giả và giọng Ngọc Huyền: đọc và nghe từ chương 5 sang 6 khi ngắt kết nối, dừng đúng ở chương 7, nối lại thì nghe tiếp. Xem giao diện sáng và chữ 1,3 lần.
+
+**Chưa thử**: truyện thật trên máy chủ (cần đăng nhập), nền tối, S25+ và S25 Ultra.

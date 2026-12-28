@@ -9,9 +9,11 @@ import com.epubpro.core.storage.bookbible.BookBibleRepositoryImpl
 import com.epubpro.core.storage.sync.LibrarySyncApi
 import com.epubpro.core.storage.sync.LibrarySyncManager
 import com.epubpro.domain.repository.AuthRepository
+import com.epubpro.core.storage.offline.OfflineChapterKeeperImpl
 import com.epubpro.domain.repository.BookBibleRepository
 import com.epubpro.domain.repository.BookSearchIndexer
 import com.epubpro.domain.repository.LibrarySyncCoordinator
+import com.epubpro.domain.repository.OfflineChapterKeeper
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressRemoteDataSource
@@ -51,6 +53,12 @@ abstract class NetworkBindModule {
     abstract fun bindOnlineNovelRepository(
         impl: OnlineNovelRepositoryImpl
     ): OnlineNovelRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindOfflineChapterKeeper(
+        impl: OfflineChapterKeeperImpl
+    ): OfflineChapterKeeper
 
     @Binds
     @Singleton

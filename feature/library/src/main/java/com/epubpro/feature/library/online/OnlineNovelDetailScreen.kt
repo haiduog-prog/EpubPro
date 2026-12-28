@@ -38,6 +38,7 @@ import coil.compose.AsyncImage
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.OnlineChapterSummary
 import com.epubpro.domain.model.OnlineNovelDetail
+import com.epubpro.domain.repository.OfflineChapters
 
 /**
  * Màn chi tiết truyện online: thông tin, tải về, mở bản đã tải và danh sách chương.
@@ -56,6 +57,7 @@ fun OnlineNovelDetailScreen(
     viewModel: OnlineNovelDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val offlineChapters by viewModel.offlineChapters.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -152,7 +154,9 @@ fun OnlineNovelDetailScreen(
                             },
                             onOpenDownloadedClick = { uiState.downloadedBookId?.let(onOpenDownloadedBook) },
                             onDownloadClick = { onDownloadClick(false) },
-                            onUpdateClick = { onDownloadClick(true) }
+                            onUpdateClick = { onDownloadClick(true) },
+                            offlineChapters = offlineChapters,
+                            onChooseOfflineCount = viewModel::setOfflineChapterCount
                         )
                     }
 
@@ -228,6 +232,8 @@ fun OnlineNovelDetailScreen(
  * @param onOpenDownloadedClick Callback khi mở bản đã tải bằng Reader đầy đủ.
  * @param onDownloadClick Callback khi nhấn nút tải trọn bộ file EPUB.
  * @param onUpdateClick Callback khi người dùng nhấn nút cập nhật file EPUB.
+ * @param offlineChapters Các chương đang giữ sẵn.
+ * @param onChooseOfflineCount Callback khi chọn số chương giữ sẵn.
  */
 @Composable
 private fun NovelDetailHeader(
@@ -238,7 +244,9 @@ private fun NovelDetailHeader(
     onContinueReadingClick: (Int) -> Unit,
     onOpenDownloadedClick: () -> Unit,
     onDownloadClick: () -> Unit,
-    onUpdateClick: () -> Unit
+    onUpdateClick: () -> Unit,
+    offlineChapters: OfflineChapters,
+    onChooseOfflineCount: (Int) -> Unit
 ) {
     var isDescriptionExpanded by remember { mutableStateOf(false) }
 
@@ -410,6 +418,16 @@ private fun NovelDetailHeader(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+
+            // Đã có cả truyện trong Tủ Sách thì không cần giữ sẵn từng chương nữa.
+            if (!isDownloaded || offlineChapters.count > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OfflineChapterRow(
+                    chapters = offlineChapters,
+                    currentChapter = lastReadChapterNumber ?: 1,
+                    onChooseCount = onChooseOfflineCount
+                )
             }
 
             // Description

@@ -260,3 +260,9 @@
 - **Chi tiết**: Push: `IMMEDIATE` khi đổi chương, rời màn (`ON_STOP`/`onDispose`), TTS chuyển chương/hoàn thành; `DEBOUNCED` (6s) khi lật trang/cuộn trong chương. Pull (`GET /api/v1/reader/me/state`): khi đăng nhập (`force = true`), quay lại foreground (`ProcessLifecycleOwner.ON_START`, cooldown 30s), mở chi tiết/đọc sách (dùng cache trong 30s), và kéo làm mới (`force = true`). `ReadingProgressPendingSyncStore` giữ duy nhất bản mới nhất mỗi `syncKey` và chỉ xóa sau khi push thành công bằng `removeIfNotNewer(syncKey, pushedUpdatedAt)` để chống race condition với cập nhật mới phát sinh lúc đang chờ mạng.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/network/ReadingProgressSyncManager.kt`, `core/storage/src/main/java/com/epubpro/core/storage/network/ReadingProgressPendingSyncStore.kt`, `app/src/main/java/com/epubpro/app/EpubApplication.kt`
 
+### Giữ sẵn chương để dùng khi mất mạng
+- **Ngày**: 2026-12-28
+- `OnlineNovelRepositoryImpl` tự dùng bản trong `OfflineChapterStore` khi `isServerUnreachable`, nên màn đọc và phần nghe không cần biết. Tải để cất thì gọi `fetchNovelDetail`, `fetchChapterContent`, không gọi `getChapterContent`.
+- Ai mở chương phải báo `OfflineChapterKeeper.onChapterOpened`, nếu không cửa sổ giữ sẵn sẽ đứng yên.
+- **Thử không cần đăng nhập**: chạy máy chủ HTTP giả trên PC, `adb reverse`, ghi `server_base_url` vào `server_settings_prefs.xml` của app thử; `adb reverse --remove` là mất mạng.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/offline/`, `core/storage/src/main/java/com/epubpro/core/storage/network/OnlineNovelRepositoryImpl.kt`

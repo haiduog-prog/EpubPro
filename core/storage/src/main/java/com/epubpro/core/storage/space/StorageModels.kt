@@ -8,6 +8,9 @@ enum class StorageGroup {
     /** Chương đã được AI viết lại; làm lại tốn lượt AI. */
     AI_CHAPTERS,
 
+    /** Chương truyện online giữ sẵn để đọc và nghe khi mất mạng. */
+    OFFLINE_CHAPTERS,
+
     /** Gói giọng VieNeu Nano, kể cả phần tải dở. */
     VOICE_NANO,
 

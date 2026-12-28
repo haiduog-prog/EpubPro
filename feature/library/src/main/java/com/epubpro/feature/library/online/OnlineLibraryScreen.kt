@@ -338,6 +338,16 @@ fun OnlineLibraryScreen(
                             }
                         }
                     }
+                    if (uiState.isOfflineShelf) {
+                        Text(
+                            text = stringResource(R.string.online_library_offline_shelf),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(vertical = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    }
                     if (uiState.filteredNovels.isNotEmpty()) {
                         Text(
                             text = stringResource(

@@ -13,6 +13,8 @@ import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.OnlineChapterSummary
 import com.epubpro.domain.model.OnlineNovelDetail
 import com.epubpro.domain.repository.BookRepository
+import com.epubpro.domain.repository.OfflineChapterKeeper
+import com.epubpro.domain.repository.OfflineChapters
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
@@ -22,6 +24,7 @@ import androidx.work.WorkInfo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 
@@ -94,10 +97,15 @@ class OnlineNovelDetailViewModel @Inject constructor(
     private val aiPreferencesManager: AiPreferencesManager,
     private val onlineDownloadScheduler: OnlineNovelDownloadScheduler,
     private val onlineReadingProgressRepository: OnlineReadingProgressRepository,
-    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
+    private val offlineChapterKeeper: OfflineChapterKeeper
 ) : ViewModel() {
 
     private val novelId: String = checkNotNull(savedStateHandle["novelId"])
+
+    /** Các chương đang giữ sẵn của truyện này. */
+    val offlineChapters: StateFlow<OfflineChapters> = offlineChapterKeeper.observe(novelId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), OfflineChapters())
 
     private val _uiState = MutableStateFlow(NovelDetailUiState(isLoading = true))
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
@@ -314,6 +322,23 @@ class OnlineNovelDetailViewModel @Inject constructor(
                         )
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Đổi số chương giữ sẵn, tính từ chương đang đọc.
+     *
+     * @param count Số chương kế tiếp, `0` để tắt và xóa các chương đã giữ.
+     */
+    fun setOfflineChapterCount(count: Int) {
+        val state = _uiState.value
+        val detail = state.novelDetail ?: return
+        viewModelScope.launch {
+            try {
+                offlineChapterKeeper.setCount(detail, count, state.lastReadChapterNumber ?: 1)
+            } catch (_: IOException) {
+                _uiState.update { it.copy(errorMessage = appContext.getString(R.string.offline_chapters_save_failed)) }
             }
         }
     }

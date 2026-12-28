@@ -4,6 +4,7 @@ import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.OnlineNovelDetail
+import com.epubpro.domain.repository.OfflineChapterKeeper
 import com.epubpro.domain.repository.OnlineNovelRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,9 +24,11 @@ import javax.inject.Inject
  * Mở truyện online chưa tải về máy để nghe. Mỗi lúc chỉ giữ một truyện.
  *
  * @param novelRepository Kho truyện trên server.
+ * @param offlineChapters Bộ giữ sẵn chương, chạy theo chỗ đang nghe.
  */
 class OnlineListeningSource @Inject constructor(
-    private val novelRepository: OnlineNovelRepository
+    private val novelRepository: OnlineNovelRepository,
+    private val offlineChapters: OfflineChapterKeeper
 ) {
     private val openMutex = Mutex()
     private val closeGeneration = AtomicLong(0L)
@@ -50,7 +53,7 @@ class OnlineListeningSource @Inject constructor(
             throw CancellationException("OnlineListeningSource đã bị đóng trong lúc mở truyện")
         }
         opened?.close()
-        OnlineListeningNovel(novelId, detail, novelRepository).also { opened = it }
+        OnlineListeningNovel(novelId, detail, novelRepository, offlineChapters).also { opened = it }
     }
 
     /** Bỏ truyện đang mở và dừng các chương đang tải sẵn. */
@@ -70,7 +73,8 @@ class OnlineListeningSource @Inject constructor(
 class OnlineListeningNovel internal constructor(
     private val novelId: String,
     detail: OnlineNovelDetail,
-    private val novelRepository: OnlineNovelRepository
+    private val novelRepository: OnlineNovelRepository,
+    private val offlineChapters: OfflineChapterKeeper
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -107,6 +111,7 @@ class OnlineListeningNovel internal constructor(
         preloadChapter(chapterIndex + 1)
         // Bỏ qua chương trống như sách EPUB sẽ khiến máy lặng lẽ gọi server cho từng chương chưa dịch tới hết truyện.
         if (content.isBlank()) throw TtsPlaybackException(R.string.tts_error_online_chapter_not_translated)
+        offlineChapters.onChapterOpened(novelId, chapterIndex + 1, isListening = true)
         return TtsChapterContent(
             chapterIndex = chapterIndex,
             chapterTitle = chapterTitles[chapterIndex + 1].orEmpty(),

@@ -79,7 +79,7 @@ class TtsChapterPlaybackCoordinatorTest {
             webNovelSources = mock(),
             nextChapterLoader = mock(),
             listeningPlaces = listeningPlaces,
-            onlineSource = OnlineListeningSource(mock())
+            onlineSource = OnlineListeningSource(mock(), mock())
         ).also { it.prepare(BOOK_ID, preferAiContent = false) }
     }
 

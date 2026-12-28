@@ -1,5 +1,6 @@
 package com.epubpro.core.storage.space
 
+import com.epubpro.core.storage.offline.OfflineChapterStore
 import com.epubpro.core.storage.update.AppUpdateRepository
 
 /** Biết mỗi file trong thư mục dữ liệu của app thuộc nhóm nào, chỉ dựa trên đường dẫn. */
@@ -18,6 +19,7 @@ internal object StorageLayout {
         "files/tts_models" to StorageGroup.VOICE_BASIC,
         "files/espeak-ng-data" to StorageGroup.VOICE_BASIC,
         "no_backup/vietocr" to StorageGroup.OCR_MODEL,
+        "no_backup/${OfflineChapterStore.FOLDER}" to StorageGroup.OFFLINE_CHAPTERS,
         "cache/${AppUpdateRepository.UPDATES_DIR}" to StorageGroup.UPDATE,
         "cache/ebook_downloads" to StorageGroup.TRANSFERS,
         "cache/comic_download" to StorageGroup.TRANSFERS,

@@ -22,7 +22,7 @@ class OnlineLibraryNetworkTest {
         whenever(api.getNovels()).thenReturn(kinds.mapIndexed { index, kind ->
             NovelSummaryDto(index.toString(), "A", author = "", kind = kind)
         })
-        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), mock())
+        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), mock(), mock())
         assertEquals(
             listOf(OnlineNovelKind.TRANSLATED, OnlineNovelKind.CONVERT, OnlineNovelKind.AI_CONVERT,
                 OnlineNovelKind.AI_CONVERT, null, null),
@@ -34,7 +34,7 @@ class OnlineLibraryNetworkTest {
     @Test
     fun translateReadsChapterReturnedByServer() = runTest {
         val api = mock<OnlineNovelApiService>()
-        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), mock())
+        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), mock(), mock())
         fun reply(json: String) = com.google.gson.Gson().fromJson(json, ChapterSummaryDto::class.java)
 
         whenever(api.translateChapter("n", 3, "k", "gemini", "m")).thenReturn(
@@ -109,7 +109,7 @@ class OnlineLibraryNetworkTest {
         whenever(api.getNovelDetail("gdrive-test")).thenReturn(
             NovelDetailDto("gdrive-test", "A", author = "", coverUrl = path)
         )
-        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), server)
+        val repository = OnlineNovelRepositoryImpl(mock(), api, mock(), mock(), server, mock())
         val novels = repository.getNovels().getOrThrow()
         assertEquals("https://reader.example$path", novels.first().coverUrl)
         assertEquals(external, novels.last().coverUrl)

@@ -254,6 +254,7 @@ class StorageSpaceManager internal constructor(
     companion object {
         /** Các nhóm được xóa bằng [remove]. */
         val REMOVABLE = setOf(
+            StorageGroup.OFFLINE_CHAPTERS,
             StorageGroup.VOICE_BASIC,
             StorageGroup.OCR_MODEL,
             StorageGroup.UPDATE,

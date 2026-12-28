@@ -33,6 +33,7 @@ import com.epubpro.domain.model.TtsPlayerState
 import com.epubpro.domain.model.findReplaceRule
 import com.epubpro.domain.model.withEnabledReplaceRule
 import com.epubpro.domain.repository.BookBibleRepository
+import com.epubpro.domain.repository.OfflineChapterKeeper
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
@@ -121,6 +122,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
     private val onlineReadingProgressRepository: OnlineReadingProgressRepository,
     private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
     private val readerPreferencesManager: ReaderPreferencesManager,
+    private val offlineChapterKeeper: OfflineChapterKeeper,
     nowListeningMonitor: NowListeningMonitor
 ) : ViewModel() {
 
@@ -214,6 +216,7 @@ class OnlineChapterReaderViewModel @Inject constructor(
                         )
                     }
                     recordChapterOpened()
+                    offlineChapterKeeper.onChapterOpened(novelId, chapterIndex, isListening = false)
                 }
                 .onFailure { err ->
                     _uiState.update {

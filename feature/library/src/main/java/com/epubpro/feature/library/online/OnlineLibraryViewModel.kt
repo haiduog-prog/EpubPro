@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.storage.BookFileTooLargeException
+import com.epubpro.core.storage.network.isServerUnreachable
 import com.epubpro.core.storage.network.onlineLibraryLoadErrorRes
 import com.epubpro.core.storage.worker.EpubImportScheduler
 import com.epubpro.core.storage.worker.OnlineNovelDownloadScheduler
@@ -13,6 +14,7 @@ import com.epubpro.core.storage.worker.OnlineNovelDownloadWorker
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.OnlineNovelSummary
 import com.epubpro.domain.repository.BookRepository
+import com.epubpro.domain.repository.OfflineChapterKeeper
 import com.epubpro.domain.repository.OnlineNovelRepository
 import com.epubpro.domain.repository.ReadingProgressSyncCoordinator
 import com.epubpro.feature.library.UserMessage
@@ -37,7 +39,9 @@ data class OnlineLibraryUiState(
     val isUploading: Boolean = false,
     @StringRes val loadErrorRes: Int? = null,
     val downloadingNovels: Map<String, Int> = emptyMap(),
-    val downloadedNovelIds: Set<String> = emptySet()
+    val downloadedNovelIds: Set<String> = emptySet(),
+    /** Không tới được máy chủ nên [novels] chỉ gồm các truyện có chương giữ sẵn. */
+    val isOfflineShelf: Boolean = false
 )
 
 /**
@@ -102,7 +106,8 @@ class OnlineLibraryViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val epubImportScheduler: EpubImportScheduler,
     private val onlineDownloadScheduler: OnlineNovelDownloadScheduler,
-    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator
+    private val readingProgressSyncCoordinator: ReadingProgressSyncCoordinator,
+    private val offlineChapterKeeper: OfflineChapterKeeper
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(OnlineLibraryUiState(isLoading = true))
@@ -256,13 +261,17 @@ class OnlineLibraryViewModel @Inject constructor(
             }
 
             val result = onlineNovelRepository.getNovels()
-            val novels = result.getOrNull()
+            val offlineNovels = result.exceptionOrNull()
+                ?.takeIf { isServerUnreachable(it) && (_uiState.value.novels.isEmpty() || _uiState.value.isOfflineShelf) }
+                ?.let { offlineChapterKeeper.keptNovels() }?.takeIf { it.isNotEmpty() }
+            val novels = result.getOrNull() ?: offlineNovels
             if (novels != null) {
                 val genres = novels.flatMap(OnlineNovelSummary::genres).distinct().sorted()
                 _uiState.update { state ->
                     val selectedGenre = state.selectedGenre?.takeIf(genres::contains)
                     state.copy(
                         novels = novels,
+                        isOfflineShelf = offlineNovels != null,
                         filteredNovels = filterOnlineNovels(
                             novels = novels,
                             query = state.searchQuery,

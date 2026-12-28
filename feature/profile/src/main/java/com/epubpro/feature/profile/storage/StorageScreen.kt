@@ -464,6 +464,7 @@ private val CACHE_LIMITS = listOf(512L shl 20, 1L shl 30, 2L shl 30, 0L)
 private const val BOOKS_SHOWN_FIRST = 10
 
 private val REMOVABLE_GROUPS = listOf(
+    StorageGroup.OFFLINE_CHAPTERS,
     StorageGroup.VOICE_TURBO,
     StorageGroup.VOICE_NANO,
     StorageGroup.VOICE_BASIC,
@@ -477,6 +478,7 @@ private val StorageGroup.titleRes: Int
     @StringRes get() = when (this) {
         StorageGroup.BOOKS -> R.string.storage_books
         StorageGroup.AI_CHAPTERS -> R.string.storage_ai
+        StorageGroup.OFFLINE_CHAPTERS -> R.string.storage_offline_chapters
         StorageGroup.VOICE_NANO -> R.string.storage_voice_nano
         StorageGroup.VOICE_TURBO -> R.string.storage_voice_turbo
         StorageGroup.VOICE_BASIC -> R.string.storage_voice_basic
@@ -491,6 +493,7 @@ private val StorageGroup.descriptionRes: Int
     @StringRes get() = when (this) {
         StorageGroup.BOOKS -> R.string.storage_books_desc
         StorageGroup.AI_CHAPTERS -> R.string.storage_ai_desc
+        StorageGroup.OFFLINE_CHAPTERS -> R.string.storage_offline_chapters_desc
         StorageGroup.VOICE_NANO, StorageGroup.VOICE_TURBO, StorageGroup.VOICE_BASIC -> R.string.storage_voice_desc
         StorageGroup.OCR_MODEL -> R.string.storage_ocr_desc
         StorageGroup.UPDATE -> R.string.storage_update_desc
@@ -501,6 +504,7 @@ private val StorageGroup.descriptionRes: Int
 
 private val StorageGroup.removeNoteRes: Int
     @StringRes get() = when (this) {
+        StorageGroup.OFFLINE_CHAPTERS -> R.string.storage_offline_chapters_remove_note
         StorageGroup.OCR_MODEL -> R.string.storage_ocr_remove_note
         StorageGroup.UPDATE -> R.string.storage_update_remove_note
         StorageGroup.TRANSFERS -> R.string.storage_transfers_remove_note
