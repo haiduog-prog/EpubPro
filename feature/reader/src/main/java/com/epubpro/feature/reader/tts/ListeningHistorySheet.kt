@@ -1,6 +1,7 @@
 package com.epubpro.feature.reader.tts
 
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import java.util.Date
  * @param chapterTitleOf Lấy tên chương theo chỉ số.
  * @param onSelect Nghe lại từ một mốc.
  * @param onDismiss Đóng bảng.
+ * @param titleRes Tên bảng; bảng này cũng dùng cho các câu đánh dấu bằng tai nghe.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,7 +48,8 @@ fun ListeningHistorySheet(
     marks: List<ListeningMark>,
     chapterTitleOf: (Int) -> String,
     onSelect: (ListeningMark) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    @StringRes titleRes: Int = R.string.listening_history_title
 ) {
     val days = remember(marks) { groupByDay(marks, ZoneId.systemDefault()) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -57,7 +60,7 @@ fun ListeningHistorySheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.listening_history_title),
+                        text = stringResource(titleRes),
                         style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.semantics { heading() }
                     )

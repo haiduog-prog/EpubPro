@@ -3,6 +3,7 @@ package com.epubpro.core.storage
 import android.content.Context
 import androidx.core.content.edit
 import com.epubpro.domain.model.BookVoiceProfile
+import com.epubpro.domain.model.ListeningPace
 import com.epubpro.domain.model.NarratorVoice
 import com.epubpro.domain.model.ReadingRhythm
 import com.epubpro.domain.model.TtsSettings
@@ -42,6 +43,17 @@ class BookVoiceProfileStore @Inject constructor(
      * @return Cài đặt chung đã ghép giọng riêng của sách.
      */
     fun settingsFor(bookId: String): TtsSettings = resolve(bookId, _profiles.value, defaults.getSettings())
+
+    /**
+     * Lấy tốc độ nghe của một sách để ước tính thời gian nghe.
+     *
+     * @param bookId ID sách, hoặc ID của phiên nghe truyện online.
+     * @return Tốc độ đang chọn, kèm tốc độ thật của giọng nếu đã đo được.
+     */
+    fun paceFor(bookId: String): ListeningPace {
+        val settings = settingsFor(bookId)
+        return ListeningPace(settings.speed, settings.rhythm, defaults.measuredPaceOf(settings))
+    }
 
     /**
      * Theo dõi cài đặt dùng để đọc một sách.

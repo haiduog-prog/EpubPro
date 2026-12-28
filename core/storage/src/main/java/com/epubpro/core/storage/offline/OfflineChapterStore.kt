@@ -5,7 +5,10 @@ import com.epubpro.core.storage.AuthPreferencesManager
 import com.epubpro.core.storage.ServerPreferencesManager
 import com.epubpro.core.storage.sync.SyncBooks
 import com.epubpro.domain.model.AuthState
+import com.epubpro.domain.model.ListeningPace
 import com.epubpro.domain.model.OnlineNovelDetail
+import com.epubpro.domain.repository.OfflineAmount
+import com.epubpro.domain.repository.OfflineListening
 import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import com.google.gson.annotations.SerializedName
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,17 +31,37 @@ import javax.inject.Singleton
  * @property readingChapter Chương đang đọc, `null` khi chưa đọc.
  * @property listeningChapter Chương đang nghe, `null` khi chưa nghe.
  * @property refreshRequestedAt Lúc người dùng yêu cầu kiểm tra lại với máy chủ (mili-giây).
+ * @property minutes Số phút nghe cần giữ, `0` khi giữ theo [count] chương.
+ * @property isListeningLast `true` khi lần mở chương gần nhất là để nghe.
+ * @property filledPace Tốc độ nghe của lượt tải gần nhất; tốc độ đổi thì phải tính lại số chương.
  */
 internal data class KeptNovel(
     @SerializedName("novel_id") val novelId: String,
     @SerializedName("count") val count: Int,
     @SerializedName("reading") val readingChapter: Int? = null,
     @SerializedName("listening") val listeningChapter: Int? = null,
-    @SerializedName("refresh_at") val refreshRequestedAt: Long = 0L
+    @SerializedName("refresh_at") val refreshRequestedAt: Long = 0L,
+    @SerializedName("minutes") val minutes: Int = 0,
+    @SerializedName("listening_last") val isListeningLast: Boolean = false,
+    @SerializedName("pace") val filledPace: String? = null
 ) {
-    /** Các chương cần tải: chương đang đọc, đang nghe và [count] chương sau mỗi chỗ. */
+    /** Mức giữ sẵn đang chọn. */
+    val amount: OfflineAmount
+        get() = if (minutes > 0) OfflineAmount.ListeningTime(minutes) else OfflineAmount.Chapters(count)
+
+    /**
+     * Các chương được phép tải: chương đang đọc, đang nghe và các chương sau mỗi chỗ. Khi giữ theo thời gian nghe thì đây
+     * là mức tối đa, bộ tải dừng sớm hơn khi đã đủ giờ.
+     */
     val wantedChapters: List<IntRange>
-        get() = listOfNotNull(listeningChapter, readingChapter).distinct().map { it..it + count }
+        get() {
+            val ahead = if (minutes > 0) MAX_CHAPTERS_BY_TIME else count
+            return listOfNotNull(listeningChapter, readingChapter).distinct().map { it..it + ahead }
+        }
+
+    /** Chương sẽ nghe tiếp khi mất mạng: chỗ vừa mở gần nhất. */
+    val currentChapter: Int?
+        get() = if (isListeningLast) listeningChapter ?: readingChapter else readingChapter ?: listeningChapter
 
     /**
      * Cho biết một chương đã tải có nên giữ lại không.
@@ -45,10 +69,23 @@ internal data class KeptNovel(
      * @param chapter Số chương.
      * @return `true` khi còn trong khoảng cần giữ, tính cả vài chương vừa qua để quay lại nghe.
      */
-    fun keeps(chapter: Int): Boolean = wantedChapters.any { chapter in it.first - KEPT_BEHIND..it.last }
+    fun keeps(chapter: Int): Boolean = isNear(chapter, wantedChapters)
 
-    private companion object {
-        const val KEPT_BEHIND = 2
+    companion object {
+        private const val KEPT_BEHIND = 2
+
+        /** Nhiều chương rất ngắn thì cũng chỉ tải tới mức này. */
+        private const val MAX_CHAPTERS_BY_TIME = 200
+
+        /**
+         * Cho biết một chương có nằm trong các khoảng cần giữ không, tính cả vài chương vừa qua.
+         *
+         * @param chapter Số chương.
+         * @param ranges Các khoảng cần giữ.
+         * @return `true` khi nên giữ.
+         */
+        fun isNear(chapter: Int, ranges: List<IntRange>): Boolean =
+            ranges.any { chapter in it.first - KEPT_BEHIND..it.last }
     }
 }
 
@@ -89,6 +126,7 @@ class OfflineChapterStore internal constructor(
     )
 
     private val _changes = MutableStateFlow(0)
+    private val durations = ConcurrentHashMap<Triple<String, Long, ListeningPace>, Long>()
 
     /** Tăng mỗi khi có gì đó trong kho thay đổi. */
     val changes: StateFlow<Int> = _changes.asStateFlow()
@@ -157,6 +195,50 @@ class OfflineChapterStore internal constructor(
         read(chapterFile(novelId, chapter), SavedChapter::class.java)?.takeIf { it.content.isNotBlank() }
 
     /**
+     * Ước tính nghe hết một chương đã giữ bao lâu. Kết quả được nhớ lại vì một truyện có thể giữ cả trăm chương.
+     *
+     * @param novelId Mã truyện.
+     * @param chapter Số chương.
+     * @param pace Tốc độ nghe.
+     * @return Mili-giây, `null` khi chương chưa có trên máy.
+     */
+    internal fun listeningMs(novelId: String, chapter: Int, pace: ListeningPace): Long? {
+        val file = chapterFile(novelId, chapter)
+        val key = Triple(file.path, file.lastModified(), pace)
+        durations[key]?.let { return it }
+        val duration = pace.durationMs((chapter(novelId, chapter) ?: return null).content)
+        if (durations.size >= MAX_DURATIONS) durations.clear()
+        durations[key] = duration
+        return duration
+    }
+
+    /**
+     * Tính phần nghe được liên tục từ một chương, dừng trước chương thiếu đầu tiên. Các chương có sau chỗ thiếu không tính
+     * vì giọng đọc không tới được.
+     *
+     * @param novelId Mã truyện.
+     * @param fromChapter Chương bắt đầu nghe.
+     * @param fromParagraph Đoạn bắt đầu nghe trong chương đó.
+     * @param pace Tốc độ nghe.
+     * @return Khoảng chương và thời gian nghe.
+     */
+    internal fun offlineListening(
+        novelId: String,
+        fromChapter: Int,
+        fromParagraph: Int,
+        pace: ListeningPace
+    ): OfflineListening {
+        val first = chapter(novelId, fromChapter) ?: return OfflineListening(fromChapter, fromChapter - 1, 0L)
+        var until = fromChapter
+        var total = pace.durationMs(first.content, fromParagraph)
+        while (true) {
+            total += listeningMs(novelId, until + 1, pace) ?: break
+            until++
+        }
+        return OfflineListening(fromChapter, until, total)
+    }
+
+    /**
      * Lưu một chương nếu truyện vẫn đang cần chương đó.
      *
      * @param novelId Mã truyện.
@@ -181,11 +263,11 @@ class OfflineChapterStore internal constructor(
      * Xóa các chương đã ra khỏi khoảng cần giữ.
      *
      * @param novelId Mã truyện.
+     * @param filled Các khoảng của lượt tải vừa xong.
      */
     @Synchronized
-    internal fun dropPassedChapters(novelId: String) {
-        val kept = kept(novelId) ?: return
-        val dropped = savedChapters(novelId).filterNot(kept::keeps).count { chapterFile(novelId, it).delete() }
+    internal fun dropPassedChapters(novelId: String, filled: List<IntRange>) {
+        val dropped = savedChapters(novelId).filterNot { KeptNovel.isNear(it, filled) }.count { chapterFile(novelId, it).delete() }
         if (dropped > 0) _changes.update { it + 1 }
     }
 
@@ -251,6 +333,7 @@ class OfflineChapterStore internal constructor(
 
     internal companion object {
         const val FOLDER = "online_chapters"
+        private const val MAX_DURATIONS = 2_000
         private const val KEPT_FILE = "kept.json"
         private const val DETAIL_FILE = "detail.json"
         private const val CHAPTER_EXTENSION = "chapter"

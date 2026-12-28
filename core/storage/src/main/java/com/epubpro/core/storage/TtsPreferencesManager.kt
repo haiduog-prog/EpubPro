@@ -10,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.ceil
 import androidx.core.content.edit
 
 @Singleton
@@ -83,6 +84,11 @@ open class TtsPreferencesManager @Inject constructor(
         get() = prefs.getBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, false)
         set(value) = prefs.edit { putBoolean(KEY_MEDIA_BUTTONS_SKIP_CHAPTER, value) }
 
+    /** Nút sau trên tai nghe lưu câu đang nghe thay vì chuyển câu hay chương. */
+    open var headsetNextMarksPlace: Boolean
+        get() = prefs.getBoolean(KEY_HEADSET_NEXT_MARKS_PLACE, false)
+        set(value) = prefs.edit { putBoolean(KEY_HEADSET_NEXT_MARKS_PLACE, value) }
+
     /** Nghe tiếp sau một lúc nghỉ thì đọc lại vài câu trước đó. */
     open var rewindsAfterBreak: Boolean
         get() = prefs.getBoolean(KEY_REWINDS_AFTER_BREAK, true)
@@ -102,6 +108,29 @@ open class TtsPreferencesManager @Inject constructor(
     open var acknowledgedInterruptionAt: Long
         get() = prefs.getLong(KEY_ACKNOWLEDGED_INTERRUPTION_AT, 0L)
         set(value) = prefs.edit { putLong(KEY_ACKNOWLEDGED_INTERRUPTION_AT, value) }
+
+    /**
+     * Lấy tốc độ đọc thật đã đo của giọng đang chọn.
+     *
+     * @param settings Cài đặt giọng đọc.
+     * @return Số ký tự mỗi giây ở tốc độ 1.0, làm tròn lên; `null` khi chưa đo.
+     */
+    open fun measuredPaceOf(settings: TtsSettings): Int? =
+        prefs.getFloat(paceKey(settings), 0f).takeIf { it > 0f }?.let { ceil(it).toInt() }
+
+    /**
+     * Ghi một lần đo tốc độ đọc, trung bình với lần trước để một đoạn lạ không làm lệch hẳn.
+     *
+     * @param settings Cài đặt giọng đọc lúc đo.
+     * @param charactersPerSecond Số ký tự mỗi giây ở tốc độ 1.0.
+     */
+    open fun recordPace(settings: TtsSettings, charactersPerSecond: Float) {
+        val key = paceKey(settings)
+        val previous = prefs.getFloat(key, 0f)
+        prefs.edit { putFloat(key, if (previous > 0f) (previous + charactersPerSecond) / 2 else charactersPerSecond) }
+    }
+
+    private fun paceKey(settings: TtsSettings) = "pace_${settings.isAiVoice}_${settings.voiceId}_${settings.rhythm}"
 
     fun saveLastTtsChunkIndex(bookId: String, chapterIndex: Int, chunkIndex: Int) {
         prefs.edit { putInt("tts_chunk_${bookId}_$chapterIndex", chunkIndex) }
@@ -138,6 +167,7 @@ open class TtsPreferencesManager @Inject constructor(
         private const val KEY_READS_WITH_EMOTION = "reads_with_emotion"
         private const val KEY_RHYTHM = "reading_rhythm"
         private const val KEY_MEDIA_BUTTONS_SKIP_CHAPTER = "media_buttons_skip_chapter"
+        private const val KEY_HEADSET_NEXT_MARKS_PLACE = "headset_next_marks_place"
         private const val KEY_REWINDS_AFTER_BREAK = "rewinds_after_break"
         private const val KEY_FADES_BEFORE_SLEEP = "fades_before_sleep"
         private const val KEY_LAST_HEARD_AT = "last_heard_at"

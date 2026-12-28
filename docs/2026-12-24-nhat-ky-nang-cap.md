@@ -606,3 +606,31 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 **Giới hạn**: chương đọc dở ở bản AI được tính theo số đoạn như bản gốc, giống cách app đang làm trên một máy.
 
 **Cần chủ máy thử trước khi phát hành**: đăng nhập thật cùng tài khoản trên S25+ và S25 Ultra, mở cùng một sách, bật công tắc ở một máy rồi hỏi ở máy kia. Chưa xem nền tối.
+
+## Bản 1.7.0 (mã 22), chưa phát hành
+
+Bản này gồm cả mục 83 của 1.6.0.
+
+### 84. Giữ sẵn đủ nghe cho chuyến đi
+- Bảng "Giữ sẵn chương" có thêm nhóm "Đủ nghe trong khoảng": 30 phút, 1 giờ, 1 giờ 30 phút, 3 giờ, 5 giờ. Các mức 5, 10, 20 chương vẫn còn.
+- App tải tới khi các chương sau chương đang nghe đủ thời gian đã chọn. Tăng tốc độ đọc thì app tải thêm.
+- Dưới hàng này ghi "Nghe liền được khoảng 1 giờ 20 phút: từ chương 1 đến hết chương 17". Chỉ tính tới trước chương thiếu đầu tiên và trừ phần đã nghe của chương hiện tại. Chưa đủ giờ vì các chương sau chưa có bản đọc thì nói rõ.
+- Thời gian tính theo tốc độ thật của giọng: app tự đo khi nghe đủ khoảng một phút, tính cả khoảng nghỉ. Giọng chưa đo thì dùng mức nhanh nhất đã biết, cộng khoảng nghỉ của lời thoại và nhịp đọc, nên thường dư chứ không thiếu. Lúc thử, giọng Ngọc Huyền đọc khoảng 20 ký tự một giây; ước tính cũ là 15 nên chọn 90 phút chỉ nghe được khoảng 77 phút.
+- Kiểm tra: test cho tải đủ giờ, đổi tốc độ, chương chưa dịch, chương thiếu ở giữa, đo tốc độ. Trên Realme với máy chủ giả 40 chương, chương 18 chưa dịch: chọn 1 giờ 30 phút thì dừng ở chương 17 và báo thiếu; xóa file chương 5 thì chỉ báo tới hết chương 4; nghe tiếp thì tự tải thêm.
+
+### 85. Nghe bù câu bị lỗi
+- Câu mà cả giọng đang chọn lẫn giọng hệ thống đều không đọc được sẽ được ghi lại. Màn nghe hiện "Nghe bù 2 câu bị lỗi"; mở ra nghe từng câu hoặc nghe lần lượt tất cả.
+- Đang nghe sách thì sách tạm dừng, đóng bảng hoặc nghe bù hết thì phát tiếp từ đúng chỗ cũ. Nghe bù không làm đổi chỗ đang nghe.
+- Câu đọc được thì tự ra khỏi danh sách, kể cả khi bạn nghe lại chương bình thường. Câu vẫn lỗi thì ở lại.
+- Chỉ ghi khi máy đọc chịu thua. Tua, nhảy câu, chuyển chương không bị ghi. Cả phiên phải dừng vì lỗi thì chỗ nghe lùi về câu lỗi đầu tiên nên các câu đó cũng không bị ghi.
+- Kiểm tra: test cho danh sách. Trên Realme dùng giọng hệ thống hỏng thật để tạo câu lỗi, rồi nghe bù bằng giọng Ngọc Huyền lúc sách đang phát ở câu 68: đọc xong hai câu thì sách phát tiếp từ câu 68.
+
+### 86. Đánh dấu bằng tai nghe
+- Cài đặt âm thanh có công tắc "Nút sau trên tai nghe để đánh dấu", mặc định tắt. Bật thì nút chuyển bài trên tai nghe hoặc trên xe (cả bấm đúp nút giữa) lưu câu đang nghe và kêu một tiếng ngắn, giọng đọc không dừng.
+- Sách trong tủ lưu vào dấu trang. Truyện online xem ở nút lịch sử trong màn nghe, bấm vào là nghe lại từ câu đó.
+- Bấm nhiều lần ở cùng một câu chỉ lưu một dấu. Nút trước vẫn lùi câu, nút trên màn hình khóa vẫn chuyển câu hoặc chương.
+- Kiểm tra trên Realme bằng phím giả lập khi tắt màn hình: lưu đúng câu, danh sách mở lại đúng, tắt công tắc thì nút chuyển câu như cũ.
+
+**Chưa thử**: gỡ các câu lỗi khỏi danh sách khi cả phiên dừng vì lỗi (sửa sau lần thử trên Realme, mới kiểm bằng đọc code), giữ sẵn theo giờ rồi nghe hết khi mất mạng, tai nghe thật và xe thật, nghe tiếng báo bằng tai, nút trên màn hình khóa khi bật công tắc 86, truyện thật trên máy chủ, nền tối, S25+ và S25 Ultra. Danh sách câu lỗi và câu đánh dấu của truyện online chỉ nằm trên máy đó, chưa đồng bộ và chưa vào bản sao lưu.
+
+**Cần chủ máy thử trước khi phát hành**: (1) mục 83 trên hai máy; (2) chọn 1 giờ 30 phút cho một truyện online, tắt mạng rồi nghe; (3) bật công tắc 86, tắt màn hình, bấm nút sau trên tai nghe đang dùng, nghe tiếng báo rồi mở lại dấu trang; (4) nếu gặp "Nghe bù", mở ra nghe thử.

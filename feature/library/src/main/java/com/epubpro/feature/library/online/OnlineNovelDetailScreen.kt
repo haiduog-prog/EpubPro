@@ -38,6 +38,7 @@ import coil.compose.AsyncImage
 import com.epubpro.core.designsystem.R
 import com.epubpro.domain.model.OnlineChapterSummary
 import com.epubpro.domain.model.OnlineNovelDetail
+import com.epubpro.domain.repository.OfflineAmount
 import com.epubpro.domain.repository.OfflineChapters
 
 /**
@@ -156,7 +157,7 @@ fun OnlineNovelDetailScreen(
                             onDownloadClick = { onDownloadClick(false) },
                             onUpdateClick = { onDownloadClick(true) },
                             offlineChapters = offlineChapters,
-                            onChooseOfflineCount = viewModel::setOfflineChapterCount
+                            onChooseOfflineAmount = viewModel::setOfflineAmount
                         )
                     }
 
@@ -233,7 +234,7 @@ fun OnlineNovelDetailScreen(
  * @param onDownloadClick Callback khi nhấn nút tải trọn bộ file EPUB.
  * @param onUpdateClick Callback khi người dùng nhấn nút cập nhật file EPUB.
  * @param offlineChapters Các chương đang giữ sẵn.
- * @param onChooseOfflineCount Callback khi chọn số chương giữ sẵn.
+ * @param onChooseOfflineAmount Callback khi chọn mức giữ sẵn chương.
  */
 @Composable
 private fun NovelDetailHeader(
@@ -246,7 +247,7 @@ private fun NovelDetailHeader(
     onDownloadClick: () -> Unit,
     onUpdateClick: () -> Unit,
     offlineChapters: OfflineChapters,
-    onChooseOfflineCount: (Int) -> Unit
+    onChooseOfflineAmount: (OfflineAmount) -> Unit
 ) {
     var isDescriptionExpanded by remember { mutableStateOf(false) }
 
@@ -421,12 +422,11 @@ private fun NovelDetailHeader(
             }
 
             // Đã có cả truyện trong Tủ Sách thì không cần giữ sẵn từng chương nữa.
-            if (!isDownloaded || offlineChapters.count > 0) {
+            if (!isDownloaded || offlineChapters.isOn) {
                 Spacer(modifier = Modifier.height(8.dp))
                 OfflineChapterRow(
                     chapters = offlineChapters,
-                    currentChapter = lastReadChapterNumber ?: 1,
-                    onChooseCount = onChooseOfflineCount
+                    onChooseAmount = onChooseOfflineAmount
                 )
             }
 

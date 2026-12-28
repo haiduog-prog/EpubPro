@@ -1,16 +1,26 @@
 package com.epubpro.core.reader.tts
 
 import android.content.Context
+import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 
-/** Quản lý metadata, trạng thái phát và việc chuyển tiếp callback điều khiển của MediaSession. */
+/**
+ * Quản lý metadata, trạng thái phát và việc chuyển tiếp callback điều khiển của MediaSession.
+ *
+ * @param context Context của ứng dụng.
+ * @param onPlay Phát.
+ * @param onPause Tạm dừng.
+ * @param onSkipNext Nút sau; `isFromKey` là `true` khi bấm trên tai nghe hoặc xe, `false` khi bấm trên màn hình khóa.
+ * @param onSkipPrevious Nút trước.
+ * @param onStop Dừng hẳn.
+ */
 class TtsMediaSessionManager(
     private val context: Context,
     private val onPlay: () -> Unit,
     private val onPause: () -> Unit,
-    private val onSkipNext: () -> Unit,
+    private val onSkipNext: (isFromKey: Boolean) -> Unit,
     private val onSkipPrevious: () -> Unit,
     private val onStop: () -> Unit
 ) {
@@ -19,11 +29,23 @@ class TtsMediaSessionManager(
     val mediaSession: MediaSession = MediaSession(context, "EpubProTtsSession").apply {
         setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
         setCallback(object : MediaSession.Callback() {
+            /** Hệ thống đổi phím (kể cả bấm đúp nút giữa) thành `onSkipToNext` ngay trong [onMediaButtonEvent]. */
+            private var isHandlingKey = false
+
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                isHandlingKey = true
+                return try {
+                    super.onMediaButtonEvent(mediaButtonIntent)
+                } finally {
+                    isHandlingKey = false
+                }
+            }
+
             // Phải gọi qua `this@TtsMediaSessionManager`: trong object này `onPlay()` trơn sẽ trỏ về
             // chính hàm override và đệ quy vô hạn (StackOverflowError) khi bấm phím media.
             override fun onPlay() { this@TtsMediaSessionManager.onPlay() }
             override fun onPause() { this@TtsMediaSessionManager.onPause() }
-            override fun onSkipToNext() { onSkipNext() }
+            override fun onSkipToNext() { onSkipNext(isHandlingKey) }
             override fun onSkipToPrevious() { onSkipPrevious() }
             override fun onStop() { this@TtsMediaSessionManager.onStop() }
         })

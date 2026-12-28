@@ -133,6 +133,7 @@ import com.epubpro.feature.reader.toc.displayChapterNumber
 import com.epubpro.feature.reader.tts.ListeningHistorySheet
 import com.epubpro.feature.reader.tts.ListeningPlaceCard
 import com.epubpro.feature.reader.tts.ListeningPlayerDialog
+import com.epubpro.feature.reader.tts.missedSentencesSuggestion
 import com.epubpro.feature.reader.tts.playerSuggestions
 import com.epubpro.feature.reader.tts.TtsAudioPlayerScreen
 import com.epubpro.feature.reader.tts.TtsSetupBottomSheet
@@ -1046,6 +1047,7 @@ fun ReaderScreen(
                 }
                 // Đã nghe xong hoặc chưa nghe: service còn giữ số liệu của chương cũ, và chuyển chương là việc của màn đọc.
                 val isListening = playerState !is TtsPlayerState.Idle
+                val missedSuggestion = missedSentencesSuggestion(ttsService, uiState.book?.id)
                 TtsAudioPlayerScreen(
                     bookTitle = uiState.book?.title ?: stringResource(R.string.tts_default_book_title),
                     author = uiState.book?.displayAuthor.orEmpty(),
@@ -1082,7 +1084,7 @@ fun ReaderScreen(
                         val settings = uiState.ttsSettings
                         viewModel.openCastSheet(settings.playableDialogueVoice(settings.voiceId) != null)
                     },
-                    suggestions = playerSuggestions(
+                    suggestions = listOfNotNull(missedSuggestion) + playerSuggestions(
                         place = listeningPlace,
                         totalChapters = uiState.chapters.size,
                         isIdle = playerState is TtsPlayerState.Idle,

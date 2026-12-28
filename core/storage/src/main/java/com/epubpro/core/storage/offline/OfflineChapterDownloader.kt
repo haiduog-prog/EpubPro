@@ -2,6 +2,7 @@ package com.epubpro.core.storage.offline
 
 import com.epubpro.core.storage.network.OnlineNovelRepositoryImpl
 import com.epubpro.core.storage.network.isServerUnreachable
+import com.epubpro.domain.model.ListeningPace
 import com.epubpro.domain.model.OnlineNovelDetail
 import retrofit2.HttpException
 import javax.inject.Inject
@@ -27,28 +28,44 @@ class OfflineChapterDownloader @Inject constructor(
      * Tải những chương còn thiếu hoặc đã được sửa trên máy chủ, rồi xóa các chương đã qua.
      *
      * @param novelId Mã truyện.
+     * @param pace Tốc độ nghe của truyện, dùng khi giữ theo thời gian nghe.
      * @param now Giờ hiện tại (mili-giây).
      * @return Kết quả của lượt tải.
      * @throws java.io.IOException Khi không ghi được vào máy, ví dụ hết chỗ.
      */
-    internal suspend fun fill(novelId: String, now: Long = System.currentTimeMillis()): OfflineFillResult {
+    internal suspend fun fill(
+        novelId: String,
+        pace: ListeningPace = ListeningPace(),
+        now: Long = System.currentTimeMillis()
+    ): OfflineFillResult {
         val kept = store.kept(novelId) ?: return OfflineFillResult.DONE
         val detail = detailFor(kept, now).getOrElse { return failureOf(it) }
         val wordCounts = detail.chapters.associate { it.chapterIndex to it.wordCount }
         val total = detail.totalChapters.takeIf { it > 0 } ?: detail.chapters.maxOfOrNull { it.chapterIndex } ?: 0
-        for (wanted in kept.wantedChapters) {
+        val filled = kept.wantedChapters.map { wanted ->
+            var last = wanted.last
+            var listeningMs = 0L
             for (chapter in wanted.first.coerceAtLeast(1)..wanted.last.coerceAtMost(total)) {
                 val wordCount = wordCounts[chapter] ?: 0
-                if (store.chapter(novelId, chapter)?.wordCount == wordCount) continue
-                val content = novels.fetchChapterContent(novelId, chapter).getOrElse { error ->
-                    if ((error as? HttpException)?.code() == HTTP_NOT_FOUND) null else return failureOf(error)
-                }?.content
-                // Giọng đọc không qua được chương chưa dịch, nên giữ các chương sau nó cũng không nghe tới.
-                if (content.isNullOrBlank()) break
-                store.saveChapter(novelId, chapter, SavedChapter(wordCount, content))
+                if (store.chapter(novelId, chapter)?.wordCount != wordCount) {
+                    val content = novels.fetchChapterContent(novelId, chapter).getOrElse { error ->
+                        if ((error as? HttpException)?.code() == HTTP_NOT_FOUND) null else return failureOf(error)
+                    }?.content
+                    // Giọng đọc không qua được chương chưa dịch, nên giữ các chương sau nó cũng không nghe tới.
+                    if (content.isNullOrBlank()) break
+                    store.saveChapter(novelId, chapter, SavedChapter(wordCount, content))
+                }
+                if (kept.minutes <= 0 || chapter == wanted.first) continue
+                // Chương đang nghe có thể sắp hết nên không tính vào thời gian cần giữ.
+                listeningMs += store.listeningMs(novelId, chapter, pace) ?: 0L
+                if (listeningMs >= kept.minutes * 60_000L) {
+                    last = chapter
+                    break
+                }
             }
+            wanted.first..last
         }
-        store.dropPassedChapters(novelId)
+        store.dropPassedChapters(novelId, filled)
         return OfflineFillResult.DONE
     }
 

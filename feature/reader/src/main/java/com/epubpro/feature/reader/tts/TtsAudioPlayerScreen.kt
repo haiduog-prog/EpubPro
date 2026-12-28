@@ -210,13 +210,13 @@ fun TtsAudioPlayerScreen(
 /**
  * Một chỗ mời nghe tiếp trong màn nghe.
  *
- * @property labelRes Câu mời, có một chỗ trống cho tên chương.
- * @property chapterTitle Tên chương của chỗ đó.
+ * @property labelRes Câu mời, có một chỗ trống.
+ * @property argument Phần điền vào chỗ trống: tên chương, hoặc số câu cần nghe bù.
  * @property onClick Nghe từ chỗ đó.
  */
 class PlayerSuggestion(
     @StringRes val labelRes: Int,
-    val chapterTitle: String,
+    val argument: String,
     val onClick: () -> Unit
 )
 
@@ -353,7 +353,7 @@ private fun SentenceCard(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = stringResource(suggestion.labelRes, suggestion.chapterTitle),
+                        text = stringResource(suggestion.labelRes, suggestion.argument),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()

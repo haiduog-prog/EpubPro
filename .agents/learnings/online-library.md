@@ -266,3 +266,7 @@
 - Ai mở chương phải báo `OfflineChapterKeeper.onChapterOpened`, nếu không cửa sổ giữ sẵn sẽ đứng yên.
 - **Thử không cần đăng nhập**: chạy máy chủ HTTP giả trên PC, `adb reverse`, ghi `server_base_url` vào `server_settings_prefs.xml` của app thử; `adb reverse --remove` là mất mạng.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/offline/`, `core/storage/src/main/java/com/epubpro/core/storage/network/OnlineNovelRepositoryImpl.kt`
+
+## Giữ sẵn theo thời gian nghe (1.7.0)
+- `KeptNovel.minutes > 0` là giữ theo thời gian; `wantedChapters` khi đó chỉ là mức tối đa, khoảng thật do `OfflineChapterDownloader.fill` tính rồi truyền cho `dropPassedChapters`.
+- `filledPace` nhớ tốc độ của lượt tải gần nhất; tốc độ đổi thì `observe` và `onChapterOpened` tự hẹn tải lại.

@@ -632,6 +632,8 @@ fun AudioSettingsScreen(
             MediaButtonsCard(
                 skipsChapter = uiState.mediaButtonsSkipChapter,
                 onSkipsChapterChange = viewModel::setMediaButtonsSkipChapter,
+                marksPlace = uiState.headsetNextMarksPlace,
+                onMarksPlaceChange = viewModel::setHeadsetNextMarksPlace,
                 isNotificationBlocked = isPlaybackNotificationBlocked,
                 onOpenNotificationSettings = {
                     context.startActivity(
@@ -694,6 +696,8 @@ internal fun AudioSwitchRow(
  *
  * @param skipsChapter `true` khi nút chuyển cả chương, `false` khi chuyển từng câu.
  * @param onSkipsChapterChange Gọi khi người dùng đổi lựa chọn.
+ * @param marksPlace `true` khi nút sau trên tai nghe lưu câu đang nghe.
+ * @param onMarksPlaceChange Gọi khi người dùng đổi việc của nút sau trên tai nghe.
  * @param isNotificationBlocked `true` khi máy đang chặn thông báo phát nên không có nút trên màn hình khóa.
  * @param onOpenNotificationSettings Mở cài đặt thông báo của app trong hệ thống.
  */
@@ -701,6 +705,8 @@ internal fun AudioSwitchRow(
 private fun MediaButtonsCard(
     skipsChapter: Boolean,
     onSkipsChapterChange: (Boolean) -> Unit,
+    marksPlace: Boolean,
+    onMarksPlaceChange: (Boolean) -> Unit,
     isNotificationBlocked: Boolean,
     onOpenNotificationSettings: () -> Unit
 ) {
@@ -714,6 +720,12 @@ private fun MediaButtonsCard(
             description = stringResource(R.string.audio_media_buttons_desc),
             checked = skipsChapter,
             onCheckedChange = onSkipsChapterChange
+        )
+        AudioSwitchRow(
+            title = stringResource(R.string.audio_headset_mark_title),
+            description = stringResource(R.string.audio_headset_mark_desc),
+            checked = marksPlace,
+            onCheckedChange = onMarksPlaceChange
         )
         if (isNotificationBlocked) {
             HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))

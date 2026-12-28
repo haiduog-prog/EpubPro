@@ -5,7 +5,10 @@ import com.epubpro.core.storage.network.ChapterSummaryDto
 import com.epubpro.core.storage.network.NovelDetailDto
 import com.epubpro.core.storage.network.OnlineNovelApiService
 import com.epubpro.core.storage.network.OnlineNovelRepositoryImpl
+import com.epubpro.domain.model.ListeningPace
+import com.epubpro.domain.repository.OfflineAmount
 import com.epubpro.domain.repository.OfflineChapters
+import com.epubpro.domain.repository.OfflineListening
 import com.google.gson.Gson
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -99,7 +102,7 @@ class OfflineChapterTest {
         downloader.fill("n")
         assertEquals(listOf(3, 4, 5, 20, 21, 22), store.savedChapters("n"))
         assertEquals("Chỗ đang nghe tải trước", 20, requested.first())
-        assertEquals(listOf(3..5, 20..22), OfflineChapters(2, store.savedChapters("n")).savedRanges)
+        assertEquals(listOf(3..5, 20..22), OfflineChapters(OfflineAmount.Chapters(2), store.savedChapters("n")).savedRanges)
     }
 
     @Test
@@ -201,5 +204,67 @@ class OfflineChapterTest {
         requested.clear()
         downloader.fill("n")
         assertEquals(listOf(1), requested)
+    }
+
+    /** Mỗi chương nghe được khoảng 6 phút ở tốc độ 1.0. */
+    private fun useLongChapters() {
+        text = "a".repeat(7_500)
+    }
+
+    private fun keepTime(minutes: Int, reading: Int, listening: Int? = null) =
+        store.updateKept("n") { KeptNovel("n", 0, reading, listening, minutes = minutes) }
+
+    @Test
+    fun downloadsUntilThereIsEnoughToListenTo() = runBlocking {
+        useLongChapters()
+        keepTime(30, reading = 3)
+        assertEquals(OfflineFillResult.DONE, downloader.fill("n"))
+        val saved = store.savedChapters("n")
+        assertEquals("Chương đang nghe không tính vào giờ cần giữ", (3..8).toList(), saved)
+        val afterCurrent = store.offlineListening("n", 4, 0, ListeningPace()).durationMs
+        assertTrue(afterCurrent >= 30 * 60_000L)
+
+        // Nghe nhanh gấp đôi thì cần gấp đôi số chương; chậm lại thì bỏ phần dư.
+        downloader.fill("n", ListeningPace(2f))
+        assertEquals((3..13).toList(), store.savedChapters("n"))
+        downloader.fill("n")
+        assertEquals((3..8).toList(), store.savedChapters("n"))
+
+        requested.clear()
+        keepTime(30, reading = 3, listening = 20)
+        downloader.fill("n")
+        assertEquals((20..25).toList(), requested)
+        assertEquals((3..8) + (20..25), store.savedChapters("n"))
+    }
+
+    @Test
+    fun timeModeStopsAtUntranslatedChapterAndAtTheEnd() = runBlocking {
+        useLongChapters()
+        untranslated += 5
+        keepTime(300, reading = 3)
+        assertEquals(OfflineFillResult.DONE, downloader.fill("n"))
+        assertEquals(listOf(3, 4), store.savedChapters("n"))
+        keepTime(300, reading = 28)
+        downloader.fill("n")
+        assertEquals(listOf(28, 29, 30), store.savedChapters("n"))
+    }
+
+    @Test
+    fun listeningTimeEndsAtTheFirstMissingChapter() = runBlocking {
+        useLongChapters()
+        keep(6, reading = 3)
+        downloader.fill("n")
+        val pace = ListeningPace()
+        val whole = store.offlineListening("n", 3, 0, pace)
+        assertEquals(9, whole.untilChapter)
+        assertTrue("Chỉ còn phần sau đoạn đang nghe", store.offlineListening("n", 3, 1, pace).durationMs < whole.durationMs)
+
+        folder.root.walkTopDown().single { it.name == "6.chapter" }.delete()
+        val cut = store.offlineListening("n", 3, 0, pace)
+        assertEquals(5, cut.untilChapter)
+        assertEquals(whole.durationMs * 3 / 7.0, cut.durationMs.toDouble(), 5.0)
+
+        folder.root.walkTopDown().single { it.name == "3.chapter" }.delete()
+        assertEquals(OfflineListening(3, 2, 0L), store.offlineListening("n", 3, 0, pace))
     }
 }

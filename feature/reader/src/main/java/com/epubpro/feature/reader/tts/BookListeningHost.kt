@@ -41,6 +41,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.flow.map
+import com.epubpro.domain.model.ListeningMark
+import com.epubpro.core.storage.ListeningHistoryStore
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
 import com.epubpro.core.reader.tts.ListeningBook
@@ -71,6 +74,7 @@ import javax.inject.Inject
  * @param listeningPlaces Kho chỗ nghe dở.
  * @param onlineProgress Kho chỗ đọc của truyện online.
  * @param librarySync Bộ đồng bộ chỗ nghe với các máy khác.
+ * @param listeningHistory Nơi giữ các câu đã đánh dấu bằng tai nghe.
  */
 @HiltViewModel
 class BookListeningHostViewModel @Inject constructor(
@@ -80,7 +84,8 @@ class BookListeningHostViewModel @Inject constructor(
     nowListeningMonitor: NowListeningMonitor,
     private val listeningPlaces: ListeningPlaceRepository,
     private val onlineProgress: OnlineReadingProgressRepository,
-    private val librarySync: LibrarySyncCoordinator
+    private val librarySync: LibrarySyncCoordinator,
+    private val listeningHistory: ListeningHistoryStore
 ) : ViewModel() {
 
     /**
@@ -144,6 +149,15 @@ class BookListeningHostViewModel @Inject constructor(
         val place = listeningPlaces.get(bookId)?.takeIf { it.updatedAt > reading.updatedAt && !it.isFinished }
         return place?.takeIf { it.sleepTimerStart != null || it.point.chapterIndex != openedChapterIndex }
     }
+
+    /**
+     * Theo dõi các câu đã đánh dấu bằng tai nghe khi nghe truyện online.
+     *
+     * @param bookId ID của phiên nghe.
+     * @return Các câu, mới nhất trước.
+     */
+    fun markedPlacesOf(bookId: String): Flow<List<ListeningMark>> =
+        listeningHistory.changes.map { listeningHistory.read(bookId).asReversed() }
 
     /** Lấy dữ liệu mới của các máy khác khi vừa mở một truyện. */
     fun requestSync() = librarySync.requestSync()
@@ -464,6 +478,26 @@ fun BookListeningHost(
             val listeningPlace by remember(book?.id) {
                 book?.id?.let(viewModel::listeningPlaceOf) ?: flowOf(null)
             }.collectAsState(initial = null)
+            val missedSuggestion = missedSentencesSuggestion(ttsService, book?.id)
+            val marks by remember(book?.id) {
+                book?.id?.let(viewModel::markedPlacesOf) ?: flowOf(emptyList())
+            }.collectAsState(initial = emptyList())
+            var showMarks by remember { mutableStateOf(false) }
+            if (showMarks) {
+                ListeningHistorySheet(
+                    marks = marks,
+                    chapterTitleOf = {
+                        chapterTitles.getOrNull(it)?.takeIf(String::isNotBlank)
+                            ?: context.getString(R.string.online_chapter_format, it + 1)
+                    },
+                    onSelect = {
+                        showMarks = false
+                        listenAt(BookPoint(it.chapterIndex, it.paragraphIndex, it.fraction))
+                    },
+                    onDismiss = { showMarks = false },
+                    titleRes = R.string.listening_marks_title
+                )
+            }
             val hasNextChapter = chapterTitles.isEmpty() || listeningChapterIndex < chapterTitles.lastIndex
 
             TtsAudioPlayerScreen(
@@ -494,11 +528,11 @@ fun BookListeningHost(
                         onOpenChapter(listeningChapterIndex + 1)
                     }
                 },
-                onOpenHistory = null,
+                onOpenHistory = if (marks.isEmpty()) null else ({ showMarks = true }),
                 onOpenSetup = { showSetupSheet = true },
                 onSelectSleepTimer = { option, chapters -> ttsService?.setSleepTimer(option, chapters) },
                 onSeek = { positionMs -> ttsService?.seekToPosition(positionMs) },
-                suggestions = playerSuggestions(
+                suggestions = listOfNotNull(missedSuggestion) + playerSuggestions(
                     place = listeningPlace,
                     totalChapters = chapterTitles.size,
                     isIdle = !isListening,

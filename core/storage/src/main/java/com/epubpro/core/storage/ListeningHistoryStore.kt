@@ -7,6 +7,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +29,10 @@ class ListeningHistoryStore @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    private val _changes = MutableStateFlow(0)
+
+    /** Tăng mỗi khi có mốc được ghi ở máy này. */
+    val changes: StateFlow<Int> = _changes.asStateFlow()
 
     /**
      * Ghi thêm một mốc ở nền, bỏ các mốc cũ nhất khi đã quá nhiều.
@@ -40,6 +48,7 @@ class ListeningHistoryStore @Inject constructor(
             // Lịch sử nghe chỉ là phần phụ trợ, ghi hỏng thì bỏ qua chứ không làm dừng giọng đọc.
             runCatching { writeFile(bookId, marks) }
         }
+        _changes.update { it + 1 }
     }
 
     /**

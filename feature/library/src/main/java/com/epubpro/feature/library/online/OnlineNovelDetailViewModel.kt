@@ -13,6 +13,7 @@ import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.OnlineChapterSummary
 import com.epubpro.domain.model.OnlineNovelDetail
 import com.epubpro.domain.repository.BookRepository
+import com.epubpro.domain.repository.OfflineAmount
 import com.epubpro.domain.repository.OfflineChapterKeeper
 import com.epubpro.domain.repository.OfflineChapters
 import com.epubpro.domain.repository.OnlineNovelRepository
@@ -327,16 +328,16 @@ class OnlineNovelDetailViewModel @Inject constructor(
     }
 
     /**
-     * Đổi số chương giữ sẵn, tính từ chương đang đọc.
+     * Đổi mức giữ sẵn chương, tính từ chỗ đang đọc và đang nghe.
      *
-     * @param count Số chương kế tiếp, `0` để tắt và xóa các chương đã giữ.
+     * @param amount Mức cần giữ, [OfflineAmount.Off] để tắt và xóa các chương đã giữ.
      */
-    fun setOfflineChapterCount(count: Int) {
+    fun setOfflineAmount(amount: OfflineAmount) {
         val state = _uiState.value
         val detail = state.novelDetail ?: return
         viewModelScope.launch {
             try {
-                offlineChapterKeeper.setCount(detail, count, state.lastReadChapterNumber ?: 1)
+                offlineChapterKeeper.setAmount(detail, amount, state.lastReadChapterNumber ?: 1)
             } catch (_: IOException) {
                 _uiState.update { it.copy(errorMessage = appContext.getString(R.string.offline_chapters_save_failed)) }
             }

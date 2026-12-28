@@ -116,6 +116,7 @@ data class AudioSettingsUiState(
     val isBubbleEnablePending: Boolean = false,
     val bubblePowerMode: TtsBubblePowerMode = TtsBubblePowerMode.ALWAYS_ON,
     val mediaButtonsSkipChapter: Boolean = false,
+    val headsetNextMarksPlace: Boolean = false,
     val rewindsAfterBreak: Boolean = true,
     val fadesBeforeSleep: Boolean = false,
     val dialogueVoiceId: String? = null,
@@ -221,6 +222,7 @@ class AudioSettingsViewModel internal constructor(
             isBubbleEnablePending = initialBubblePreferences.pendingEnable,
             bubblePowerMode = initialBubblePreferences.powerMode,
             mediaButtonsSkipChapter = preferencesManager.mediaButtonsSkipChapter,
+            headsetNextMarksPlace = preferencesManager.headsetNextMarksPlace,
             rewindsAfterBreak = preferencesManager.rewindsAfterBreak,
             fadesBeforeSleep = preferencesManager.fadesBeforeSleep,
         ),
@@ -964,6 +966,16 @@ class AudioSettingsViewModel internal constructor(
     fun setMediaButtonsSkipChapter(skipsChapter: Boolean) {
         preferencesManager.mediaButtonsSkipChapter = skipsChapter
         _uiState.value = _uiState.value.copy(mediaButtonsSkipChapter = skipsChapter)
+    }
+
+    /**
+     * Chọn nút sau trên tai nghe có lưu câu đang nghe hay không; có hiệu lực ngay cả khi đang nghe.
+     *
+     * @param marksPlace `true` để lưu câu đang nghe.
+     */
+    fun setHeadsetNextMarksPlace(marksPlace: Boolean) {
+        preferencesManager.headsetNextMarksPlace = marksPlace
+        _uiState.value = _uiState.value.copy(headsetNextMarksPlace = marksPlace)
     }
 
     /**

@@ -13,12 +13,18 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.core.storage.sync.SyncBooks
+import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.OnlineBookId
 import com.epubpro.domain.model.OnlineNovelDetail
 import com.epubpro.domain.model.OnlineNovelSummary
+import com.epubpro.domain.repository.ListeningPlaceRepository
+import com.epubpro.domain.repository.OfflineAmount
 import com.epubpro.domain.repository.OfflineChapterKeeper
 import com.epubpro.domain.repository.OfflineChapterPhase
 import com.epubpro.domain.repository.OfflineChapters
+import com.epubpro.domain.repository.OnlineReadingProgressRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,7 +47,8 @@ import javax.inject.Singleton
 class OfflineChapterWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
-    private val downloader: OfflineChapterDownloader
+    private val downloader: OfflineChapterDownloader,
+    private val voices: BookVoiceProfileStore
 ) : CoroutineWorker(appContext, workerParams) {
     /**
      * Tải một lượt cho một truyện.
@@ -51,7 +58,7 @@ class OfflineChapterWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         val novelId = inputData.getString(KEY_NOVEL_ID) ?: return Result.failure()
         val result = try {
-            downloader.fill(novelId)
+            downloader.fill(novelId, voices.paceFor(OnlineBookId.of(novelId)))
         } catch (error: IOException) {
             Log.w(TAG, "Không ghi được chương giữ sẵn", error)
             OfflineFillResult.FAILED
@@ -74,49 +81,105 @@ class OfflineChapterWorker @AssistedInject constructor(
 @Singleton
 class OfflineChapterKeeperImpl @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val store: OfflineChapterStore
+    private val store: OfflineChapterStore,
+    private val voices: BookVoiceProfileStore,
+    private val listeningPlaces: ListeningPlaceRepository,
+    private val readingProgress: OnlineReadingProgressRepository
 ) : OfflineChapterKeeper {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val workManager get() = WorkManager.getInstance(context)
 
-    override fun observe(novelId: String): Flow<OfflineChapters> =
-        combine(store.changes, workManager.getWorkInfosForUniqueWorkFlow(workName(novelId))) { _, works ->
+    override fun observe(novelId: String): Flow<OfflineChapters> {
+        val bookId = OnlineBookId.of(novelId)
+        return combine(
+            store.changes,
+            workManager.getWorkInfosForUniqueWorkFlow(workName(novelId)),
+            voices.observeSettings(bookId),
+            listeningPlaces.observe(bookId)
+        ) { _, works, _, place ->
+            val pace = voices.paceFor(bookId)
             val kept = store.kept(novelId) ?: return@combine OfflineChapters()
-            OfflineChapters(kept.count, store.savedChapters(novelId), phaseOf(works.lastOrNull()?.state))
+            // Tăng tốc độ thì số chương đang có không còn đủ giờ nữa.
+            if (kept.minutes > 0 && kept.filledPace != pace.toString()) moveKept(novelId) { it }
+            OfflineChapters(
+                amount = kept.amount,
+                savedChapters = store.savedChapters(novelId),
+                phase = phaseOf(works.lastOrNull()?.state),
+                listening = kept.currentChapter?.let { store.offlineListening(novelId, it, paragraphAt(novelId, it, kept, place), pace) }
+            )
         }.distinctUntilChanged().flowOn(Dispatchers.IO)
+    }
 
-    override suspend fun setCount(detail: OnlineNovelDetail, count: Int, currentChapter: Int) =
+    /**
+     * Tìm đoạn đang nghe hoặc đang đọc trong chương sẽ nghe tiếp, để không tính phần đã nghe.
+     *
+     * @param novelId Mã truyện.
+     * @param chapter Chương sẽ nghe tiếp, đếm từ 1.
+     * @param kept Lựa chọn giữ sẵn.
+     * @param place Chỗ nghe đã lưu.
+     * @return Số đoạn, `0` khi không rõ.
+     */
+    private suspend fun paragraphAt(novelId: String, chapter: Int, kept: KeptNovel, place: ListeningPlace?): Int {
+        val paragraph = if (kept.isListeningLast) {
+            place?.point?.takeIf { it.chapterIndex == chapter - 1 }?.paragraphIndex
+        } else {
+            readingProgress.getProgress(novelId)?.takeIf { it.chapterNumber == chapter }?.paragraphIndex
+        }
+        return paragraph ?: 0
+    }
+
+    override suspend fun setAmount(detail: OnlineNovelDetail, amount: OfflineAmount, currentChapter: Int) =
         withContext(Dispatchers.IO) {
-            if (count <= 0) {
-                workManager.cancelUniqueWork(workName(detail.novelId))
-                store.remove(detail.novelId)
+            val novelId = detail.novelId
+            if (amount == OfflineAmount.Off) {
+                workManager.cancelUniqueWork(workName(novelId))
+                store.remove(novelId)
                 return@withContext
             }
-            store.updateKept(detail.novelId) { before ->
-                (before ?: KeptNovel(detail.novelId, count)).copy(
-                    count = count,
+            val place = listeningPlaces.get(OnlineBookId.of(novelId))?.takeUnless { it.isFinished }
+            val readAt = readingProgress.getProgress(novelId)?.updatedAt ?: 0L
+            val newerPlace = place?.takeIf { it.updatedAt > readAt }
+            store.updateKept(novelId) { before ->
+                (before ?: KeptNovel(novelId, 0)).copy(
+                    count = (amount as? OfflineAmount.Chapters)?.count ?: 0,
+                    minutes = (amount as? OfflineAmount.ListeningTime)?.minutes ?: 0,
                     readingChapter = currentChapter.coerceAtLeast(1),
-                    refreshRequestedAt = System.currentTimeMillis()
+                    listeningChapter = newerPlace?.let { it.point.chapterIndex + 1 } ?: before?.listeningChapter,
+                    isListeningLast = newerPlace != null,
+                    refreshRequestedAt = System.currentTimeMillis(),
+                    filledPace = voices.paceFor(OnlineBookId.of(novelId)).toString()
                 )
             }
-            download(detail.novelId)
+            download(novelId)
         }
 
     override fun onChapterOpened(novelId: String, chapterNumber: Int, isListening: Boolean) {
         scope.launch {
-            var isMoved = false
-            try {
-                store.updateKept(novelId) { before ->
-                    val after = if (isListening) before?.copy(listeningChapter = chapterNumber)
-                    else before?.copy(readingChapter = chapterNumber)
-                    isMoved = after != before
-                    after
-                }
-            } catch (error: IOException) {
-                Log.w(TAG, "Không ghi được chỗ giữ sẵn", error)
+            moveKept(novelId) {
+                if (isListening) it.copy(listeningChapter = chapterNumber, isListeningLast = true)
+                else it.copy(readingChapter = chapterNumber, isListeningLast = false)
             }
-            if (isMoved) download(novelId)
         }
+    }
+
+    /**
+     * Sửa chỗ đang giữ rồi tải thêm nếu có gì đổi, kể cả khi chỉ có tốc độ nghe đổi.
+     *
+     * @param novelId Mã truyện.
+     * @param change Tính lựa chọn mới.
+     */
+    private fun moveKept(novelId: String, change: (KeptNovel) -> KeptNovel) {
+        var isMoved = false
+        try {
+            store.updateKept(novelId) { before ->
+                val after = before?.let(change)?.copy(filledPace = voices.paceFor(OnlineBookId.of(novelId)).toString())
+                isMoved = after != before
+                after
+            }
+        } catch (error: IOException) {
+            Log.w(TAG, "Không ghi được chỗ giữ sẵn", error)
+        }
+        if (isMoved) download(novelId)
     }
 
     override suspend fun keptNovels(): List<OnlineNovelSummary> = withContext(Dispatchers.IO) {

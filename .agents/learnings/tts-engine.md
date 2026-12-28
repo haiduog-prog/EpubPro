@@ -623,3 +623,9 @@
 - `stopPreview` luôn tăng `previewGeneration`, kể cả khi chưa có tiếng, để bỏ lần thử còn đang chuẩn bị.
 - Máy Realme (Android 11) không có giọng hệ thống dùng được; muốn thử nghe thì tải một giọng Sherpa VITS (khoảng 60 MB).
 - **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/ReadingSample.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`
+
+## Nghe bù, đánh dấu bằng tai nghe, đo tốc độ (1.7.0)
+- Chỉ nhánh `SKIP_CHUNK` trong `handleChunkFailure` là câu bị sót thật. `STOP_WITH_ERROR` lùi về câu lỗi đầu tiên nên phải gỡ các câu vừa ghi (`returnToFirstUnheardChunk`).
+- `MediaSession` đổi phím thành `onSkipToNext` ngay trong `super.onMediaButtonEvent` (kể cả bấm đúp nút giữa). Nhờ đó phân biệt được phím tai nghe với nút trên màn hình khóa.
+- `ESTIMATED_CHARACTERS_PER_SECOND = 15` chỉ hợp để vẽ thanh thời gian. Giọng Ngọc Huyền đọc khoảng 20 ký tự/giây trên máy thật, nên cái gì hứa thời lượng phải dùng `BookVoiceProfileStore.paceFor`.
+- Tạo câu lỗi thật để thử: chọn "Giọng hệ thống" trên Realme, máy này không có bộ đọc dùng được.

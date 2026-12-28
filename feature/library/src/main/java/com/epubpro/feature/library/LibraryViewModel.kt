@@ -25,6 +25,7 @@ import com.epubpro.core.storage.LibraryPreferencesStore
 import com.epubpro.core.storage.BookVoiceCastStore
 import com.epubpro.core.storage.BookVoiceProfileStore
 import com.epubpro.core.storage.ListeningHistoryStore
+import com.epubpro.core.storage.MissedSentenceStore
 import com.epubpro.core.storage.OfflineComicStore
 import com.epubpro.core.storage.OnlineComicProgressStore
 import com.epubpro.core.storage.WebNovelSourceStore
@@ -227,6 +228,7 @@ class LibraryViewModel @Inject constructor(
     private val comicPreferencesStore: ComicPreferencesStore,
     private val convertDictionaryStore: ConvertDictionaryStore,
     private val listeningHistoryStore: ListeningHistoryStore,
+    private val missedSentenceStore: MissedSentenceStore,
     private val listeningPlaces: ListeningPlaceRepository,
     private val bookVoiceCastStore: BookVoiceCastStore,
     private val bookVoiceProfileStore: BookVoiceProfileStore,
@@ -873,6 +875,7 @@ class LibraryViewModel @Inject constructor(
         bookBibleRepository.deleteDataForBook(book.id)
         comicPreferencesStore.clear(book.id)
         listeningHistoryStore.clear(book.id)
+        missedSentenceStore.clear(book.id)
         listeningPlaces.delete(book.id)
         dismissedSuggestionStore.clear(book.id)
         comicTranslationStore.clearBook(book.id)
