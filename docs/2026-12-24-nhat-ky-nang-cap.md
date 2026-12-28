@@ -679,3 +679,9 @@ Cả 13 nhận định đều đúng khi đối chiếu với code.
 - **Dừng**: bấm giọng khác, đóng danh sách, đóng bảng hoặc rời app thì tiếng dừng. Sách tạm dừng và giữ nguyên câu; trong Cài đặt âm thanh thì sách tự đọc tiếp khi nghe thử xong (trước đây hai tiếng phát chồng nhau).
 - **Chưa có gói giọng**: Cài đặt âm thanh ghi rõ cần tải gói trước; bảng Giọng nhân vật báo lỗi của máy đọc.
 - Kiểm tra: test cho trạng thái nút, giọng thay thế, đổi giọng giữa chừng, không lưu lựa chọn. Trên Realme với VieNeu Nano: cả ba nơi có tiếng và dừng đúng, sách giữ nguyên câu; xem nền sáng, nền tối và chữ 1,3 lần. Chưa thử VieNeu Turbo trên máy và chưa nghe bằng tai.
+
+### 90. Vá hai lỗi của nút nghe thử trong Cài đặt âm thanh
+- **Sách không còn kẹt tạm dừng**: nghe thử VieNeu Turbo bị lỗi giữa chừng, hoặc bấm Dừng đúng lúc sắp có tiếng, thì app luôn đóng tiếng nghe thử và trả loa cho sách. Bấm Dừng trước khi có tiếng thì sách không bị ngắt.
+- **Bấm nhanh sang giọng khác**: giọng cũ kết thúc hay báo lỗi muộn không còn xóa trạng thái, hiện lỗi hay tắt tiếng của giọng mới. Đóng danh sách luôn dừng được giọng đang nghe. Áp dụng cho Nano, Turbo và giọng Sherpa.
+- **Đổi lại**: giọng mới chờ giọng cũ dừng hẳn rồi mới bắt đầu, nên khi bấm đổi liên tục có thể hiện "Đang tải" lâu hơn một chút.
+- Kiểm tra: test hồi quy cho lỗi sau khi mở tiếng, dừng trước và đúng lúc mở, giọng cũ báo muộn ở cả Nano lẫn Turbo. Gỡ từng phần vá thì test báo lỗi. Riêng giọng Sherpa chưa có test cho ca báo muộn. Chưa thử trên máy thật.

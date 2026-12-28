@@ -53,7 +53,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
@@ -221,6 +222,12 @@ class AudioSettingsViewModel internal constructor(
     private val supportsVieNeu = vieNeuDeviceSupportChecker.isSupported()
     private val supportsVieNeuTurbo = supportsVieNeu && vieNeuTurboDownloadCoordinator != null && vieNeuTurboRuntimeManager != null
     private var previewJob: Job? = null
+
+    /** Số của lần nghe thử hiện tại, đổi ngay khi dừng. Chỉ đọc và ghi trên main thread. */
+    private var previewSession = 0L
+
+    /** Lần nghe thử mới chờ lần cũ đóng track xong, nếu không lần cũ dừng trễ sẽ đóng nhầm track của lần mới. */
+    private val previewAudioLock = Mutex()
 
     private val _uiState = MutableStateFlow(
         AudioSettingsUiState(
@@ -778,11 +785,20 @@ class AudioSettingsViewModel internal constructor(
     /**
      * Báo lần nghe thử một giọng đã có tiếng.
      *
-     * @param generation Số thứ tự của lần nghe thử; lần cũ bị bỏ qua.
+     * @param session Số của lần nghe thử; lần cũ bị bỏ qua.
      */
-    private fun markPreviewStarted(generation: Long) {
-        if (previewGeneration.get() != generation) return
-        _uiState.update { it.copy(dialoguePreview = it.dialoguePreview?.copy(isLoading = false)) }
+    private fun markPreviewStarted(session: Long) =
+        updatePreview(session) { it.copy(dialoguePreview = it.dialoguePreview?.copy(isLoading = false)) }
+
+    /**
+     * Ghi trạng thái thay cho một lần nghe thử, gọi được từ luồng nền. Việc kiểm tra và ghi cùng chạy trên main thread
+     * nên không lần nghe thử nào chen vào giữa; lần đã dừng hoặc bị thay thì không ghi gì.
+     *
+     * @param session Số của lần nghe thử.
+     * @param transform Phép sửa trạng thái.
+     */
+    private fun updatePreview(session: Long, transform: (AudioSettingsUiState) -> AudioSettingsUiState) {
+        viewModelScope.launch { if (session == previewSession) _uiState.update(transform) }
     }
 
     /**
@@ -1104,6 +1120,7 @@ class AudioSettingsViewModel internal constructor(
      * Dừng ngay đoạn nghe thử đang phát (nếu có) và đưa trạng thái [AudioSettingsUiState.isPlaying] về `false`.
      */
     fun stopActivePreview() {
+        previewSession++
         previewJob?.cancel()
         previewJob = null
         vieNeuPcmPlayer.pauseAndFlush()
@@ -1135,8 +1152,9 @@ class AudioSettingsViewModel internal constructor(
 
         if (!state.isModelDownloaded) return
         stopActivePreview()
+        val session = previewSession
+        _uiState.update { it.copy(isPlaying = true, downloadError = null) }
         previewJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isPlaying = true, downloadError = null)
             try {
                 if (!voiceModelDownloader.isEspeakDataReady()) {
                     voiceModelDownloader.downloadEspeakNgDataIfNeeded()
@@ -1154,19 +1172,15 @@ class AudioSettingsViewModel internal constructor(
                 throw cancel
             } catch (error: Throwable) {
                 logError("testVoice Sherpa failed", error)
-                _uiState.value = _uiState.value.copy(
-                    downloadError = resolveString(
-                        R.string.audio_vieneu_preview_error,
-                        arrayOf(error.localizedMessage ?: error.javaClass.simpleName),
-                    ),
-                )
+                val detail = error.localizedMessage ?: error.javaClass.simpleName
+                updatePreview(session) {
+                    it.copy(downloadError = resolveString(R.string.audio_vieneu_preview_error, arrayOf(detail)))
+                }
             } finally {
-                _uiState.value = _uiState.value.copy(isPlaying = false)
+                updatePreview(session) { it.copy(isPlaying = false) }
             }
         }
     }
-
-    private val previewGeneration = AtomicLong(0L)
 
     /**
      * Chạy nghe thử trực tiếp bằng `VieNeuRuntimeManager` theo đúng cấu hình `steps/cfg/sway/threads` đang hiển thị.
@@ -1177,50 +1191,48 @@ class AudioSettingsViewModel internal constructor(
      */
     private fun playVieNeuPreview(voiceId: String, parts: List<TtsSpeechPart>, preview: VoicePreview? = null) {
         stopActivePreview()
-        val generation = previewGeneration.incrementAndGet()
+        val session = previewSession
         val snapshot = _uiState.value
         _uiState.update { it.copy(isPlaying = true, dialoguePreview = preview, vieNeuDownloadError = null) }
         previewJob = viewModelScope.launch(previewAudioDispatcher) {
-            try {
-                val prepared = preparePreviewChunks(voiceId, parts) {
-                    vieNeuRuntimeManager.prepareChunks(text = it, threads = snapshot.vieNeuThreads)
-                }
-                if (prepared.isEmpty()) return@launch
-                val chunks = prepared.map { it.first }
-                val voices = prepared.map { it.second }.distinct()
-                    .associateWith { vieNeuRuntimeManager.resolveVoice(it) }
-                val wavParts = ArrayList<FloatArray>(chunks.size)
-                for ((chunk, chunkVoiceId) in prepared) {
-                    if (!isActive) throw CancellationException()
-                    wavParts += vieNeuRuntimeManager.synthesizeChunk(
-                        phonemes = chunk.phonemes,
-                        voice = voices.getValue(chunkVoiceId),
-                        steps = snapshot.vieNeuSteps,
-                        cfg = snapshot.vieNeuCfg,
-                        sway = snapshot.vieNeuSway,
-                        speed = snapshot.speechSpeed,
-                        threads = snapshot.vieNeuThreads,
-                        isCancelled = { !isActive },
-                    )
-                }
-                val combined = stitchPreviewAudio(chunks, wavParts)
-                if (isActive && combined.isNotEmpty()) {
-                    markPreviewStarted(generation)
-                    vieNeuPcmPlayer.playOneShot(combined) { !isActive }
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Throwable) {
-                logError("testVoice VieNeu failed", error)
-                val detail = error.localizedMessage ?: error.javaClass.simpleName
-                _uiState.update { current ->
-                    current.copy(
-                        vieNeuDownloadError = resolveString(R.string.audio_vieneu_preview_error, arrayOf(detail)),
-                    )
-                }
-            } finally {
-                if (previewGeneration.get() == generation) {
-                    _uiState.update { it.copy(isPlaying = false, dialoguePreview = null) }
+            previewAudioLock.withLock {
+                try {
+                    val prepared = preparePreviewChunks(voiceId, parts) {
+                        vieNeuRuntimeManager.prepareChunks(text = it, threads = snapshot.vieNeuThreads)
+                    }
+                    if (prepared.isEmpty()) return@withLock
+                    val chunks = prepared.map { it.first }
+                    val voices = prepared.map { it.second }.distinct()
+                        .associateWith { vieNeuRuntimeManager.resolveVoice(it) }
+                    val wavParts = ArrayList<FloatArray>(chunks.size)
+                    for ((chunk, chunkVoiceId) in prepared) {
+                        if (!isActive) throw CancellationException()
+                        wavParts += vieNeuRuntimeManager.synthesizeChunk(
+                            phonemes = chunk.phonemes,
+                            voice = voices.getValue(chunkVoiceId),
+                            steps = snapshot.vieNeuSteps,
+                            cfg = snapshot.vieNeuCfg,
+                            sway = snapshot.vieNeuSway,
+                            speed = snapshot.speechSpeed,
+                            threads = snapshot.vieNeuThreads,
+                            isCancelled = { !isActive },
+                        )
+                    }
+                    val combined = stitchPreviewAudio(chunks, wavParts)
+                    if (isActive && combined.isNotEmpty()) {
+                        markPreviewStarted(session)
+                        vieNeuPcmPlayer.playOneShot(combined) { !isActive }
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
+                    logError("testVoice VieNeu failed", error)
+                    val detail = error.localizedMessage ?: error.javaClass.simpleName
+                    updatePreview(session) {
+                        it.copy(vieNeuDownloadError = resolveString(R.string.audio_vieneu_preview_error, arrayOf(detail)))
+                    }
+                } finally {
+                    updatePreview(session) { it.copy(isPlaying = false, dialoguePreview = null) }
                 }
             }
         }
@@ -1237,51 +1249,58 @@ class AudioSettingsViewModel internal constructor(
         val runtime = vieNeuTurboRuntimeManager ?: return
         val player = vieNeuTurboPcmPlayer ?: return
         stopActivePreview()
-        val generation = previewGeneration.incrementAndGet()
+        val session = previewSession
         val snapshot = _uiState.value
         _uiState.update { it.copy(isPlaying = true, dialoguePreview = preview, vieNeuTurboDownloadError = null) }
         previewJob = viewModelScope.launch(previewAudioDispatcher) {
-            try {
-                val prepared = preparePreviewChunks(voiceId, parts) {
-                    runtime.prepareChunks(text = it, threads = snapshot.vieNeuThreads)
-                }
-                if (prepared.isEmpty()) return@launch
-                val voices = prepared.map { it.second }.distinct().associateWith { runtime.resolveVoice(it) }
-                val isCancelled = { !isActive }
-                player.setPlaybackSpeed(snapshot.speechSpeed)
-                val epoch = player.ensureStarted()
-                var lastFrame = 0L
-                var previous: FloatArray? = null
-                for ((chunk, chunkVoiceId) in prepared) {
-                    if (!isActive) throw CancellationException()
-                    var firstPiece = true
-                    val voice = voices.getValue(chunkVoiceId)
-                    runtime.synthesizeChunk(chunk.phonemes, voice, VieNeuTurboParams(), snapshot.vieNeuThreads, isCancelled) { pcm ->
-                        if (pcm.isEmpty()) return@synthesizeChunk
-                        if (previous == null) markPreviewStarted(generation)
-                        val prev = previous
-                        if (firstPiece && prev != null) {
-                            val pause = VieNeuNanoEngine.computePausePadSamples(prev, pcm, chunk.gapBefore, VieNeuTurboEngine.SAMPLE_RATE)
-                            if (pause > 0) player.writeSilence(pause, epoch, isCancelled)
-                        }
-                        firstPiece = false
-                        val end = player.writeSamples(pcm, epoch, isCancelled)
-                        if (end >= 0L) lastFrame = end
-                        previous = pcm
+            previewAudioLock.withLock {
+                try {
+                    val prepared = preparePreviewChunks(voiceId, parts) {
+                        runtime.prepareChunks(text = it, threads = snapshot.vieNeuThreads)
                     }
-                }
-                if (isActive) player.awaitFramePlayed(targetFrame = lastFrame, expectedEpoch = epoch, isCancelled = isCancelled)
-                // Không đóng track thì hệ thống vẫn coi app đang phát sau khi nghe thử xong.
-                if (isActive) player.pauseAndFlush()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Throwable) {
-                logError("testVoice VieNeu Turbo failed", error)
-                val detail = error.localizedMessage ?: error.javaClass.simpleName
-                _uiState.update { it.copy(vieNeuTurboDownloadError = resolveString(R.string.audio_vieneu_preview_error, arrayOf(detail))) }
-            } finally {
-                if (previewGeneration.get() == generation) {
-                    _uiState.update { it.copy(isPlaying = false, dialoguePreview = null) }
+                    if (prepared.isEmpty()) return@withLock
+                    val voices = prepared.map { it.second }.distinct().associateWith { runtime.resolveVoice(it) }
+                    val isCancelled = { !isActive }
+                    player.setPlaybackSpeed(snapshot.speechSpeed)
+                    // Bấm dừng lúc còn nạp giọng thì không mở track, để sách đang nghe không bị ngắt.
+                    if (!isActive) throw CancellationException()
+                    try {
+                        val epoch = player.ensureStarted()
+                        var lastFrame = 0L
+                        var previous: FloatArray? = null
+                        for ((chunk, chunkVoiceId) in prepared) {
+                            if (!isActive) throw CancellationException()
+                            var firstPiece = true
+                            val voice = voices.getValue(chunkVoiceId)
+                            runtime.synthesizeChunk(chunk.phonemes, voice, VieNeuTurboParams(), snapshot.vieNeuThreads, isCancelled) { pcm ->
+                                if (pcm.isEmpty()) return@synthesizeChunk
+                                if (previous == null) markPreviewStarted(session)
+                                val prev = previous
+                                if (firstPiece && prev != null) {
+                                    val pause = VieNeuNanoEngine.computePausePadSamples(prev, pcm, chunk.gapBefore, VieNeuTurboEngine.SAMPLE_RATE)
+                                    if (pause > 0) player.writeSilence(pause, epoch, isCancelled)
+                                }
+                                firstPiece = false
+                                val end = player.writeSamples(pcm, epoch, isCancelled)
+                                if (end >= 0L) lastFrame = end
+                                previous = pcm
+                            }
+                        }
+                        if (isActive) player.awaitFramePlayed(targetFrame = lastFrame, expectedEpoch = epoch, isCancelled = isCancelled)
+                    } finally {
+                        // Kể cả khi lỗi hoặc bị dừng đúng lúc mở track: còn track là còn giữ audio focus và sách kẹt tạm dừng.
+                        player.pauseAndFlush()
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
+                    logError("testVoice VieNeu Turbo failed", error)
+                    val detail = error.localizedMessage ?: error.javaClass.simpleName
+                    updatePreview(session) {
+                        it.copy(vieNeuTurboDownloadError = resolveString(R.string.audio_vieneu_preview_error, arrayOf(detail)))
+                    }
+                } finally {
+                    updatePreview(session) { it.copy(isPlaying = false, dialoguePreview = null) }
                 }
             }
         }

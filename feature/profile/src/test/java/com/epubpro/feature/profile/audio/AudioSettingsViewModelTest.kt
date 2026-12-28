@@ -19,7 +19,9 @@ import com.epubpro.core.tts.VieNeuNanoVoice
 import com.epubpro.core.tts.VieNeuPcmPlayer
 import com.epubpro.core.tts.VieNeuRuntimeManager
 import com.epubpro.core.tts.VieNeuTurboModelDownloader
+import com.epubpro.core.tts.VieNeuTurboParams
 import com.epubpro.core.tts.VieNeuTurboRuntimeManager
+import com.epubpro.core.tts.VieNeuTurboVoice
 import com.epubpro.core.tts.VoiceCatalog
 import com.epubpro.core.tts.VoiceModelDownloader
 import com.epubpro.domain.model.AiTtsBackend
@@ -31,6 +33,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +45,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,6 +162,7 @@ class AudioSettingsViewModelTest {
         var lastThreads = -1
         var lastSpeed = -1f
         var synthFailure: Throwable? = null
+        var beforeSynth: suspend () -> Unit = {}
         var synthGate: CompletableDeferred<Unit>? = null
         var chunksToPrepare: List<PreparedChunk>? = null
 
@@ -192,6 +197,7 @@ class AudioSettingsViewModelTest {
             seed: Long?,
             isCancelled: () -> Boolean,
         ): FloatArray {
+            beforeSynth()
             synthFailure?.let { throw it }
             synthGate?.await()
             synthCalls++
@@ -223,15 +229,67 @@ class AudioSettingsViewModelTest {
         deviceSupportChecker = supportChecker,
         nanoRuntime = nanoRuntime,
     ) {
+        var synthFailure: Throwable? = null
+        var synthGate: CompletableDeferred<Unit>? = null
+        var onResolveVoice: () -> Unit = {}
+        var beforeSynth: suspend () -> Unit = {}
+
         override fun isModelReady(): Boolean = ready
 
         override suspend fun unload() = Unit
+
+        override suspend fun resolveVoice(voiceIdOrName: String?): VieNeuTurboVoice {
+            onResolveVoice()
+            return VieNeuTurboVoice(voiceIdOrName.orEmpty(), "", "", "", "", FloatArray(1), emptyList(), false)
+        }
+
+        override suspend fun prepareChunks(text: String, threads: Int, maxChars: Int): List<PreparedChunk> =
+            listOf(PreparedChunk(text = text, phonemes = "s i n", gapBefore = ChunkGap.FIRST))
+
+        override suspend fun synthesizeChunk(
+            phonemes: String,
+            voice: VieNeuTurboVoice,
+            params: VieNeuTurboParams,
+            threads: Int,
+            isCancelled: () -> Boolean,
+            onAudio: (FloatArray) -> Unit,
+        ): Int {
+            beforeSynth()
+            synthGate?.await()
+            synthFailure?.let { throw it }
+            onAudio(FloatArray(480) { 0.2f })
+            return 480
+        }
     }
 
     private class FakePcmPlayer : VieNeuPcmPlayer() {
         var playedSamples: FloatArray? = null
         var pauseAndFlushCount = 0
         var playGate: CompletableDeferred<Unit>? = null
+        var openCount = 0
+        var onOpening: () -> Unit = {}
+
+        /** Track đang mở, tức còn giữ audio focus. */
+        var isOpen = false
+
+        override fun ensureStarted(): Long {
+            onOpening()
+            openCount++
+            isOpen = true
+            return 1L
+        }
+
+        override fun writeSamples(samples: FloatArray, expectedEpoch: Long, isCancelled: () -> Boolean): Long =
+            samples.size.toLong()
+
+        override suspend fun awaitFramePlayed(
+            targetFrame: Long,
+            expectedEpoch: Long,
+            isCancelled: () -> Boolean,
+        ): Boolean {
+            playGate?.await()
+            return true
+        }
 
         override suspend fun playOneShot(samples: FloatArray, isCancelled: () -> Boolean) {
             playedSamples = samples
@@ -240,6 +298,7 @@ class AudioSettingsViewModelTest {
 
         override fun pauseAndFlush() {
             pauseAndFlushCount++
+            isOpen = false
         }
 
         override fun close() = Unit
@@ -283,6 +342,8 @@ class AudioSettingsViewModelTest {
         val pcmPlayer: FakePcmPlayer,
         val downloadedSherpaIds: MutableSet<String>,
         val nativeEngine: FakeNativeTtsEngine,
+        val turboRuntime: FakeTurboRuntimeManager?,
+        val turboPlayer: FakePcmPlayer?,
     )
 
     @Before
@@ -303,6 +364,7 @@ class AudioSettingsViewModelTest {
         initialSherpaDownloaded: Set<String> = emptySet(),
         withTurbo: Boolean = false,
         isTurboReady: Boolean = false,
+        previewDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     ): TestHarness {
         val modelDir = tempFolder.newFolder()
         val downloader = VieNeuModelDownloader { modelDir }
@@ -355,8 +417,10 @@ class AudioSettingsViewModelTest {
             null
         }
 
+        val turboPlayer = if (withTurbo) FakePcmPlayer() else null
         val nativeEngine = FakeNativeTtsEngine()
         val viewModel = AudioSettingsViewModel(
+            previewAudioDispatcher = previewDispatcher,
             voiceModelDownloader = voiceModelDownloader,
             ttsEngine = sherpaEngine,
             preferencesManager = preferencesManager,
@@ -371,7 +435,7 @@ class AudioSettingsViewModelTest {
             },
             vieNeuTurboDownloadCoordinator = turboCoordinator,
             vieNeuTurboRuntimeManager = turboRuntime,
-            vieNeuTurboPcmPlayer = if (withTurbo) FakePcmPlayer() else null,
+            vieNeuTurboPcmPlayer = turboPlayer,
         )
         return TestHarness(
             viewModel = viewModel,
@@ -382,6 +446,8 @@ class AudioSettingsViewModelTest {
             pcmPlayer = pcmPlayer,
             downloadedSherpaIds = downloadedSherpaIds,
             nativeEngine = nativeEngine,
+            turboRuntime = turboRuntime,
+            turboPlayer = turboPlayer,
         )
     }
 
@@ -795,6 +861,238 @@ class AudioSettingsViewModelTest {
         val harness = buildHarness(
             initialSettings = TtsSettings(isConfigured = true, isAiVoice = true, voiceId = voices[0], speed = 1.3f),
             isVieNeuReady = true,
+        )
+        advanceUntilIdle()
+        return harness to voices
+    }
+
+    /** Turbo lỗi sau khi đã mở track thì phải đóng track, nếu không sách đang nghe kẹt tạm dừng. */
+    @Test
+    fun `turbo failure after opening the track releases it`() = runTest {
+        val (harness, voices) = readyTurboHarness()
+        harness.turboRuntime!!.synthFailure = IllegalStateException("turbo-boom")
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        advanceUntilIdle()
+
+        val state = harness.viewModel.uiState.value
+        assertEquals(1, harness.turboPlayer!!.openCount)
+        assertFalse(harness.turboPlayer.isOpen)
+        assertFalse(state.isPlaying)
+        assertNull(state.dialoguePreview)
+        assertTrue(state.vieNeuTurboDownloadError?.contains("turbo-boom") == true)
+    }
+
+    /** Bấm dừng lúc còn nạp giọng thì không mở track, nên không lấy audio focus của sách. */
+    @Test
+    fun `stopping turbo before the track opens never opens it`() = runTest {
+        val (harness, voices) = readyTurboHarness(mainDispatcher)
+        harness.turboRuntime!!.onResolveVoice = { harness.viewModel.stopActivePreview() }
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        advanceUntilIdle()
+
+        assertEquals(0, harness.turboPlayer!!.openCount)
+        assertFalse(harness.viewModel.uiState.value.isPlaying)
+    }
+
+    /** Bấm dừng đúng lúc track đang mở: lệnh dừng chạy trước khi có track, nên lần nghe thử phải tự đóng. */
+    @Test
+    fun `stopping turbo while the track is opening still releases it`() = runTest {
+        val (harness, voices) = readyTurboHarness(mainDispatcher)
+        harness.turboPlayer!!.onOpening = { harness.viewModel.stopActivePreview() }
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        advanceUntilIdle()
+
+        assertEquals(1, harness.turboPlayer.openCount)
+        assertFalse(harness.turboPlayer.isOpen)
+        assertFalse(harness.viewModel.uiState.value.isPlaying)
+    }
+
+    /** Nano: báo có tiếng của giọng A tới sau khi đã bấm giọng B thì không đổi trạng thái của B. */
+    @Test
+    fun `late nano start of the first voice leaves the second loading`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+        val first = CompletableDeferred<Unit>()
+        harness.runtimeManager.synthGate = first
+        harness.pcmPlayer.playGate = CompletableDeferred()
+
+        assertLateFirstVoiceIsIgnored(harness, voices, first) { harness.runtimeManager.synthGate = it }
+    }
+
+    /** Nano: lỗi của giọng A tới sau khi đã bấm giọng B thì không hiện và không xóa trạng thái của B. */
+    @Test
+    fun `late nano failure of the first voice leaves the second loading`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+        val first = CompletableDeferred<Unit>()
+        harness.runtimeManager.synthGate = first
+
+        assertLateFirstVoiceIsIgnored(harness, voices, first, IllegalStateException("late")) {
+            harness.runtimeManager.synthGate = it
+        }
+        assertNull(harness.viewModel.uiState.value.vieNeuDownloadError)
+    }
+
+    /** Turbo: báo có tiếng của giọng A tới sau khi đã bấm giọng B thì không đổi trạng thái của B. */
+    @Test
+    fun `late turbo start of the first voice leaves the second loading`() = runTest {
+        val (harness, voices) = readyTurboHarness()
+        val first = CompletableDeferred<Unit>()
+        harness.turboRuntime!!.synthGate = first
+        harness.turboPlayer!!.playGate = CompletableDeferred()
+
+        assertLateFirstVoiceIsIgnored(harness, voices, first) { harness.turboRuntime.synthGate = it }
+        assertFalse(harness.turboPlayer.isOpen)
+    }
+
+    /** Turbo: lỗi của giọng A tới sau khi đã bấm giọng B thì không hiện và không xóa trạng thái của B. */
+    @Test
+    fun `late turbo failure of the first voice leaves the second loading`() = runTest {
+        val (harness, voices) = readyTurboHarness()
+        val first = CompletableDeferred<Unit>()
+        harness.turboRuntime!!.synthGate = first
+
+        assertLateFirstVoiceIsIgnored(harness, voices, first, IllegalStateException("late")) {
+            harness.turboRuntime.synthGate = it
+        }
+        assertNull(harness.viewModel.uiState.value.vieNeuTurboDownloadError)
+        assertFalse(harness.turboPlayer!!.isOpen)
+    }
+
+    /**
+     * Giọng A gửi cập nhật từ luồng nền nhưng main thread chưa kịp xử lý thì người dùng bấm giọng B. B phải vẫn đang
+     * tải, và đóng danh sách phải dừng được B.
+     *
+     * @param harness Bộ test có engine đang chờ ở [first].
+     * @param voices Mã các giọng.
+     * @param first Cổng giữ giọng A.
+     * @param failure Lỗi của giọng A, `null` khi A phát bình thường.
+     * @param holdNext Đặt cổng mới để giữ giọng B ở lúc đang tải.
+     */
+    private fun TestScope.assertLateFirstVoiceIsIgnored(
+        harness: TestHarness,
+        voices: List<String>,
+        first: CompletableDeferred<Unit>,
+        failure: Throwable? = null,
+        holdNext: (CompletableDeferred<Unit>) -> Unit,
+    ) {
+        val viewModel = harness.viewModel
+        viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        if (failure == null) first.complete(Unit) else first.completeExceptionally(failure)
+        holdNext(CompletableDeferred())
+        viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[2])
+        runCurrent()
+
+        assertEquals(VoicePreview(VoicePreview.DIALOGUE, voices[2]), viewModel.uiState.value.dialoguePreview)
+        assertTrue(viewModel.uiState.value.isPlaying)
+
+        viewModel.stopDialogueVoicePreview()
+        runCurrent()
+        assertNull(viewModel.uiState.value.dialoguePreview)
+        assertFalse(viewModel.uiState.value.isPlaying)
+    }
+
+    /** Nano: giọng A đã bị thay nhưng máy đọc của nó lỗi muộn, khi giọng B đang tải. */
+    @Test
+    fun `nano failure arriving after the second voice began is dropped`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+
+        assertFailureAfterReplacementIsDropped(harness, voices, { harness.runtimeManager.beforeSynth = it }) {
+            it.vieNeuDownloadError
+        }
+    }
+
+    /** Turbo: giọng A đã bị thay nhưng máy đọc của nó lỗi muộn, khi giọng B đang tải. */
+    @Test
+    fun `turbo failure arriving after the second voice began is dropped`() = runTest {
+        val (harness, voices) = readyTurboHarness()
+
+        assertFailureAfterReplacementIsDropped(harness, voices, { harness.turboRuntime!!.beforeSynth = it }) {
+            it.vieNeuTurboDownloadError
+        }
+    }
+
+    /**
+     * Máy đọc của giọng A không dừng ngay khi bị hủy và ném lỗi sau khi giọng B đã bắt đầu.
+     *
+     * @param harness Bộ test.
+     * @param voices Mã các giọng.
+     * @param setBeforeSynth Đặt việc chạy ngay trước khi tổng hợp.
+     * @param errorOf Lỗi đang hiện của engine được thử.
+     */
+    private fun TestScope.assertFailureAfterReplacementIsDropped(
+        harness: TestHarness,
+        voices: List<String>,
+        setBeforeSynth: (suspend () -> Unit) -> Unit,
+        errorOf: (AudioSettingsUiState) -> String?,
+    ) {
+        val viewModel = harness.viewModel
+        val slow = CompletableDeferred<Unit>()
+        setBeforeSynth { withContext(NonCancellable) { slow.await() } }
+        viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[2])
+        runCurrent()
+
+        setBeforeSynth { CompletableDeferred<Unit>().await() }
+        slow.completeExceptionally(IllegalStateException("late"))
+        runCurrent()
+
+        assertNull(errorOf(viewModel.uiState.value))
+        assertEquals(VoicePreview(VoicePreview.DIALOGUE, voices[2]), viewModel.uiState.value.dialoguePreview)
+        assertTrue(viewModel.uiState.value.isPlaying)
+
+        viewModel.stopDialogueVoicePreview()
+        runCurrent()
+        assertNull(viewModel.uiState.value.dialoguePreview)
+        assertFalse(viewModel.uiState.value.isPlaying)
+    }
+
+    /**
+     * Lần cũ dừng chậm: máy đọc chưa trả về dù đã bị hủy. Lần mới phải chờ lần cũ đóng track rồi mới mở track của mình.
+     */
+    @Test
+    fun `second turbo voice opens its track only after the first has released`() = runTest {
+        val (harness, voices) = readyTurboHarness()
+        val player = harness.turboPlayer!!
+        val slowStop = CompletableDeferred<Unit>()
+        harness.turboRuntime!!.beforeSynth = { withContext(NonCancellable) { slowStop.await() } }
+        player.playGate = CompletableDeferred()
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[2])
+        // Lần thứ ba thay lần thứ hai còn đang chờ, vẫn phải chờ lần đầu.
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[3])
+        runCurrent()
+        assertEquals(1, player.openCount)
+
+        slowStop.complete(Unit)
+        runCurrent()
+        assertEquals(2, player.openCount)
+        assertTrue(player.isOpen)
+        assertEquals(
+            VoicePreview(VoicePreview.DIALOGUE, voices[3], isLoading = false),
+            harness.viewModel.uiState.value.dialoguePreview,
+        )
+    }
+
+    /**
+     * Màn cài đặt đang dùng giọng Turbo đã tải.
+     *
+     * @param previewDispatcher Luồng nghe thử. Test bấm dừng ngay trong lúc chạy cần [mainDispatcher], vì
+     *   `Unconfined` chạy trước khi màn hình kịp giữ job để hủy.
+     * @return Bộ test và mã các giọng Turbo.
+     */
+    private fun TestScope.readyTurboHarness(
+        previewDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    ): Pair<TestHarness, List<String>> {
+        val voices = TtsVoiceCatalog.vieNeuTurboVoices.map { it.id }
+        val harness = buildHarness(
+            initialSettings = TtsSettings(isConfigured = true, isAiVoice = true, voiceId = voices[0]),
+            isVieNeuReady = true,
+            withTurbo = true,
+            isTurboReady = true,
+            previewDispatcher = previewDispatcher,
         )
         advanceUntilIdle()
         return harness to voices

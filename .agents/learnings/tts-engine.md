@@ -636,4 +636,6 @@
 - `VoicePreview` và `VoicePreviewTextButton`/`VoicePreviewIconButton` ở `core/designsystem` giữ trạng thái Đang tải/Dừng; giọng thật sự đọc lấy từ `TtsSettings.withDialogueVoice`. Thêm chỗ chọn giọng mới thì dùng lại, đừng tự ghép.
 - `speakPreview` gọi `onFinished` của lần trước ngay trong `stopPreview`, nên phải dừng lần cũ **trước** khi ghi trạng thái lần mới.
 - Màn Cài đặt âm thanh phát bằng `VieNeuPcmPlayer` riêng, không qua `TtsService`; phải truyền `audioManager` thì sách đang nghe mới tạm dừng.
+- Nghe thử trong `AudioSettingsViewModel`: mọi lần ghi trạng thái từ luồng nền phải qua `updatePreview(session)`; mở track phải nằm trong `previewAudioLock` và có `pauseAndFlush` ở `finally`, vì còn track là còn giữ audio focus.
+- Test bấm dừng giữa lúc nghe thử phải truyền `mainDispatcher` làm `previewDispatcher`; `Unconfined` chạy trước khi `previewJob` được gán nên lệnh dừng không hủy được gì.
 - Mở EPUB trên máy thử bằng adb: quét MediaStore rồi `am start` với `content://media/external/file/<id>` kèm `--grant-read-uri-permission`; `file://` không mở được.

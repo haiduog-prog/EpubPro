@@ -117,10 +117,17 @@ open class VieNeuPcmPlayer(
         }
 
         requestAudioFocusLocked()
-        appliedSpeed = 1.0f
-        if (speedControlled) applyPlaybackSpeedLocked(created)
-        created.setVolume(gain)
-        created.play()
+        try {
+            appliedSpeed = 1.0f
+            if (speedControlled) applyPlaybackSpeedLocked(created)
+            created.setVolume(gain)
+            created.play()
+        } catch (error: IllegalStateException) {
+            // Track chưa được giữ lại nên phải tự đóng ở đây, và trả focus vừa xin.
+            abandonAudioFocusLocked()
+            releaseTrackQuietly(created)
+            throw error
+        }
         track = created
         epoch.incrementAndGet()
     }
@@ -391,6 +398,8 @@ open class VieNeuPcmPlayer(
     ) = withContext(Dispatchers.IO) {
         if (samples.isEmpty()) return@withContext
         pauseAndFlush()
+        // Đã bị dừng thì không mở track, vì mở là lấy audio focus của sách đang nghe.
+        if (isCancelled()) return@withContext
         try {
             val activeEpoch = ensureStarted()
             if (writeSamples(samples, activeEpoch, isCancelled) < 0L) return@withContext
