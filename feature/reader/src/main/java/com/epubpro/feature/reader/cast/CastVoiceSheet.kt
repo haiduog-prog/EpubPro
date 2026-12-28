@@ -19,13 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -62,6 +60,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.VoicePreview
+import com.epubpro.core.designsystem.components.VoicePreviewIconButton
+import com.epubpro.core.designsystem.components.VoicePreviewStatus
+import com.epubpro.core.designsystem.components.VoicePreviewTextButton
+import com.epubpro.core.designsystem.components.statusOf
 import com.epubpro.core.designsystem.theme.EpubProTheme
 import com.epubpro.domain.model.CharacterVoice
 import com.epubpro.domain.model.TtsVoice
@@ -75,7 +78,7 @@ import com.epubpro.domain.model.TtsVoice
  * @property cast Bảng đã lưu của sách.
  * @property suggestions Tên gợi ý.
  * @property hidden Khóa tên người đọc vừa bỏ khỏi danh sách, không gợi ý lại khi bảng còn mở.
- * @property previewingName Người đang được nghe thử.
+ * @property preview Lần nghe thử đang chạy; nơi nghe là tên nhân vật.
  * @property canResumeBook Nghe thử đã làm sách tạm dừng, cần nút nghe tiếp.
  */
 data class CastSheetState(
@@ -85,7 +88,7 @@ data class CastSheetState(
     val cast: List<CharacterVoice> = emptyList(),
     val suggestions: List<NameCandidate> = emptyList(),
     val hidden: Set<String> = emptySet(),
-    val previewingName: String? = null,
+    val preview: VoicePreview? = null,
     val canResumeBook: Boolean = false
 )
 
@@ -93,7 +96,9 @@ data class CastSheetState(
  * Các thao tác trong bảng.
  *
  * @property onVoiceSelected Gán giọng cho một người; giọng `null` là giống giọng lời thoại.
- * @property onPreview Nghe thử giọng của một người, đang nghe người đó thì dừng.
+ * @property onPreview Nghe thử một giọng cho một người mà không gán, đang nghe đúng giọng đó thì dừng; giọng `null` là
+ *   giống giọng lời thoại.
+ * @property onStopPreview Dừng nghe thử.
  * @property onMerge Gộp người thứ nhất vào người thứ hai.
  * @property onSplit Tách một cách gọi khác.
  * @property onRemove Bỏ một người khỏi danh sách.
@@ -103,7 +108,8 @@ data class CastSheetState(
  */
 class CastSheetActions(
     val onVoiceSelected: (String, String?) -> Unit = { _, _ -> },
-    val onPreview: (CharacterVoice) -> Unit = {},
+    val onPreview: (String, String?) -> Unit = { _, _ -> },
+    val onStopPreview: () -> Unit = {},
     val onMerge: (String, String) -> Unit = { _, _ -> },
     val onSplit: (String) -> Unit = {},
     val onRemove: (String) -> Unit = {},
@@ -211,7 +217,7 @@ internal fun CastVoiceContent(state: CastSheetState, voices: List<TtsVoice>, act
             CastPersonRow(
                 row = row,
                 voices = voices,
-                isPreviewing = state.previewingName == row.person.name,
+                preview = state.preview,
                 canMerge = rows.size > 1,
                 actions = actions,
                 onMergeClick = { merging = row.person }
@@ -283,7 +289,7 @@ private fun AddCharacterField(onAdd: (String) -> Unit) {
  *
  * @param row Dữ liệu của dòng.
  * @param voices Giọng chọn được.
- * @param isPreviewing Đang nghe thử người này.
+ * @param preview Lần nghe thử đang chạy, có thể của người khác.
  * @param canMerge Còn người khác để gộp.
  * @param actions Các thao tác.
  * @param onMergeClick Mở hộp chọn người để gộp.
@@ -292,12 +298,14 @@ private fun AddCharacterField(onAdd: (String) -> Unit) {
 private fun CastPersonRow(
     row: CastRow,
     voices: List<TtsVoice>,
-    isPreviewing: Boolean,
+    preview: VoicePreview?,
     canMerge: Boolean,
     actions: CastSheetActions,
     onMergeClick: () -> Unit
 ) {
     val person = row.person
+    val playableVoiceId = person.voiceId.takeIf { id -> voices.any { it.id == id } }
+    val previewStatus = preview.statusOf(person.name)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,29 +323,28 @@ private fun CastPersonRow(
                     }
                 }
             }
+            VoicePreviewTextButton(
+                status = previewStatus,
+                description = stringResource(R.string.reader_cast_preview, person.name),
+                onClick = {
+                    if (previewStatus == VoicePreviewStatus.IDLE) {
+                        actions.onPreview(person.name, playableVoiceId)
+                    } else {
+                        actions.onStopPreview()
+                    }
+                }
+            )
             PersonMenu(person = person, canMerge = canMerge, actions = actions, onMergeClick = onMergeClick)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CastVoicePicker(
-                personName = person.name,
-                voices = voices,
-                selectedId = person.voiceId,
-                onSelected = { actions.onVoiceSelected(person.name, it) },
-                modifier = Modifier.weight(1f)
-            )
-            if (voices.any { it.id == person.voiceId }) {
-                IconButton(onClick = { actions.onPreview(person) }) {
-                    Icon(
-                        imageVector = if (isPreviewing) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = stringResource(
-                            if (isPreviewing) R.string.reader_cast_preview_stop else R.string.reader_cast_preview,
-                            person.name
-                        ),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
+        CastVoicePicker(
+            personName = person.name,
+            voices = voices,
+            selectedId = person.voiceId,
+            preview = preview,
+            onSelected = { actions.onVoiceSelected(person.name, it) },
+            onPreview = { actions.onPreview(person.name, it) },
+            onStopPreview = actions.onStopPreview
+        )
     }
 }
 
@@ -400,23 +407,31 @@ private fun PersonMenu(
  * @param personName Tên người, cho trình đọc màn hình.
  * @param voices Giọng chọn được.
  * @param selectedId Giọng đã lưu; không có trong [voices] thì hiện mục "Giống giọng lời thoại".
+ * @param preview Lần nghe thử đang chạy.
  * @param onSelected Gọi khi chọn; `null` là giống giọng lời thoại.
- * @param modifier Modifier của ô.
+ * @param onPreview Nghe thử một giọng trong danh sách khi chưa chọn.
+ * @param onStopPreview Dừng nghe thử, gọi khi danh sách đóng.
  */
 @Composable
 private fun CastVoicePicker(
     personName: String,
     voices: List<TtsVoice>,
     selectedId: String?,
+    preview: VoicePreview?,
     onSelected: (String?) -> Unit,
-    modifier: Modifier = Modifier
+    onPreview: (String?) -> Unit,
+    onStopPreview: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selected = voices.firstOrNull { it.id == selectedId }
     val selectedVoiceId = selected?.id
     val defaultName = stringResource(R.string.audio_dialogue_same_as_dialogue)
     val description = stringResource(R.string.reader_cast_voice_of, personName, selected?.name ?: defaultName)
-    Box(modifier = modifier) {
+    val close = {
+        expanded = false
+        onStopPreview()
+    }
+    Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedButton(
             onClick = { expanded = true },
             shape = RoundedCornerShape(12.dp),
@@ -433,13 +448,19 @@ private fun CastVoicePicker(
             )
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = close) {
             (listOf<TtsVoice?>(null) + voices).forEach { voice ->
                 DropdownMenuItem(
                     text = {
-                        Column {
+                        Column(modifier = Modifier.padding(vertical = 6.dp)) {
                             Text(voice?.name ?: defaultName)
-                            voice?.description?.takeIf { it.isNotBlank() }?.let { CastMessage(it) }
+                            voice?.description?.takeIf { it.isNotBlank() }?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     },
                     leadingIcon = if (voice?.id == selected?.id) {
@@ -447,9 +468,16 @@ private fun CastVoicePicker(
                     } else {
                         null
                     },
+                    trailingIcon = {
+                        VoicePreviewIconButton(
+                            status = preview.statusOf(personName, voice?.id),
+                            voiceName = voice?.name ?: defaultName,
+                            onClick = { onPreview(voice?.id) }
+                        )
+                    },
                     onClick = {
                         onSelected(voice?.id)
-                        expanded = false
+                        close()
                     },
                     modifier = Modifier.semantics { this.selected = voice?.id == selectedVoiceId }
                 )
@@ -523,7 +551,7 @@ fun CastReadyPreview() {
             isSearching = false,
             cast = listOf(CharacterVoice("Lâm Phong", listOf("Phong thiếu gia", "Lâm sư đệ"), "vieneu:a")),
             suggestions = listOf(NameCandidate("Tô Nhi", 12, 30), NameCandidate("Vương Đại Chuỳ", 3, 9)),
-            previewingName = "Lâm Phong",
+            preview = VoicePreview("Lâm Phong", "vieneu:a", isLoading = false),
             canResumeBook = true
         )
     )

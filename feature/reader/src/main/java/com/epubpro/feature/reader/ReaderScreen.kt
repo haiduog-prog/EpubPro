@@ -1024,6 +1024,10 @@ fun ReaderScreen(
                     )
                 },
                 onPreviewRhythm = { ttsService?.previewRhythm(it) },
+                onPreviewLine = { line, lineSettings, onStarted, onFinished ->
+                    ttsService?.speakPreview(listOf(line), lineSettings, onStarted, onFinished) ?: onFinished()
+                },
+                onStopPreview = { ttsService?.stopPreview() },
                 onStartListening = { newSettings, isBookOnly ->
                     viewModel.onStartListeningFromSetup(newSettings, isBookOnly, ttsService)
                 }
@@ -1110,7 +1114,8 @@ fun ReaderScreen(
                         voices = voices,
                         actions = CastSheetActions(
                             onVoiceSelected = viewModel::assignCastVoice,
-                            onPreview = { viewModel.toggleCastPreview(it, ttsService) },
+                            onPreview = { name, voiceId -> viewModel.toggleCastPreview(name, voiceId, ttsService) },
+                            onStopPreview = { viewModel.stopCastPreview(ttsService) },
                             onMerge = { from, into ->
                                 // Dòng đang nghe thử biến mất cùng nút dừng của nó.
                                 viewModel.stopCastPreview(ttsService)

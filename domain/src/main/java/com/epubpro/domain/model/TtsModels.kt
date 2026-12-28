@@ -186,6 +186,15 @@ data class TtsSettings(
     }
 
     /**
+     * Cài đặt để đọc riêng một câu thoại, giữ nguyên tốc độ và các thông số khác.
+     *
+     * @param ids Các giọng theo thứ tự ưu tiên; giọng chưa chọn hoặc khác loại bị bỏ qua như khi nghe sách.
+     * @return Bản sao dùng giọng đầu tiên đọc được, không có thì giữ giọng người dẫn.
+     */
+    fun withDialogueVoice(vararg ids: String?): TtsSettings =
+        copy(voiceId = ids.firstNotNullOfOrNull(::playableDialogueVoice) ?: voiceId)
+
+    /**
      * Trả về bản sao cài đặt đã áp dụng một [VieNeuQualityPreset] cụ thể.
      *
      * @param preset Mức cấu hình cần áp dụng.

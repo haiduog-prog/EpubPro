@@ -25,6 +25,9 @@ import com.epubpro.core.storage.worker.WebNovelDownloadScheduler
 import com.epubpro.core.storage.worker.WebNovelDownloadState
 import com.epubpro.core.storage.worker.WebNovelDownloadWorker
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.VoicePreview
+import com.epubpro.core.designsystem.components.VoicePreviewStatus
+import com.epubpro.core.designsystem.components.statusOf
 import com.epubpro.core.storage.ConvertDictionaryStore
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
@@ -2354,18 +2357,18 @@ class ReaderViewModel @Inject constructor(
     }
 
     /**
-     * Nghe thử giọng của một nhân vật; đang nghe thử người đó thì dừng. Sách đang đọc sẽ tạm dừng.
+     * Nghe thử một giọng cho nhân vật, không cần gán trước; đang nghe đúng giọng đó thì dừng. Sách đang đọc sẽ tạm dừng.
      *
-     * @param person Nhân vật đã gán giọng.
+     * @param name Tên nhân vật.
+     * @param voiceId Giọng cần nghe; `null` là giọng nhân vật dùng khi chưa có giọng riêng.
      * @param ttsService Service TTS đang bind.
      */
-    fun toggleCastPreview(person: CharacterVoice, ttsService: TtsService?) {
+    fun toggleCastPreview(name: String, voiceId: String?, ttsService: TtsService?) {
         val sheet = _uiState.value.castSheet ?: return
-        if (sheet.previewingName == person.name) {
+        if (sheet.preview.statusOf(name, voiceId) != VoicePreviewStatus.IDLE) {
             stopCastPreview(ttsService)
             return
         }
-        val voiceId = person.voiceId ?: return
         ttsService ?: return
         val wasPlaying = TtsService.playerState.value.let {
             // Loading: đang sang chương, nghe thử lúc này cũng làm sách tạm dừng.
@@ -2373,13 +2376,19 @@ class ReaderViewModel @Inject constructor(
         }
         val generation = ++castPreviewGeneration
         updateCastSheet {
-            it.copy(previewingName = person.name, canResumeBook = it.canResumeBook || wasPlaying)
+            it.copy(preview = VoicePreview(name, voiceId), canResumeBook = it.canResumeBook || wasPlaying)
         }
+        val settings = voiceProfiles.settingsFor(bookId)
         ttsService.speakPreview(
-            listOf(context.getString(R.string.reader_cast_sample, person.name)),
-            voiceProfiles.settingsFor(bookId).copy(voiceId = voiceId)
+            sentences = listOf(context.getString(R.string.reader_cast_sample, name)),
+            settings = settings.withDialogueVoice(voiceId, settings.dialogueVoiceId),
+            onStarted = {
+                if (generation == castPreviewGeneration) {
+                    updateCastSheet { it.copy(preview = it.preview?.copy(isLoading = false)) }
+                }
+            }
         ) {
-            if (generation == castPreviewGeneration) updateCastSheet { it.copy(previewingName = null) }
+            if (generation == castPreviewGeneration) updateCastSheet { it.copy(preview = null) }
         }
     }
 
@@ -2389,10 +2398,10 @@ class ReaderViewModel @Inject constructor(
      * @param ttsService Service TTS đang bind.
      */
     fun stopCastPreview(ttsService: TtsService?) {
-        if (_uiState.value.castSheet?.previewingName == null) return
+        if (_uiState.value.castSheet?.preview == null) return
         castPreviewGeneration++
         ttsService?.stopPreview()
-        updateCastSheet { it.copy(previewingName = null) }
+        updateCastSheet { it.copy(preview = null) }
     }
 
     /**

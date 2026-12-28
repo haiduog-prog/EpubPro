@@ -1,10 +1,14 @@
 package com.epubpro.feature.profile.audio
 
 import android.content.Context
+import android.media.AudioManager
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.VoicePreview
+import com.epubpro.core.designsystem.components.VoicePreviewStatus
+import com.epubpro.core.designsystem.components.statusOf
 import com.epubpro.core.reader.tts.AndroidNativeTtsEngine
 import com.epubpro.core.reader.tts.SpeechPlanner
 import com.epubpro.core.reader.tts.TtsEngine
@@ -110,6 +114,7 @@ data class AudioSettingsUiState(
     val vieNeuTurboTotalMb: Int = 0,
     val vieNeuTurboDownloadError: String? = null,
     val isPlaying: Boolean = false,
+    val dialoguePreview: VoicePreview? = null,
     val speechSpeed: Float = 1.0f,
     val speechPitch: Float = 1.0f,
     val isBubbleEnabled: Boolean = false,
@@ -176,14 +181,18 @@ class AudioSettingsViewModel internal constructor(
         vieNeuRuntimeManager = vieNeuRuntimeManager,
         vieNeuDeviceSupportChecker = vieNeuDeviceSupportChecker,
         nativeTtsEngineFactory = { AndroidNativeTtsEngine(context.applicationContext) },
-        vieNeuPcmPlayer = VieNeuPcmPlayer(),
+        // Xin audio focus để sách đang nghe tạm dừng trong lúc nghe thử rồi tự đọc tiếp.
+        vieNeuPcmPlayer = VieNeuPcmPlayer(audioManager = context.getSystemService(AudioManager::class.java)),
         resolveString = { resId, args ->
             if (args.isEmpty()) context.getString(resId) else context.getString(resId, *args)
         },
         previewAudioDispatcher = Dispatchers.IO,
         vieNeuTurboDownloadCoordinator = vieNeuTurboDownloadCoordinator,
         vieNeuTurboRuntimeManager = vieNeuTurboRuntimeManager,
-        vieNeuTurboPcmPlayer = VieNeuPcmPlayer(sampleRate = VieNeuTurboEngine.SAMPLE_RATE),
+        vieNeuTurboPcmPlayer = VieNeuPcmPlayer(
+            sampleRate = VieNeuTurboEngine.SAMPLE_RATE,
+            audioManager = context.getSystemService(AudioManager::class.java),
+        ),
     )
 
     companion object {
@@ -738,6 +747,45 @@ class AudioSettingsViewModel internal constructor(
     }
 
     /**
+     * Nghe thử một câu thoại bằng một giọng mà không chọn giọng đó; đang nghe đúng giọng đó thì dừng.
+     *
+     * @param owner Loại lời thoại: [VoicePreview.DIALOGUE] hoặc [VoicePreview.FEMALE_DIALOGUE].
+     * @param voiceId Giọng cần nghe; `null` là giọng loại đó dùng khi chưa chọn riêng.
+     */
+    fun toggleDialogueVoicePreview(owner: String, voiceId: String?) {
+        val state = _uiState.value
+        if (state.dialoguePreview.statusOf(owner, voiceId) != VoicePreviewStatus.IDLE) {
+            stopActivePreview()
+            return
+        }
+        val narrator = TtsSettings(isAiVoice = state.isAiVoice, voiceId = state.selectedVoiceId)
+        val fallback = state.dialogueVoiceId.takeIf { owner == VoicePreview.FEMALE_DIALOGUE }
+        val spokenVoiceId = narrator.withDialogueVoice(voiceId, fallback).voiceId ?: return
+        val parts = listOf(TtsSpeechPart(resolveString(R.string.audio_dialogue_line_sample, emptyArray())))
+        val preview = VoicePreview(owner, voiceId)
+        if (TtsSettings.isVieNeuTurboVoiceId(spokenVoiceId)) {
+            if (state.isVieNeuTurboAvailable && isVieNeuTurboReady()) playVieNeuTurboPreview(spokenVoiceId, parts, preview)
+        } else if (TtsSettings.isVieNeuVoiceId(spokenVoiceId)) {
+            if (state.isVieNeuSupported && state.isVieNeuModelReady) playVieNeuPreview(spokenVoiceId, parts, preview)
+        }
+    }
+
+    /** Dừng nghe thử riêng một giọng lời thoại; đang nghe thử thứ khác thì để yên. */
+    fun stopDialogueVoicePreview() {
+        if (_uiState.value.dialoguePreview != null) stopActivePreview()
+    }
+
+    /**
+     * Báo lần nghe thử một giọng đã có tiếng.
+     *
+     * @param generation Số thứ tự của lần nghe thử; lần cũ bị bỏ qua.
+     */
+    private fun markPreviewStarted(generation: Long) {
+        if (previewGeneration.get() != generation) return
+        _uiState.update { it.copy(dialoguePreview = it.dialoguePreview?.copy(isLoading = false)) }
+    }
+
+    /**
      * Chia đoạn hội thoại mẫu thành các phần có giọng như `TtsService` làm với chữ trong sách.
      *
      * @param state Lựa chọn giọng đang hiển thị.
@@ -1062,7 +1110,7 @@ class AudioSettingsViewModel internal constructor(
         vieNeuTurboPcmPlayer?.pauseAndFlush()
         ttsEngine.stop()
         if (_uiState.value.isPlaying) {
-            _uiState.value = _uiState.value.copy(isPlaying = false)
+            _uiState.update { it.copy(isPlaying = false, dialoguePreview = null) }
         }
     }
 
@@ -1125,12 +1173,13 @@ class AudioSettingsViewModel internal constructor(
      *
      * @param voiceId Mã giọng preset VieNeu (`"vieneu:..."`).
      * @param parts Các phần cần tổng hợp và phát qua [vieNeuPcmPlayer]; phần không có giọng riêng dùng [voiceId].
+     * @param preview Giọng lời thoại đang được nghe riêng, `null` khi nghe thử kiểu khác.
      */
-    private fun playVieNeuPreview(voiceId: String, parts: List<TtsSpeechPart>) {
+    private fun playVieNeuPreview(voiceId: String, parts: List<TtsSpeechPart>, preview: VoicePreview? = null) {
         stopActivePreview()
         val generation = previewGeneration.incrementAndGet()
         val snapshot = _uiState.value
-        _uiState.update { it.copy(isPlaying = true, vieNeuDownloadError = null) }
+        _uiState.update { it.copy(isPlaying = true, dialoguePreview = preview, vieNeuDownloadError = null) }
         previewJob = viewModelScope.launch(previewAudioDispatcher) {
             try {
                 val prepared = preparePreviewChunks(voiceId, parts) {
@@ -1156,6 +1205,7 @@ class AudioSettingsViewModel internal constructor(
                 }
                 val combined = stitchPreviewAudio(chunks, wavParts)
                 if (isActive && combined.isNotEmpty()) {
+                    markPreviewStarted(generation)
                     vieNeuPcmPlayer.playOneShot(combined) { !isActive }
                 }
             } catch (cancel: CancellationException) {
@@ -1170,7 +1220,7 @@ class AudioSettingsViewModel internal constructor(
                 }
             } finally {
                 if (previewGeneration.get() == generation) {
-                    _uiState.update { it.copy(isPlaying = false) }
+                    _uiState.update { it.copy(isPlaying = false, dialoguePreview = null) }
                 }
             }
         }
@@ -1181,14 +1231,15 @@ class AudioSettingsViewModel internal constructor(
      *
      * @param voiceId Mã giọng Turbo (`"vieneu-turbo:..."`).
      * @param parts Các phần cần đọc; phần không có giọng riêng dùng [voiceId].
+     * @param preview Giọng lời thoại đang được nghe riêng, `null` khi nghe thử kiểu khác.
      */
-    private fun playVieNeuTurboPreview(voiceId: String, parts: List<TtsSpeechPart>) {
+    private fun playVieNeuTurboPreview(voiceId: String, parts: List<TtsSpeechPart>, preview: VoicePreview? = null) {
         val runtime = vieNeuTurboRuntimeManager ?: return
         val player = vieNeuTurboPcmPlayer ?: return
         stopActivePreview()
         val generation = previewGeneration.incrementAndGet()
         val snapshot = _uiState.value
-        _uiState.update { it.copy(isPlaying = true, vieNeuTurboDownloadError = null) }
+        _uiState.update { it.copy(isPlaying = true, dialoguePreview = preview, vieNeuTurboDownloadError = null) }
         previewJob = viewModelScope.launch(previewAudioDispatcher) {
             try {
                 val prepared = preparePreviewChunks(voiceId, parts) {
@@ -1207,6 +1258,7 @@ class AudioSettingsViewModel internal constructor(
                     val voice = voices.getValue(chunkVoiceId)
                     runtime.synthesizeChunk(chunk.phonemes, voice, VieNeuTurboParams(), snapshot.vieNeuThreads, isCancelled) { pcm ->
                         if (pcm.isEmpty()) return@synthesizeChunk
+                        if (previous == null) markPreviewStarted(generation)
                         val prev = previous
                         if (firstPiece && prev != null) {
                             val pause = VieNeuNanoEngine.computePausePadSamples(prev, pcm, chunk.gapBefore, VieNeuTurboEngine.SAMPLE_RATE)
@@ -1228,7 +1280,9 @@ class AudioSettingsViewModel internal constructor(
                 val detail = error.localizedMessage ?: error.javaClass.simpleName
                 _uiState.update { it.copy(vieNeuTurboDownloadError = resolveString(R.string.audio_vieneu_preview_error, arrayOf(detail))) }
             } finally {
-                if (previewGeneration.get() == generation) _uiState.update { it.copy(isPlaying = false) }
+                if (previewGeneration.get() == generation) {
+                    _uiState.update { it.copy(isPlaying = false, dialoguePreview = null) }
+                }
             }
         }
     }

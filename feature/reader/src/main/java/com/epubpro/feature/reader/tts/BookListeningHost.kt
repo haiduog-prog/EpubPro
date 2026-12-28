@@ -428,6 +428,10 @@ fun BookListeningHost(
                 )
             },
             onPreviewRhythm = { ttsService?.previewRhythm(it) },
+            onPreviewLine = { line, lineSettings, onStarted, onFinished ->
+                ttsService?.speakPreview(listOf(line), lineSettings, onStarted, onFinished) ?: onFinished()
+            },
+            onStopPreview = { ttsService?.stopPreview() },
             onStartListening = { newSettings, isBookOnly ->
                 viewModel.saveSettings(bookId, newSettings, isBookOnly)
                 ttsService?.refreshSettings()

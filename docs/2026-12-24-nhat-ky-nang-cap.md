@@ -671,3 +671,11 @@ Cả 13 nhận định đều đúng khi đối chiếu với code.
 - **Giữ sẵn chương khi đổi tài khoản**: cả lượt tải và lượt dọn chỉ đọc, ghi, xóa trong kho của tài khoản đã bắt đầu. Mở màn chi tiết truyện và mở chương cũng theo quy tắc này.
 - **Nâng cấp từ 1.3.1**: lần đồng bộ đầu tiên sau khi cập nhật ghi nhớ các mục cũ không chắc đã lên máy chủ. Khi máy khác gửi bản mới của mục đó, hai bản được gộp thay vì ghi đè. Các mục này không tự gửi lại cho tới khi có bản mới hoặc bạn sửa tiếp, vì chúng trông giống hệt chỗ nghe đang chờ bạn chọn.
 - **Kiểm tra**: test hồi quy cho cả ba điểm, trong đó sao lưu đi đủ vòng ghi ZIP, đọc lại, khôi phục. Gỡ từng bản vá thì test báo lỗi. Chưa chạy trên máy thật.
+
+### 89. Nghe thử giọng ngay tại chỗ chọn
+- **Trước đây**: bảng Giọng nhân vật chỉ hiện nút loa sau khi đã gán giọng. Hai ô giọng lời thoại trong Cài đặt âm thanh và trong bảng thiết lập giọng của sách không nghe riêng được từng giọng.
+- **Nay**: cả ba nơi có nút "Nghe thử" cạnh tên, và nút loa ở từng dòng của danh sách chọn giọng. Nghe được trước khi chọn, không lưu gì. Nút đổi thành "Đang tải" rồi "Dừng".
+- **Đúng giọng sẽ nghe trong sách**: dùng tốc độ và thông số đang chọn. Nhân vật chưa có giọng riêng thì nghe giọng lời thoại, không có nữa thì giọng người dẫn. Giọng riêng cho nhân vật vẫn chỉ có ở VieNeu Nano và Turbo.
+- **Dừng**: bấm giọng khác, đóng danh sách, đóng bảng hoặc rời app thì tiếng dừng. Sách tạm dừng và giữ nguyên câu; trong Cài đặt âm thanh thì sách tự đọc tiếp khi nghe thử xong (trước đây hai tiếng phát chồng nhau).
+- **Chưa có gói giọng**: Cài đặt âm thanh ghi rõ cần tải gói trước; bảng Giọng nhân vật báo lỗi của máy đọc.
+- Kiểm tra: test cho trạng thái nút, giọng thay thế, đổi giọng giữa chừng, không lưu lựa chọn. Trên Realme với VieNeu Nano: cả ba nơi có tiếng và dừng đúng, sách giữ nguyên câu; xem nền sáng, nền tối và chữ 1,3 lần. Chưa thử VieNeu Turbo trên máy và chưa nghe bằng tai.

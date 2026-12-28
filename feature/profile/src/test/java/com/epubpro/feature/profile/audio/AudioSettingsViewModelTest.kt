@@ -1,5 +1,6 @@
 package com.epubpro.feature.profile.audio
 
+import com.epubpro.core.designsystem.components.VoicePreview
 import com.epubpro.core.reader.tts.TtsEngine
 import com.epubpro.core.storage.TtsBubblePreferences
 import com.epubpro.core.storage.TtsBubblePreferencesManager
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -156,6 +158,7 @@ class AudioSettingsViewModelTest {
         var lastThreads = -1
         var lastSpeed = -1f
         var synthFailure: Throwable? = null
+        var synthGate: CompletableDeferred<Unit>? = null
         var chunksToPrepare: List<PreparedChunk>? = null
 
         override fun isSupportedDevice(): Boolean = super.isSupportedDevice()
@@ -165,7 +168,12 @@ class AudioSettingsViewModelTest {
         override suspend fun loadVoiceCatalog(): VoiceCatalog =
             VoiceCatalog(defaultVoiceName = "Minh Quân", voices = listOf(sampleVoice))
 
-        override suspend fun resolveVoice(voiceIdOrName: String?): VieNeuNanoVoice = sampleVoice
+        val resolvedVoices = mutableListOf<String?>()
+
+        override suspend fun resolveVoice(voiceIdOrName: String?): VieNeuNanoVoice {
+            resolvedVoices += voiceIdOrName
+            return sampleVoice
+        }
 
         override suspend fun prepareChunks(text: String, threads: Int, maxChars: Int): List<PreparedChunk> {
             return chunksToPrepare ?: listOf(
@@ -185,6 +193,7 @@ class AudioSettingsViewModelTest {
             isCancelled: () -> Boolean,
         ): FloatArray {
             synthFailure?.let { throw it }
+            synthGate?.await()
             synthCalls++
             lastSteps = steps
             lastCfg = cfg
@@ -716,5 +725,78 @@ class AudioSettingsViewModelTest {
         val state = harness.viewModel.uiState.value
         assertFalse(state.isPlaying)
         assertTrue(state.vieNeuDownloadError?.contains("onnx-boom") == true)
+    }
+
+    /** Nghe thử giọng trong danh sách không lưu lựa chọn, đọc đúng giọng đó, báo đang tải rồi đang phát. */
+    @Test
+    fun `dialogue voice preview plays the tapped voice without saving it`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+        val gate = CompletableDeferred<Unit>()
+        harness.pcmPlayer.playGate = gate
+        val synthesis = CompletableDeferred<Unit>()
+        harness.runtimeManager.synthGate = synthesis
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        assertEquals(VoicePreview(VoicePreview.DIALOGUE, voices[1]), harness.viewModel.uiState.value.dialoguePreview)
+        synthesis.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(voices[1]), harness.runtimeManager.resolvedVoices)
+        assertEquals(1.3f, harness.runtimeManager.lastSpeed, 0.001f)
+        assertEquals(false, harness.viewModel.uiState.value.dialoguePreview?.isLoading)
+        assertEquals(null, harness.settingsFlow.value.dialogueVoiceId)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(null, harness.viewModel.uiState.value.dialoguePreview)
+        assertFalse(harness.viewModel.uiState.value.isPlaying)
+    }
+
+    /** Bấm giọng khác thì giọng cũ dừng và không xóa trạng thái của giọng mới; bấm lại đúng giọng thì dừng. */
+    @Test
+    fun `previewing another dialogue voice replaces the first and tapping again stops`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+        harness.pcmPlayer.playGate = CompletableDeferred()
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        runCurrent()
+        val flushes = harness.pcmPlayer.pauseAndFlushCount
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[2])
+        runCurrent()
+
+        assertTrue(harness.pcmPlayer.pauseAndFlushCount > flushes)
+        assertEquals(voices[2], harness.viewModel.uiState.value.dialoguePreview?.voiceId)
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[2])
+        runCurrent()
+        assertEquals(null, harness.viewModel.uiState.value.dialoguePreview)
+        assertFalse(harness.viewModel.uiState.value.isPlaying)
+    }
+
+    /** Lời thoại nữ chưa chọn giọng thì nghe bằng giọng lời thoại, như khi nghe sách. */
+    @Test
+    fun `female dialogue preview falls back to the dialogue voice`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+        harness.viewModel.onDialogueVoiceSelected(voices[1])
+
+        harness.viewModel.toggleDialogueVoicePreview(VoicePreview.FEMALE_DIALOGUE, null)
+        advanceUntilIdle()
+
+        assertEquals(listOf(voices[1]), harness.runtimeManager.resolvedVoices)
+    }
+
+    /**
+     * Màn cài đặt đang dùng giọng Nano đã tải, tốc độ 1.3.
+     *
+     * @return Bộ test và mã các giọng Nano.
+     */
+    private fun TestScope.readyNanoHarness(): Pair<TestHarness, List<String>> {
+        val voices = TtsVoiceCatalog.vieNeuVoices.map { it.id }
+        val harness = buildHarness(
+            initialSettings = TtsSettings(isConfigured = true, isAiVoice = true, voiceId = voices[0], speed = 1.3f),
+            isVieNeuReady = true,
+        )
+        advanceUntilIdle()
+        return harness to voices
     }
 }

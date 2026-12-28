@@ -40,6 +40,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,14 +52,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.components.VoicePreview
+import com.epubpro.core.designsystem.components.VoicePreviewIconButton
+import com.epubpro.core.designsystem.components.VoicePreviewStatus
+import com.epubpro.core.designsystem.components.VoicePreviewTextButton
 import com.epubpro.core.designsystem.components.epubProFilterChipColors
 import com.epubpro.core.designsystem.components.epubProSliderColors
+import com.epubpro.core.designsystem.components.statusOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.epubpro.domain.model.AiTtsBackend
 import com.epubpro.domain.model.ReadingRhythm
 import com.epubpro.domain.model.TtsSettings
@@ -74,6 +83,8 @@ import com.epubpro.domain.model.VieNeuQualityPreset
  * @param onDismiss Đóng bảng mà không lưu.
  * @param onPreviewVoice Đọc thử bằng cài đặt đang chọn, không lưu.
  * @param onPreviewRhythm Đọc thử đoạn truyện mẫu bằng cài đặt và nhịp đọc đang chọn, không lưu.
+ * @param onPreviewLine Đọc thử một câu thoại bằng cài đặt cho trước; báo khi có tiếng và khi kết thúc vì bất cứ lý do gì.
+ * @param onStopPreview Dừng đọc thử; cũng được gọi khi đóng bảng hoặc rời app.
  * @param onStartListening Lưu cài đặt rồi nghe; `isBookOnly` là chỉ lưu cho sách đang mở.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,6 +96,8 @@ fun TtsSetupBottomSheet(
     onDismiss: () -> Unit,
     onPreviewVoice: (settings: TtsSettings) -> Unit,
     onPreviewRhythm: (settings: TtsSettings) -> Unit,
+    onPreviewLine: (line: String, settings: TtsSettings, onStarted: () -> Unit, onFinished: () -> Unit) -> Unit,
+    onStopPreview: () -> Unit,
     onStartListening: (newSettings: TtsSettings, isBookOnly: Boolean) -> Unit
 ) {
     // Phần không có trên bảng (số bước, số luồng…) giữ theo cài đặt làm gốc này.
@@ -103,6 +116,20 @@ fun TtsSetupBottomSheet(
     var selectedBackend by remember { mutableStateOf(currentSettings.selectedAiBackend()) }
     var showLanguageMenu by remember { mutableStateOf(false) }
     var showVoiceMenu by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<VoicePreview?>(null) }
+
+    val currentOnStopPreview by rememberUpdatedState(onStopPreview)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) currentOnStopPreview()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            currentOnStopPreview()
+        }
+    }
 
     val applySettings: (TtsSettings) -> Unit = { settings ->
         baseSettings = settings
@@ -185,6 +212,17 @@ fun TtsSetupBottomSheet(
         readsWithEmotion = readsWithEmotion,
         rhythm = rhythm
     ).withVieNeuPreset(vieNeuPreset)
+    val sampleLine = stringResource(R.string.audio_dialogue_line_sample)
+    val togglePreview: (VoicePreview, TtsSettings) -> Unit = { next, settings ->
+        if (preview.statusOf(next.owner, next.voiceId) != VoicePreviewStatus.IDLE) {
+            onStopPreview()
+        } else {
+            // Lần nghe trước phải báo kết thúc xong rồi mới ghi lần mới, nếu không nó xóa mất trạng thái này.
+            onStopPreview()
+            preview = next
+            onPreviewLine(sampleLine, settings, { preview = preview?.copy(isLoading = false) }, { preview = null })
+        }
+    }
     val dialogueVoices = availableVoices.filter { it.isDownloaded && draft.playableDialogueVoice(it.id) != null }
 
     ModalBottomSheet(
@@ -509,14 +547,27 @@ fun TtsSetupBottomSheet(
                     defaultName = stringResource(R.string.audio_dialogue_same_as_narrator),
                     voices = dialogueVoices,
                     selectedId = dialogueVoiceId,
-                    onSelected = { dialogueVoiceId = it }
+                    owner = VoicePreview.DIALOGUE,
+                    preview = preview,
+                    onSelected = { dialogueVoiceId = it },
+                    onPreview = { togglePreview(VoicePreview(VoicePreview.DIALOGUE, it), draft.withDialogueVoice(it)) },
+                    onStopPreview = onStopPreview
                 )
                 SetupVoicePicker(
                     label = stringResource(R.string.audio_dialogue_female_voice_label),
                     defaultName = stringResource(R.string.audio_dialogue_same_as_dialogue),
                     voices = dialogueVoices,
                     selectedId = femaleDialogueVoiceId,
-                    onSelected = { femaleDialogueVoiceId = it }
+                    owner = VoicePreview.FEMALE_DIALOGUE,
+                    preview = preview,
+                    onSelected = { femaleDialogueVoiceId = it },
+                    onPreview = {
+                        togglePreview(
+                            VoicePreview(VoicePreview.FEMALE_DIALOGUE, it),
+                            draft.withDialogueVoice(it, dialogueVoiceId)
+                        )
+                    },
+                    onStopPreview = onStopPreview
                 )
                 SetupSwitchRow(
                     title = stringResource(R.string.audio_emotion_title),
@@ -656,13 +707,17 @@ private fun SetupSwitchRow(
 }
 
 /**
- * Ô chọn một giọng lời thoại.
+ * Ô chọn một giọng lời thoại, nghe thử được giọng đang chọn và từng giọng trong danh sách.
  *
  * @param label Tên ô.
  * @param defaultName Tên của lựa chọn không dùng giọng riêng.
  * @param voices Các giọng chọn được.
  * @param selectedId Giọng đang chọn; giọng không có trong [voices] hiện như chưa chọn.
+ * @param owner Nơi nghe thử của ô này, theo [VoicePreview.owner].
+ * @param preview Lần nghe thử đang chạy.
  * @param onSelected Nhận mã giọng, `null` khi không dùng giọng riêng.
+ * @param onPreview Nghe thử một giọng, `null` khi không dùng giọng riêng.
+ * @param onStopPreview Dừng nghe thử, gọi khi danh sách đóng.
  */
 @Composable
 private fun SetupVoicePicker(
@@ -670,27 +725,51 @@ private fun SetupVoicePicker(
     defaultName: String,
     voices: List<TtsVoice>,
     selectedId: String?,
-    onSelected: (String?) -> Unit
+    owner: String,
+    preview: VoicePreview?,
+    onSelected: (String?) -> Unit,
+    onPreview: (String?) -> Unit,
+    onStopPreview: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val selected = voices.firstOrNull { it.id == selectedId }
+    val status = preview.statusOf(owner)
+    val close = {
+        expanded = false
+        onStopPreview()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, fontSize = 14.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            VoicePreviewTextButton(
+                status = status,
+                description = stringResource(R.string.voice_preview_named, selected?.name ?: defaultName),
+                onClick = { if (status == VoicePreviewStatus.IDLE) onPreview(selected?.id) else onStopPreview() }
+            )
+        }
         Box(Modifier.fillMaxWidth()) {
             SetupSelector(
-                text = voices.firstOrNull { it.id == selectedId }?.name ?: defaultName,
+                text = selected?.name ?: defaultName,
                 enabled = true,
                 onClick = { expanded = true }
             )
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenu(expanded = expanded, onDismissRequest = close) {
                 (listOf(null to defaultName) + voices.map { it.id to it.name }).forEach { (id, name) ->
                     DropdownMenuItem(
                         text = { Text(name) },
-                        leadingIcon = if (id == selectedId) {
+                        leadingIcon = if (id == selected?.id) {
                             { Icon(Icons.Default.Check, contentDescription = null) }
                         } else null,
+                        trailingIcon = {
+                            VoicePreviewIconButton(
+                                status = preview.statusOf(owner, id),
+                                voiceName = name,
+                                onClick = { onPreview(id) }
+                            )
+                        },
                         onClick = {
-                            expanded = false
                             onSelected(id)
+                            close()
                         }
                     )
                 }

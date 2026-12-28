@@ -324,6 +324,9 @@
     <string name="audio_speech_rate">Tốc độ đọc</string>
     <string name="audio_speech_pitch">Cao độ</string>
     <string name="audio_test_play">Nghe thử</string>
+    <string name="voice_preview_loading">Đang tải</string>
+    <string name="voice_preview_stop">Dừng nghe thử</string>
+    <string name="voice_preview_named">Nghe thử: %1$s</string>
     <string name="audio_system_tts_unavailable">Không dùng được giọng hệ thống. Hãy cài hoặc bật một bộ đọc trong Cài đặt của máy rồi mở lại màn này, hoặc chọn Giọng AI offline.</string>
     <string name="audio_playing">Đang phát...</string>
     <string name="audio_save_settings">Lưu cài đặt</string>
@@ -1548,6 +1551,8 @@
     <string name="tts_rhythm_clear_turbo_desc">Nghỉ rõ hơn. Giọng Turbo không đổi tốc độ từng câu.</string>
     <string name="tts_rhythm_preview">Nghe thử nhịp này</string>
     <string name="tts_rhythm_preview_sample">Trời đã về chiều, con đường làng vắng tanh.\n“Có ai ở đó không?” Lan hỏi.\nKhông có tiếng trả lời...\nNam thì thầm: “Đừng lên tiếng. Có người đang tới.”\n***\nSáng hôm sau, hai người lên đường từ sớm.</string>
+    <string name="audio_dialogue_line_sample">Cuối cùng nàng cũng tới. Ta đợi ở đây đã lâu rồi.</string>
+    <string name="audio_dialogue_preview_unavailable">Hãy chọn giọng đọc và tải gói giọng ở phần trên để nghe thử.</string>
     <string name="audio_dialogue_preview_button">Nghe thử đoạn hội thoại</string>
     <string name="audio_dialogue_preview_sample">Hắn cười nói: “Cuối cùng nàng cũng tới.”\nNàng thở dài đáp: “Ta chỉ đi ngang qua thôi.”</string>
     <string name="audio_vieneu_preview_error">Lỗi khi phát thử VieNeu: %1$s</string>

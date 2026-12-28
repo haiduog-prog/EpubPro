@@ -631,3 +631,9 @@
 - Tạo câu lỗi thật để thử: chọn "Giọng hệ thống" trên Realme, máy này không có bộ đọc dùng được.
 - `Dispatchers.IO` kèm `Mutex` không giữ đúng thứ tự gọi; kho ghi nền cần thứ tự thì dùng `limitedParallelism(1)`.
 - `android.util.Log` không chạy trong unit test của module này: lớp cần test thì trả kết quả, để `TtsService` ghi log.
+
+## Nút nghe thử giọng dùng chung
+- `VoicePreview` và `VoicePreviewTextButton`/`VoicePreviewIconButton` ở `core/designsystem` giữ trạng thái Đang tải/Dừng; giọng thật sự đọc lấy từ `TtsSettings.withDialogueVoice`. Thêm chỗ chọn giọng mới thì dùng lại, đừng tự ghép.
+- `speakPreview` gọi `onFinished` của lần trước ngay trong `stopPreview`, nên phải dừng lần cũ **trước** khi ghi trạng thái lần mới.
+- Màn Cài đặt âm thanh phát bằng `VieNeuPcmPlayer` riêng, không qua `TtsService`; phải truyền `audioManager` thì sách đang nghe mới tạm dừng.
+- Mở EPUB trên máy thử bằng adb: quét MediaStore rồi `am start` với `content://media/external/file/<id>` kèm `--grant-read-uri-permission`; `file://` không mở được.

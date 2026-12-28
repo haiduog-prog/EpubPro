@@ -187,6 +187,8 @@ fun AudioSettingsScreen(
                 hasNotificationPermission = context.hasTtsBubbleNotificationPermission()
                 isPlaybackNotificationBlocked = TtsService.isPlaybackNotificationBlocked(context)
                 syncOverlayPermissionOnResume()
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.stopActivePreview()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -575,14 +577,17 @@ fun AudioSettingsScreen(
                         dialogueVoiceId = uiState.dialogueVoiceId,
                         femaleDialogueVoiceId = uiState.femaleDialogueVoiceId,
                         readsWithEmotion = uiState.readsWithEmotion,
-                        isPlaying = uiState.isPlaying,
+                        isPlaying = uiState.isPlaying && uiState.dialoguePreview == null,
+                        voicePreview = uiState.dialoguePreview,
                         canPreview = isModelReady && uiState.selectedVoiceId != null
                     ),
                     onDialogueVoiceSelected = viewModel::onDialogueVoiceSelected,
                     onFemaleVoiceSelected = viewModel::onFemaleDialogueVoiceSelected,
                     onReadsWithEmotionChange = viewModel::onReadsWithEmotionChanged,
+                    onVoicePreview = viewModel::toggleDialogueVoicePreview,
+                    onStopVoicePreview = viewModel::stopDialogueVoicePreview,
                     onPreviewClick = {
-                        if (uiState.isPlaying) viewModel.stopActivePreview() else viewModel.testDialogueVoices()
+                        if (uiState.isPlaying && uiState.dialoguePreview == null) viewModel.stopActivePreview() else viewModel.testDialogueVoices()
                     }
                 )
             }

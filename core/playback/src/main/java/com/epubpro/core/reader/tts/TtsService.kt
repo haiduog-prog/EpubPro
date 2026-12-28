@@ -1805,16 +1805,18 @@ class TtsService : Service() {
      *
      * @param sentences Các câu cần đọc. Đưa từng câu để có tiếng sớm và dừng được ngay.
      * @param settings Cấu hình giọng dùng để đọc.
+     * @param onStarted Gọi trên main thread khi câu đầu bắt đầu có tiếng.
      * @param onFinished Gọi trên main thread khi đọc xong, lỗi, hoặc bị dừng.
      */
     fun speakPreview(
         sentences: List<String>,
         settings: TtsSettings,
+        onStarted: () -> Unit = {},
         onFinished: () -> Unit = {}
     ) {
         val spoken = sentences.map(SpokenTextCleaner::clean).filter { it.isNotEmpty() }
             .mapIndexed { index, text -> TtsChunk(PREVIEW_CHUNK_ID + index, paragraphIndex = index, text = text) }
-        startPreview(spoken, settings) { onFinished() }
+        startPreview(spoken, settings, onStarted) { onFinished() }
     }
 
     /**
@@ -2007,9 +2009,15 @@ class TtsService : Service() {
      *
      * @param spoken Các câu đã sẵn sàng đưa cho máy đọc.
      * @param settings Cấu hình giọng dùng để đọc.
+     * @param onStarted Gọi trên main thread khi câu đầu bắt đầu có tiếng.
      * @param onFinished Gọi trên main thread khi đọc xong, lỗi, hoặc bị dừng.
      */
-    private fun startPreview(spoken: List<TtsChunk>, settings: TtsSettings, onFinished: (PreviewEnd) -> Unit = {}) {
+    private fun startPreview(
+        spoken: List<TtsChunk>,
+        settings: TtsSettings,
+        onStarted: () -> Unit = {},
+        onFinished: (PreviewEnd) -> Unit = {}
+    ) {
         stopPreview()
         if (isPlaybackRunning()) pause()
         // Người dùng đã chuyển sang nghe thử nên sách không tự phát lại khi có lại audio focus.
@@ -2041,7 +2049,7 @@ class TtsService : Service() {
         previewEngine = testEngine
         previewOnFinished = onFinished
         syncSceneMusic()
-        speakPreviewSentence(testEngine, spoken, index = 0, generation = ++previewGeneration)
+        speakPreviewSentence(testEngine, spoken, index = 0, generation = ++previewGeneration, onStarted)
     }
 
     /**
@@ -2051,8 +2059,15 @@ class TtsService : Service() {
      * @param sentences Các câu của lần đọc thử.
      * @param index Câu cần đọc.
      * @param generation Số thứ tự của lần đọc thử; lời gọi lại của lần cũ bị bỏ qua.
+     * @param onStarted Gọi khi câu này bắt đầu có tiếng.
      */
-    private fun speakPreviewSentence(engine: TtsEngine, sentences: List<TtsChunk>, index: Int, generation: Int) {
+    private fun speakPreviewSentence(
+        engine: TtsEngine,
+        sentences: List<TtsChunk>,
+        index: Int,
+        generation: Int,
+        onStarted: () -> Unit = {}
+    ) {
         // Engine gọi lại từ luồng nền.
         val onMain = { action: () -> Unit ->
             serviceScope.launch { if (generation == previewGeneration) action() }
@@ -2061,7 +2076,12 @@ class TtsService : Service() {
         engine.setGain(1f)
         engine.speak(
             chunk = sentences[index],
-            onChunkStart = { onMain { if (index < sentences.lastIndex) engine.prefetch(sentences[index + 1]) } },
+            onChunkStart = {
+                onMain {
+                    onStarted()
+                    if (index < sentences.lastIndex) engine.prefetch(sentences[index + 1])
+                }
+            },
             onChunkDone = {
                 onMain {
                     if (index < sentences.lastIndex) {
