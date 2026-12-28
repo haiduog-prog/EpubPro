@@ -696,11 +696,10 @@ class AudioSettingsViewModel internal constructor(
         } else {
             state.selectedAiBackend
         }
-        _uiState.value = state.copy(
-            selectedAiBackend = nextBackend,
-            selectedVoiceId = validVoiceId,
-            downloadError = null,
-        )
+        // Không dùng lại `state`: nó đọc trước khi dừng nên còn giữ trạng thái đang nghe thử.
+        _uiState.update {
+            it.copy(selectedAiBackend = nextBackend, selectedVoiceId = validVoiceId, downloadError = null)
+        }
         if (state.isAiVoice) refreshAiVoices() else applyNativeSettings()
         saveSettings()
     }

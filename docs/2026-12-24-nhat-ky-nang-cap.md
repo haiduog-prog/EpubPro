@@ -684,4 +684,10 @@ Cả 13 nhận định đều đúng khi đối chiếu với code.
 - **Sách không còn kẹt tạm dừng**: nghe thử VieNeu Turbo bị lỗi giữa chừng, hoặc bấm Dừng đúng lúc sắp có tiếng, thì app luôn đóng tiếng nghe thử và trả loa cho sách. Bấm Dừng trước khi có tiếng thì sách không bị ngắt.
 - **Bấm nhanh sang giọng khác**: giọng cũ kết thúc hay báo lỗi muộn không còn xóa trạng thái, hiện lỗi hay tắt tiếng của giọng mới. Đóng danh sách luôn dừng được giọng đang nghe. Áp dụng cho Nano, Turbo và giọng Sherpa.
 - **Đổi lại**: giọng mới chờ giọng cũ dừng hẳn rồi mới bắt đầu, nên khi bấm đổi liên tục có thể hiện "Đang tải" lâu hơn một chút.
-- Kiểm tra: test hồi quy cho lỗi sau khi mở tiếng, dừng trước và đúng lúc mở, giọng cũ báo muộn ở cả Nano lẫn Turbo. Gỡ từng phần vá thì test báo lỗi. Riêng giọng Sherpa chưa có test cho ca báo muộn. Chưa thử trên máy thật.
+- Kiểm tra: test hồi quy cho lỗi sau khi mở tiếng, dừng trước và đúng lúc mở, giọng cũ báo muộn ở cả Nano lẫn Turbo. Gỡ từng phần vá thì test báo lỗi. Chưa thử trên máy thật.
+
+### 91. Đổi giọng người dẫn lúc đang nghe thử, và bản 1.7.1
+- **Trước đây**: đang nghe thử một giọng lời thoại mà đổi giọng người dẫn thì tiếng dừng nhưng nút vẫn hiện "Đang tải" hoặc "Dừng".
+- **Nay**: nút về "Nghe thử" ngay. Đã rà mọi chỗ khác có dừng nghe thử trong Cài đặt âm thanh, không còn chỗ nào giữ trạng thái cũ.
+- Kiểm tra: test đổi giọng người dẫn khi đang tải và đang phát, cho cả Nano và Turbo; thêm test Nano lỗi hoặc bị dừng đúng lúc mở tiếng, và Sherpa lỗi muộn. Trả lại đoạn mã cũ thì test báo lỗi. Chưa thử trên máy thật.
+- Phiên bản 1.7.1 (mã 23) gồm mục 89, 90 và 91.

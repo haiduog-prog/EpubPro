@@ -58,7 +58,9 @@ import org.junit.rules.TemporaryFolder
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.doSuspendableAnswer
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.stub
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioSettingsViewModelTest {
@@ -342,6 +344,7 @@ class AudioSettingsViewModelTest {
         val pcmPlayer: FakePcmPlayer,
         val downloadedSherpaIds: MutableSet<String>,
         val nativeEngine: FakeNativeTtsEngine,
+        val sherpaEngine: SherpaTtsEngine,
         val turboRuntime: FakeTurboRuntimeManager?,
         val turboPlayer: FakePcmPlayer?,
     )
@@ -399,6 +402,10 @@ class AudioSettingsViewModelTest {
             on { isModelDownloaded(any()) } doAnswer { invocation ->
                 downloadedSherpaIds.contains(invocation.getArgument(0))
             }
+            on { isEspeakDataReady() } doReturn true
+            on { getModelPath(any()) } doReturn "model.onnx"
+            on { getTokensPath(any()) } doReturn "tokens.txt"
+            on { getEspeakDataDir() } doReturn "espeak"
         }
         val sherpaEngine: SherpaTtsEngine = mock()
         val pcmPlayer = FakePcmPlayer()
@@ -446,6 +453,7 @@ class AudioSettingsViewModelTest {
             pcmPlayer = pcmPlayer,
             downloadedSherpaIds = downloadedSherpaIds,
             nativeEngine = nativeEngine,
+            sherpaEngine = sherpaEngine,
             turboRuntime = turboRuntime,
             turboPlayer = turboPlayer,
         )
@@ -864,6 +872,101 @@ class AudioSettingsViewModelTest {
         )
         advanceUntilIdle()
         return harness to voices
+    }
+
+    /** Nano: đổi giọng người dẫn khi giọng nghe thử còn đang tải thì nút phải về rảnh. */
+    @Test
+    fun `changing the narrator while a nano preview loads clears it`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+        harness.runtimeManager.synthGate = CompletableDeferred()
+        assertNarratorChangeClearsPreview(harness, voices, isLoading = true)
+    }
+
+    /** Nano: đổi giọng người dẫn khi giọng nghe thử đang phát thì nút phải về rảnh. */
+    @Test
+    fun `changing the narrator while a nano preview plays clears it`() = runTest {
+        val (harness, voices) = readyNanoHarness()
+        harness.pcmPlayer.playGate = CompletableDeferred()
+        assertNarratorChangeClearsPreview(harness, voices, isLoading = false)
+    }
+
+    /** Turbo: đổi giọng người dẫn khi giọng nghe thử còn đang tải thì nút phải về rảnh. */
+    @Test
+    fun `changing the narrator while a turbo preview loads clears it`() = runTest {
+        val (harness, voices) = readyTurboHarness()
+        harness.turboRuntime!!.synthGate = CompletableDeferred()
+        assertNarratorChangeClearsPreview(harness, voices, isLoading = true)
+        assertFalse(harness.turboPlayer!!.isOpen)
+    }
+
+    /** Turbo: đổi giọng người dẫn khi giọng nghe thử đang phát thì nút phải về rảnh. */
+    @Test
+    fun `changing the narrator while a turbo preview plays clears it`() = runTest {
+        val (harness, voices) = readyTurboHarness()
+        harness.turboPlayer!!.playGate = CompletableDeferred()
+        assertNarratorChangeClearsPreview(harness, voices, isLoading = false)
+        assertFalse(harness.turboPlayer.isOpen)
+    }
+
+    /**
+     * Nghe thử một giọng lời thoại rồi đổi giọng người dẫn: giọng mới được chọn, không còn gì đang nghe thử.
+     *
+     * @param harness Bộ test có engine đang chờ ở lúc tải hoặc lúc phát.
+     * @param voices Mã các giọng.
+     * @param isLoading `true` khi engine đang chờ ở lúc tải.
+     */
+    private fun TestScope.assertNarratorChangeClearsPreview(
+        harness: TestHarness,
+        voices: List<String>,
+        isLoading: Boolean,
+    ) {
+        val viewModel = harness.viewModel
+        viewModel.toggleDialogueVoicePreview(VoicePreview.DIALOGUE, voices[1])
+        runCurrent()
+        assertEquals(
+            VoicePreview(VoicePreview.DIALOGUE, voices[1], isLoading),
+            viewModel.uiState.value.dialoguePreview,
+        )
+
+        viewModel.onVoiceSelected(voices[2])
+        runCurrent()
+
+        assertEquals(voices[2], viewModel.uiState.value.selectedVoiceId)
+        assertNull(viewModel.uiState.value.dialoguePreview)
+        assertFalse(viewModel.uiState.value.isPlaying)
+    }
+
+    /** Sherpa: lần nghe cũ lỗi muộn sau khi lần mới đã bắt đầu thì không hiện lỗi và không tắt trạng thái lần mới. */
+    @Test
+    fun `late sherpa failure of a replaced preview is dropped`() = runTest {
+        val sherpaId = TtsVoiceCatalog.aiVoices.first().id
+        val harness = buildHarness(
+            initialSettings = TtsSettings(isConfigured = true, isAiVoice = true, voiceId = sherpaId),
+            initialSherpaDownloaded = setOf(sherpaId),
+        )
+        advanceUntilIdle()
+        val slow = CompletableDeferred<Unit>()
+        var calls = 0
+        harness.sherpaEngine.stub {
+            onBlocking { speak(any(), any(), any()) } doSuspendableAnswer {
+                if (calls++ == 0) withContext(NonCancellable) { slow.await() } else CompletableDeferred<Unit>().await()
+            }
+        }
+
+        harness.viewModel.testVoice("một")
+        runCurrent()
+        harness.viewModel.testVoice("hai")
+        runCurrent()
+        slow.completeExceptionally(IllegalStateException("late"))
+        runCurrent()
+
+        assertEquals(2, calls)
+        assertNull(harness.viewModel.uiState.value.downloadError)
+        assertTrue(harness.viewModel.uiState.value.isPlaying)
+
+        harness.viewModel.stopActivePreview()
+        runCurrent()
+        assertFalse(harness.viewModel.uiState.value.isPlaying)
     }
 
     /** Turbo lỗi sau khi đã mở track thì phải đóng track, nếu không sách đang nghe kẹt tạm dừng. */
