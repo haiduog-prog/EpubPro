@@ -1,7 +1,9 @@
-name: Kiểm tra Pull Request
+name: Kiểm tra code
 
 on:
   pull_request:
+  push:
+    branches: [master]
   workflow_dispatch:
 
 permissions:

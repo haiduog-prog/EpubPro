@@ -57,17 +57,17 @@ Tách phần nối dữ liệu khỏi phần vẽ, theo mẫu [BookmarkScreen.kt
 ## Danh sách và hiệu năng
 
 - `LazyColumn` có `key` ổn định, và `contentType` khi có nhiều loại dòng.
-- Model trong `com.epubpro.domain.model` và `List`/`Set`/`Map` được khai là bất biến ở [compose-stability.conf](build-logic/compose-stability.conf). Đổi dữ liệu bằng `copy()`; sửa tại chỗ thì màn hình không vẽ lại.
+- Model trong `com.epubpro.domain.model` được khai là bất biến ở [compose-stability.conf](build-logic/compose-stability.conf). `List`/`Set`/`Map` chỉ được coi là bất biến khi kiểu phần tử bên trong cũng bất biến. Đổi dữ liệu bằng `copy()`; sửa tại chỗ thì màn hình không vẽ lại.
 
 ## Xem trước và kiểm tra
 
 - Màn mới hoặc sửa nhiều có `@Preview` cho từng trạng thái ở nền sáng và tối, thêm `fontScale = 1.3f` cho trạng thái có dữ liệu. Mẫu: [BookmarkPreview.kt](feature/bookmark/src/main/java/com/epubpro/feature/bookmark/BookmarkPreview.kt).
 - Preview phải truyền `darkTheme = isSystemInDarkTheme()`, nếu không bản tối vẫn ra màu sáng.
 - Test giao diện chạy trên JVM bằng Robolectric. Mẫu: [BookmarkContentTest.kt](feature/bookmark/src/test/java/com/epubpro/feature/bookmark/BookmarkContentTest.kt).
-- Lệnh giống hệt lúc kiểm tra Pull Request:
+- Lệnh giống hệt lúc GitHub kiểm tra Pull Request và mỗi lần push lên `master`:
 
 ```bash
-./gradlew testDebugUnitTest :domain:test :core:convert:test :app:lintDebug detekt --continue
+./gradlew testDebugUnitTest :domain:test :core:convert:test :app:lintDebug detekt --continue --stacktrace
 ```
 
 Lint báo lỗi mới thì sửa code, không ghi thêm vào `app/lint-baseline.xml`.
