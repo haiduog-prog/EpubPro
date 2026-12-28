@@ -13,6 +13,9 @@ import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.TtsPreferencesManager
 import com.epubpro.core.storage.WebNovelSource
 import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.storage.sync.SyncBooks
+import com.epubpro.core.database.dao.LibrarySyncDao
+import com.epubpro.core.database.entity.SyncBookKeyEntity
 import com.epubpro.domain.model.AiRule
 import com.epubpro.domain.model.AiRuleAction
 import com.epubpro.domain.model.AiRuleScope
@@ -25,12 +28,16 @@ import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ListeningPlace
+import com.epubpro.domain.model.IndexedChapter
+import com.epubpro.domain.model.ReadChapter
+import com.epubpro.domain.model.ReadRange
 import com.epubpro.domain.model.ReaderThemeMode
 import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookmarkRepository
 import com.epubpro.domain.repository.ListeningPlaceRepository
+import com.epubpro.domain.repository.ReadRangeRepository
 import com.epubpro.domain.repository.SearchRepository
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -88,6 +95,10 @@ class LibraryBackupArchiveTest {
         val listening = mutableMapOf<String, ListeningPlace>()
         val archive: LibraryBackupArchive
 
+        /** Khóa nội dung theo mã sách, vì file trong test không phải EPUB thật. */
+        val contentKeys = mutableMapOf<String, String>()
+        val read = mutableMapOf<String, List<ReadChapter>>()
+
         init {
             val bookRepository = mock<BookRepository>()
             val bookmarkRepository = mock<BookmarkRepository>()
@@ -96,7 +107,21 @@ class LibraryBackupArchiveTest {
             val engine = mock<EpubEngine>()
             val storage = mock<EpubStorageManager>()
             val listeningRepository = mock<ListeningPlaceRepository>()
+            val readRepository = mock<ReadRangeRepository>()
+            val syncDao = mock<LibrarySyncDao>()
+            whenever(storage.getBookFile(any())).doAnswer { File(it.getArgument<String>(0)) }
+            whenever(search.readIndexedChapters(any(), any())).doAnswer { call ->
+                flowOf(IndexedChapter(0, "Mở đầu ${call.getArgument<String>(0)}", ""))
+            }
             runBlocking {
+                whenever(syncDao.bookKeys()).doAnswer { contentKeys.map { SyncBookKeyEntity(it.key, it.value) } }
+                whenever(readRepository.get(any())).doAnswer { call ->
+                    read[call.getArgument<String>(0)].orEmpty().associateBy { it.chapterIndex }
+                }
+                whenever(readRepository.mergeIn(any(), any())).doAnswer { call ->
+                    read[call.getArgument(0)] = call.getArgument(1)
+                    Unit
+                }
                 whenever(listeningRepository.observeAll()).doAnswer { flowOf(listening.values.toList()) }
                 whenever(listeningRepository.get(any())).doAnswer { listening[it.getArgument(0)] }
                 whenever(listeningRepository.save(any())).doAnswer { call ->
@@ -148,7 +173,8 @@ class LibraryBackupArchiveTest {
             }
             archive = LibraryBackupArchive(
                 bookRepository, bookmarkRepository, ruleRepository, search, settings, names, sources, mock(), storage, engine,
-                edited, voices, listeningRepository, profiles
+                edited, voices, listeningRepository, profiles, readRepository,
+                SyncBooks(bookRepository, sources, storage, syncDao)
             )
         }
 
@@ -164,9 +190,13 @@ class LibraryBackupArchiveTest {
         }
 
         /** Khôi phục mảng byte vào máy này. */
-        fun restore(bytes: ByteArray, includeSettings: Boolean = true): LibraryRestoreResult = runBlocking {
+        fun restore(
+            bytes: ByteArray,
+            includeSettings: Boolean = true,
+            choices: Map<String, String> = emptyMap()
+        ): LibraryRestoreResult = runBlocking {
             val backup = archive.readManifest(ByteArrayInputStream(bytes))
-            archive.restore({ ByteArrayInputStream(bytes) }, backup, includeSettings) { _, _ -> }
+            archive.restore({ ByteArrayInputStream(bytes) }, backup, includeSettings, choices) { _, _ -> }
         }
     }
 
@@ -330,6 +360,56 @@ class LibraryBackupArchiveTest {
 
         assertEquals(LibraryRestoreResult(0, 1, 1, listOf("Cầu Ma")), result)
         assertEquals("nhap-lai.epub", fresh.bookmarks.values.single().bookId)
+    }
+
+    /** Hai bản trùng tên khác nội dung: dữ liệu về đúng bản, không lẫn sang bản kia. */
+    @Test
+    fun twoEditionsWithOneNameStayApart() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A", title = "Tiên Nghịch")
+        old.addBook("b.epub", "B", title = "Tiên Nghịch")
+        old.contentKeys += mapOf("a.epub" to "ka", "b.epub" to "kb")
+        old.bookmarks["ma"] = bookmark("ma", "a.epub", 1)
+        old.bookmarks["mb"] = bookmark("mb", "b.epub", 2)
+        val readB = listOf(ReadChapter(2, "Chương 3", listOf(ReadRange.WHOLE_CHAPTER)))
+        old.read["b.epub"] = readB
+        val bytes = old.backUp(includeFiles = false)
+
+        val fresh = Device("moi")
+        fresh.addBook("moi-b.epub", "B", title = "Tiên Nghịch")
+        fresh.contentKeys["moi-b.epub"] = "kb"
+        val result = fresh.restore(bytes)
+
+        assertEquals(1, result.matchedBooks)
+        assertEquals(listOf(2), fresh.bookmarks.values.map { it.chapterIndex })
+        assertEquals(readB, fresh.read["moi-b.epub"])
+    }
+
+    /** Sách trùng tên khác bản: chỉ gộp vào cuốn người dùng chọn, và không nhận phần đã đọc của bản khác. */
+    @Test
+    fun chosenEditionGetsNotesButNotReadRanges() {
+        val old = Device("cu")
+        old.addBook("a.epub", "A", title = "Tiên Nghịch")
+        old.contentKeys["a.epub"] = "ka"
+        old.bookmarks["m"] = bookmark("m", "a.epub", 1)
+        old.read["a.epub"] = listOf(ReadChapter(0, "", listOf(ReadRange.WHOLE_CHAPTER)))
+        val bytes = old.backUp()
+
+        fun fresh(name: String) = Device(name).apply {
+            addBook("khac.epub", "KHAC", title = "Tiên Nghịch")
+            contentKeys["khac.epub"] = "kz"
+        }
+        val separate = fresh("rieng")
+        separate.restore(bytes)
+        assertEquals(setOf("khac.epub", "a.epub"), separate.books.keys)
+        assertEquals("a.epub", separate.bookmarks.values.single().bookId)
+        assertEquals(setOf("a.epub"), separate.read.keys)
+
+        val merged = fresh("gop")
+        merged.restore(bytes, choices = mapOf("a.epub" to "khac.epub"))
+        assertEquals(setOf("khac.epub"), merged.books.keys)
+        assertEquals("khac.epub", merged.bookmarks.values.single().bookId)
+        assertTrue(merged.read.isEmpty())
     }
 
     /** Một file sách hỏng không chặn sách sau và không để lại file rác. */

@@ -33,6 +33,73 @@ sealed interface LibrarySyncStatus {
 }
 
 /**
+ * Loại dữ liệu được đồng bộ, theo cách người dùng gọi tên.
+ *
+ * @property kind Tên loại trên máy chủ.
+ */
+enum class SyncDataType(val kind: String) {
+    LISTENING_PLACE("listening"),
+    READING_PLACE("reading"),
+    VOICE("voice"),
+    CHARACTER_VOICES("cast"),
+    BOOKMARK("bookmark"),
+    HIGHLIGHT("highlight"),
+    TEXT_RULE("rule"),
+    AI_RULE("airule"),
+    NAMES("names"),
+    SETTINGS("settings"),
+    LISTENING_MARKS("heard"),
+    SHELF("shelf");
+
+    companion object {
+        /**
+         * Tìm loại theo tên trên máy chủ.
+         *
+         * @param kind Tên loại.
+         * @return Loại, `null` khi app chưa biết tên này.
+         */
+        fun of(kind: String): SyncDataType? = entries.firstOrNull { it.kind == kind }
+    }
+}
+
+/** Lý do máy chủ không nhận một mục. */
+enum class SyncRefusal {
+    /** Nội dung của mục quá dài. */
+    TOO_LARGE,
+
+    /** Tài khoản đã hết chỗ cho mục mới. */
+    TOO_MANY,
+
+    /** Máy chủ không nói rõ. */
+    UNKNOWN
+}
+
+/**
+ * Một mục máy chủ không nhận; bản trên máy này vẫn còn nguyên.
+ *
+ * @property type Loại dữ liệu.
+ * @property bookTitle Tên sách, `null` khi mục không gắn với sách nào trên kệ.
+ * @property refusal Lý do.
+ */
+data class RefusedSyncItem(val type: SyncDataType, val bookTitle: String?, val refusal: SyncRefusal)
+
+/**
+ * Những gì chưa sang được máy chủ sau lượt đồng bộ gần nhất.
+ *
+ * @property waiting Số mục đang chờ gửi theo loại; app tự gửi khi có mạng.
+ * @property refused Các mục máy chủ không nhận; phải sửa thì mới gửi lại.
+ * @property unreadable Các loại không đọc hay ghi được trên máy này.
+ */
+data class LibrarySyncReport(
+    val waiting: Map<SyncDataType, Int> = emptyMap(),
+    val refused: List<RefusedSyncItem> = emptyList(),
+    val unreadable: Set<SyncDataType> = emptySet()
+) {
+    /** `true` khi không còn gì phải báo. */
+    val isClear: Boolean get() = waiting.isEmpty() && refused.isEmpty() && unreadable.isEmpty()
+}
+
+/**
  * Chỗ nghe trên một máy khác, chưa áp dụng vì máy này đang nghe sách đó hoặc cũng vừa nghe tới chỗ khác.
  *
  * @property place Chỗ nghe, đã đổi sang chương của sách trên máy này.
@@ -67,6 +134,9 @@ data class OtherDeviceBook(
 interface LibrarySyncCoordinator {
     /** Tình trạng hiện tại, để hiện ở tab Cá nhân. */
     val status: StateFlow<LibrarySyncStatus>
+
+    /** Những gì chưa sang được máy chủ, tính lại sau mỗi lượt đồng bộ. */
+    val report: StateFlow<LibrarySyncReport>
 
     /** ID các sách vừa nhận chỗ nghe mới từ máy khác, để màn đang mở sách đó hỏi lại chỗ nghe. */
     val arrivedPlaces: SharedFlow<String>

@@ -27,21 +27,62 @@ internal data class PlaceMerge(
 )
 
 /**
- * Ghép sách trong bản sao lưu với sách đang có trên kệ: ưu tiên trùng mã, sau đó trùng tên, tác giả và loại sách (người
- * dùng đã nhập lại cùng cuốn sách ở máy mới).
+ * Kết quả ghép sách trong bản sao lưu với kệ sách. Khóa là mã sách trong bản sao lưu; sách không có trên kệ thì không
+ * xuất hiện.
+ *
+ * @property same Chắc chắn cùng một bản: trùng mã hoặc trùng nội dung.
+ * @property named Chỉ khớp tên nhưng không có gì cho thấy là bản khác, như bản sao lưu cũ chưa ghi khóa nội dung.
+ * @property unsure Các sách trùng tên có thể là bản khác, phải hỏi người dùng.
+ */
+internal data class ShelfMatch(
+    val same: Map<String, Book>,
+    val named: Map<String, Book>,
+    val unsure: Map<String, List<Book>>
+)
+
+/**
+ * Ghép sách trong bản sao lưu với sách đang có trên kệ: trùng mã, rồi trùng nội dung. Chỉ trùng tên, tác giả và loại
+ * sách thì tự ghép khi mỗi bên có đúng một cuốn và không có dấu hiệu khác bản.
  *
  * @param backedUp Sách trong bản sao lưu.
- * @param shelf Sách trên kệ trước khi khôi phục; nhiều bản trùng tên thì lấy bản đứng trước.
- * @return Sách trên kệ theo mã sách trong bản sao lưu; sách không có trên kệ thì không xuất hiện.
+ * @param shelf Sách trên kệ trước khi khôi phục.
+ * @param shelfKeys Khóa nội dung theo mã sách trên kệ.
+ * @return Kết quả ghép.
  */
-internal fun matchBackupToShelf(backedUp: List<Book>, shelf: List<Book>): Map<String, Book> {
+internal fun matchBackupToShelf(
+    backedUp: List<BackedUpBook>,
+    shelf: List<Book>,
+    shelfKeys: Map<String, String>
+): ShelfMatch {
     val byId = shelf.associateBy { it.id }
-    val byName = shelf.groupBy(::nameKey)
-    return backedUp.mapNotNull { book ->
-        val match = byId[book.id] ?: byName[nameKey(book)]?.firstOrNull()
-        match?.let { book.id to it }
+    val byContent = shelf.filter { it.id in shelfKeys }.groupBy { shelfKeys.getValue(it.id) }
+    val same = backedUp.mapNotNull { item ->
+        val match = byId[item.book.id] ?: item.contentKey?.let { byContent[it] }?.firstOrNull()
+        match?.let { item.book.id to it }
     }.toMap()
+
+    val taken = same.values.mapTo(HashSet()) { it.id }
+    val free = shelf.filter { it.id !in taken }.groupBy(::nameKey)
+    val named = mutableMapOf<String, Book>()
+    val unsure = mutableMapOf<String, List<Book>>()
+    backedUp.filter { it.book.id !in same }.groupBy { nameKey(it.book) }.forEach { (name, items) ->
+        val candidates = free[name] ?: return@forEach
+        val item = items.singleOrNull()
+        val candidate = candidates.singleOrNull()
+        if (item != null && candidate != null && !looksDifferent(item, candidate, shelfKeys[candidate.id])) {
+            named[item.book.id] = candidate
+        } else {
+            items.forEach { unsure[it.book.id] = candidates }
+        }
+    }
+    return ShelfMatch(same, named, unsure)
 }
+
+/** Hai cuốn trùng tên có dấu hiệu là hai bản khác nhau: khác nội dung, hoặc khác số chương. */
+private fun looksDifferent(item: BackedUpBook, candidate: Book, candidateKey: String?): Boolean =
+    (item.contentKey != null && candidateKey != null) ||
+        (item.book.totalChapters > 0 && candidate.totalChapters > 0 &&
+            item.book.totalChapters != candidate.totalChapters)
 
 /**
  * Khóa so tên sách, bỏ qua khác biệt chữ hoa, khoảng trắng và cách tổ hợp dấu tiếng Việt.

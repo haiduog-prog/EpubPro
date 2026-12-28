@@ -48,15 +48,42 @@ class ReadRangeRepositoryImpl @Inject constructor(private val dao: StoryInsightD
         )
     }
 
-    override suspend fun get(bookId: String): Map<Int, ReadChapter> = dao.getReadRanges(bookId).associate { row ->
-        row.chapterIndex to ReadChapter(row.chapterIndex, row.chapterTitle, decodeRanges(row.ranges))
-    }
+    override suspend fun get(bookId: String): Map<Int, ReadChapter> =
+        dao.getReadRanges(bookId).associate { it.chapterIndex to toChapter(it) }
 
     override suspend fun replace(bookId: String, chapters: List<ReadChapter>) = dao.replaceReadRanges(
         bookId,
-        chapters.filter { it.ranges.isNotEmpty() }
-            .map { ReadRangeEntity(bookId, it.chapterIndex, it.chapterTitle, encodeRanges(it.ranges)) }
+        chapters.filter { it.ranges.isNotEmpty() }.map { toEntity(bookId, it) }
     )
+
+    override suspend fun mergeIn(bookId: String, chapters: List<ReadChapter>) = dao.updateReadRanges(bookId) { rows ->
+        val current = rows.associateBy { it.chapterIndex }
+        chapters.filter { it.ranges.isNotEmpty() }.mapNotNull { added ->
+            val row = current[added.chapterIndex]
+            val merged = if (row == null) added else toChapter(row).joinedWith(added)
+            merged?.let { toEntity(bookId, it) }?.takeIf { it != row }
+        }
+    }
+
+    private companion object {
+        /**
+         * Đọc một dòng của bảng.
+         *
+         * @param row Dòng `read_ranges`.
+         * @return Phần đã đọc của chương.
+         */
+        fun toChapter(row: ReadRangeEntity) = ReadChapter(row.chapterIndex, row.chapterTitle, decodeRanges(row.ranges))
+
+        /**
+         * Đổi phần đã đọc thành dòng của bảng.
+         *
+         * @param bookId ID sách.
+         * @param chapter Phần đã đọc của chương.
+         * @return Dòng `read_ranges`.
+         */
+        fun toEntity(bookId: String, chapter: ReadChapter) =
+            ReadRangeEntity(bookId, chapter.chapterIndex, chapter.chapterTitle, encodeRanges(chapter.ranges))
+    }
 }
 
 /**

@@ -556,3 +556,27 @@ Các mục 48 đến 51 thử trên Galaxy S25+ (Android 17) bằng bản releas
 - Kiểm tra: test cho công thức. Trên S25+ với giọng hệ thống, hẹn "Hết chương": đủ độ to tới câu 32/42, rồi 0,91 / 0,64 / 0,37 và dừng.
 
 **Chưa thử** cho cả bản 1.3.1: nhỏ dần với giọng AI và nhạc nền, nhỏ dần khi hẹn theo phút trên máy thật, độ to khi nghe lại sau khi hẹn giờ dừng, sửa cách đọc với truyện thật trên máy chủ (cần đăng nhập), chép cách đọc khi tải truyện thật, S25 Ultra.
+
+## Bản 1.4.0 (mã 19)
+
+### 78. Biết mục nào chưa đồng bộ được
+- Phần đồng bộ ở tab Cá nhân báo số mục đang chờ gửi và các mục máy chủ không nhận, kèm tên sách, loại dữ liệu và lý do.
+- Sửa lỗi có thể mất dữ liệu: mục bị từ chối từng bị coi là đã gửi xong, nên khi máy kia đổi cùng mục đó thì bản trên máy này bị ghi đè. Nay hai bản được gộp.
+- Kiểm tra: test cho gửi, từ chối, sửa rồi gửi lại, hai máy cùng đổi. Trên Realme xem giao diện sáng, tối, chữ 1,3 lần với dữ liệu giả.
+
+### 79. Khôi phục không gộp nhầm hai bản trùng tên
+- File sao lưu ghi thêm khóa nội dung, tên ba chương đầu và phần đã đọc. File cũ vẫn khôi phục được.
+- Cùng nội dung thì tự ghép. Trùng tên nhưng khác bản thì app hiện tên chương hai bên cho chọn, **mặc định thêm thành sách riêng**.
+- Phần đã đọc chỉ khôi phục khi chắc là cùng một bản, để phần Hỏi về truyện không lộ đoạn chưa đọc.
+- Kiểm tra: test cho ghép, đọc file, khôi phục. Trên Realme với hai EPUB tự tạo trùng tên: thêm riêng, khôi phục lần hai không sinh sách thừa, gộp.
+
+### 80. Nghe thử cả câu khi sửa cách đọc
+- Bảng Thay thế từ ngữ, khi bật "Chỉ đổi khi đọc thành tiếng", hiện câu đang chọn với hai nút "Nghe bản hiện tại" và "Nghe bản sửa". Dùng đúng giọng của sách, có ở cả sách trong máy và truyện online.
+- Đang nghe sách thì sách tạm dừng, đóng bảng thì đọc tiếp đúng câu đang dở.
+- Câu thử không áp nhịp đọc theo cảnh.
+- Kiểm tra: test cho tìm câu và chuẩn bị câu. Trên Realme với giọng Ngọc Huyền: cả hai nút đều phát tiếng, đóng bảng thì đọc tiếp đúng câu.
+
+### 81. Thẻ "Chưa đọc được" hiện đủ nút
+- Trên Realme chữ của hai nút "Chọn giọng khác" và "Thử lại" bị cắt. Nay phần chữ nhường chỗ và tự cuộn, hai nút luôn đủ cao.
+
+**Chưa thử**: đồng bộ thật với máy chủ (cần đăng nhập), nghe thử trong truyện online thật, so hai bản đọc bằng tai, S25+ và S25 Ultra.

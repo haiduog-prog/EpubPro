@@ -2,6 +2,8 @@ package com.epubpro.core.reader.filter
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,24 +27,31 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.reader.tts.ReadingSample
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.isJavaScriptCompatibleRegex
+import kotlinx.coroutines.delay
 
 /**
  * BottomSheet nhập nhanh quy tắc thay thế từ ngữ khi người dùng chọn văn bản trong sách.
@@ -54,6 +63,8 @@ import com.epubpro.domain.model.isJavaScriptCompatibleRegex
  * @param onListen Đọc thử cách đọc đang nhập.
  * @param findExisting Tìm quy tắc sẽ bị thay khi lưu với từ gốc, cờ Regex, cờ chỉ đổi cách phát âm và cờ chỉ dùng cho
  *   sách đang mở; `null` khi chưa có.
+ * @param findSample Tìm câu trong truyện có từ gốc, để nghe thử cả câu; `null` khi không có.
+ * @param onListenSample Đọc câu đó với cách đọc cho trước; cách đọc `null` là đọc như hiện tại.
  * @param modifier Modifier tùy chỉnh cho Composable.
  * @param isPronunciationOnly `true` khi màn đọc chỉ hỗ trợ sửa cách phát âm: bỏ các lựa chọn khác.
  * @param sheetState State điều khiển BottomSheet của Material3.
@@ -66,6 +77,8 @@ fun ReplaceTextBottomSheet(
     onSaveRule: (pattern: String, replacement: String, isRegex: Boolean, isSpeechOnly: Boolean, isBookOnly: Boolean) -> Unit,
     onListen: (String) -> Unit,
     findExisting: (pattern: String, isRegex: Boolean, isSpeechOnly: Boolean, isBookOnly: Boolean) -> ContentFilterRule?,
+    findSample: suspend (pattern: String) -> ReadingSample?,
+    onListenSample: (sample: ReadingSample, pattern: String, reading: String?, isBookOnly: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     isPronunciationOnly: Boolean = false,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -87,6 +100,12 @@ fun ReplaceTextBottomSheet(
     val isInputValid = pattern.isNotBlank() && errorMessage == null
     val existing = remember(pattern, isRegex, isSpeechOnly, isBookOnly) {
         if (isInputValid) findExisting(pattern, isRegex, isSpeechOnly, isBookOnly) else null
+    }
+
+    val hasSentence = isSpeechOnly && !isRegex
+    val sample by produceState<ReadingSample?>(initialValue = null, pattern, hasSentence) {
+        if (value != null) delay(SAMPLE_SEARCH_DELAY_MS)
+        value = if (hasSentence) findSample(pattern) else null
     }
 
     ModalBottomSheet(
@@ -191,6 +210,14 @@ fun ReplaceTextBottomSheet(
                 )
             }
 
+            sample?.let { found ->
+                SampleListening(
+                    sample = found,
+                    onListenCurrent = { onListenSample(found, pattern, null, isBookOnly) },
+                    onListenEdited = { onListenSample(found, pattern, replacement, isBookOnly) }
+                )
+            }
+
             existing?.let { DuplicateRuleNotice(it) }
 
             if (!isPronunciationOnly) {
@@ -260,6 +287,48 @@ fun ReplaceTextBottomSheet(
         }
     }
 }
+
+/**
+ * Câu trong truyện có từ đang sửa, với hai nút nghe để so trước và sau.
+ *
+ * @param sample Câu mẫu.
+ * @param onListenCurrent Đọc câu như hiện tại.
+ * @param onListenEdited Đọc câu với cách đọc đang nhập.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SampleListening(sample: ReadingSample, onListenCurrent: () -> Unit, onListenEdited: () -> Unit) {
+    val emphasis = MaterialTheme.colorScheme.primary
+    val text = remember(sample, emphasis) {
+        buildAnnotatedString {
+            append(sample.shown)
+            addStyle(SpanStyle(color = emphasis, fontWeight = FontWeight.Bold), sample.match.first, sample.match.last + 1)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.replace_text_sample_label),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = SAMPLE_MAX_LINES,
+            overflow = TextOverflow.Ellipsis
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onListenCurrent) { Text(stringResource(R.string.replace_text_listen_current)) }
+            TextButton(onClick = onListenEdited) { Text(stringResource(R.string.replace_text_listen_edited)) }
+        }
+    }
+}
+
+/** Đợi người dùng gõ xong rồi mới tìm câu mới. */
+private const val SAMPLE_SEARCH_DELAY_MS = 300L
+
+private const val SAMPLE_MAX_LINES = 4
 
 /**
  * Lời nhắc rằng từ đang nhập đã có quy tắc, lưu là thay quy tắc đó.

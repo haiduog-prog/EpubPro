@@ -49,6 +49,20 @@ data class ReadChapter(val chapterIndex: Int, val chapterTitle: String, val rang
     fun covers(start: Double, end: Double): Boolean =
         ranges.any { it.start <= start + TOLERANCE && it.end >= end - TOLERANCE }
 
+    /**
+     * Gộp phần đã đọc của cùng chương này từ nơi khác, như bản sao lưu.
+     *
+     * @param other Phần đã đọc ở nơi khác.
+     * @return Chương chứa cả hai phần, hoặc `null` khi hai bên khác tên nên là hai chương khác nhau.
+     */
+    fun joinedWith(other: ReadChapter): ReadChapter? {
+        if (chapterTitle.isNotEmpty() && other.chapterTitle.isNotEmpty() && chapterTitle != other.chapterTitle) return null
+        return copy(
+            chapterTitle = chapterTitle.ifEmpty { other.chapterTitle },
+            ranges = other.ranges.fold(ranges, ::merge)
+        )
+    }
+
     companion object {
         /** Sai số làm tròn khi trang đo vị trí. */
         private const val TOLERANCE = 0.0005

@@ -164,6 +164,52 @@ class LibrarySyncEngineTest {
 
         assertEquals(1, server.pushCount)
         assertFalse(s25.hasLocalChanges())
+        assertEquals(listOf("sach" to "too_large"), s25.refused.map { it.itemId to it.reason })
+    }
+
+    @Test
+    fun `only the refused item stays behind and it is sent again once edited`() = runTest {
+        s25.kind.values["sach"] = json("""{"toc":1}""")
+        s25.kind.values["dai"] = json("""{"toc":1}""")
+        server.rejectedIds += "dai"
+        assertTrue(s25.sync()); ultra.sync()
+        assertEquals(json("""{"toc":1}"""), ultra.kind.values["sach"])
+        assertNull(ultra.kind.values["dai"])
+        assertTrue("Bản bị từ chối không phải đang chờ", s25.engine.waitingCounts(OWNER).isEmpty())
+
+        server.rejectedIds.clear()
+        s25.kind.values["dai"] = json("""{"toc":2}""")
+        assertEquals(mapOf("thu" to 1), s25.engine.waitingCounts(OWNER))
+        s25.sync(); ultra.sync()
+        assertEquals(json("""{"toc":2}"""), ultra.kind.values["dai"])
+        assertTrue(s25.refused.isEmpty())
+    }
+
+    @Test
+    fun `a refused edit is not overwritten when the other phone changes the item`() = runTest {
+        s25.kind.values["sach"] = json("""{"toc":1,"giong":"a"}""")
+        s25.sync(); ultra.sync()
+        server.rejectedIds += "sach"
+        s25.kind.values["sach"] = json("""{"toc":1,"giong":"rat dai"}""")
+        s25.sync()
+
+        server.rejectedIds.clear()
+        ultra.kind.values["sach"] = json("""{"toc":2,"giong":"a"}""")
+        ultra.sync(); s25.sync()
+
+        assertEquals(json("""{"toc":2,"giong":"rat dai"}"""), s25.kind.values["sach"])
+        assertTrue(s25.refused.isEmpty())
+    }
+
+    @Test
+    fun `a refused item removed on this phone is no longer reported`() = runTest {
+        server.rejects = true
+        s25.kind.values["sach"] = json("""{"toc":1}""")
+        s25.sync()
+        s25.kind.values.remove("sach")
+        s25.sync()
+
+        assertTrue(s25.refused.isEmpty())
     }
 
     @Test
@@ -202,6 +248,7 @@ class LibrarySyncEngineTest {
         val kind = FakeKind()
         val api = FakeApi(name, server)
         val skipped = mutableListOf<String>()
+        var refused = emptySet<RefusedItem>()
         val engine = LibrarySyncEngine(
             dao = FakeDao(),
             api = api,
@@ -213,12 +260,20 @@ class LibrarySyncEngineTest {
                     saved[ownerId] = cursor
                 }
             },
+            refused = object : RefusedItemStore {
+                private val saved = mutableMapOf<String, Set<RefusedItem>>()
+                override fun refusedOf(ownerId: String): Set<RefusedItem> = saved[ownerId].orEmpty()
+                override fun saveRefused(ownerId: String, items: Set<RefusedItem>) {
+                    saved[ownerId] = items
+                    refused = items
+                }
+            },
             deviceId = name,
             deviceName = name,
             onKindSkipped = { kind, _ -> skipped += kind }
         )
 
-        /** Đồng bộ một lượt. */
+        /** Đồng bộ một lượt; trả về `true` khi đã gửi hết. */
         suspend fun sync() = engine.sync(OWNER)
 
         /** @return `true` khi máy có thay đổi chưa gửi. */
@@ -264,6 +319,7 @@ class LibrarySyncEngineTest {
         private var clock = 0L
         var pushCount = 0
         var rejects = false
+        val rejectedIds = mutableSetOf<String>()
 
         /**
          * Lấy các mục đổi sau con trỏ.
@@ -285,8 +341,8 @@ class LibrarySyncEngineTest {
          * @return Kết quả.
          */
         fun save(device: String, change: JsonObject): SyncResultDto {
-            if (rejects) return SyncResultDto("rejected", null)
             val id = change["item_id"].asString
+            if (rejects || id in rejectedIds) return SyncResultDto("rejected", null, "too_large")
             val known = items[id]?.second
             if (change["base_version"].asInt != (known?.version ?: 0)) return SyncResultDto(SyncResultDto.CONFLICT, known)
             check(change.has("value")) { "Thiếu value" }

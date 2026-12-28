@@ -74,6 +74,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -151,6 +152,9 @@ class TtsService : Service() {
     /** Engine đang đọc thử; `null` khi không đọc thử. */
     private var previewEngine: TtsEngine? = null
     private var previewGeneration = 0
+
+    /** `true` khi sách đang nghe bị tạm dừng để thử cách đọc, nên thử xong phải nghe tiếp. */
+    private var resumesAfterReadingTrial = false
     /**
      * Chữ hiển thị (đã lọc) của các đoạn trong chương đang nghe, chỉ đúng với [filteredParagraphsSource].
      */
@@ -911,6 +915,7 @@ class TtsService : Service() {
     }
 
     fun pause() {
+        resumesAfterReadingTrial = false
         stopPreview()
         if (isRestoringSnapshot) {
             cancelSnapshotRestoreToIdle()
@@ -1696,6 +1701,56 @@ class TtsService : Service() {
     }
 
     /**
+     * Đọc thử một cách phát âm đứng riêng. Gọi [endReadingTrial] khi thử xong.
+     *
+     * @param reading Cách đọc cần nghe.
+     * @param settings Cài đặt giọng của sách.
+     */
+    fun tryReading(reading: String, settings: TtsSettings) {
+        pauseForReadingTrial()
+        speakPreview(listOf(reading), settings)
+    }
+
+    /**
+     * Đọc thử cả câu trong truyện với bộ quy tắc cho trước, bằng đúng giọng người dẫn và nhân vật của sách. Gọi
+     * [endReadingTrial] khi thử xong.
+     *
+     * @param sample Câu cần đọc.
+     * @param preferences Quy tắc cần thử, không được lưu.
+     * @param id ID sách.
+     * @param settings Cài đặt giọng của sách.
+     */
+    fun tryReading(sample: ReadingSample, preferences: ContentFilterPreferences, id: String, settings: TtsSettings) {
+        pauseForReadingTrial()
+        stopPreview()
+        val normalized = settings.normalizedForPlayback()
+        val generation = ++previewGeneration
+        serviceScope.launch {
+            val cast = TtsVoiceCast.usableOf(bookVoiceCastStore.observe(id).first(), normalized)
+            // Trong lúc đọc bảng giọng, người dùng có thể đã đóng bảng hoặc bấm nghe bản khác.
+            if (generation != previewGeneration) return@launch
+            val speech = sample.toSpeech(preferences, id, normalized, cast)
+            startPreview(listOfNotNull(speech?.copy(id = PREVIEW_CHUNK_ID)), normalized, onFinished = {})
+        }
+    }
+
+    /** Tạm dừng sách trước khi thử cách đọc và nhớ để nghe tiếp sau đó. */
+    private fun pauseForReadingTrial() {
+        if (!isPlaybackRunning()) return
+        pause()
+        resumesAfterReadingTrial = true
+    }
+
+    /** Thôi thử cách đọc: dừng câu đang đọc thử và nghe tiếp sách nếu lúc bắt đầu thử sách đang phát. */
+    fun endReadingTrial() {
+        stopPreview()
+        val resumes = resumesAfterReadingTrial
+        resumesAfterReadingTrial = false
+        val state = _playerState.value
+        if (resumes && (state is TtsPlayerState.Paused || state == TtsPlayerState.Loading)) resume()
+    }
+
+    /**
      * Đọc thử một đoạn truyện mẫu theo nhịp đọc đang chọn, để so các mức với nhau.
      *
      * @param settings Cấu hình giọng và nhịp đọc cần thử.
@@ -1813,6 +1868,8 @@ class TtsService : Service() {
 
     /** Dừng đọc thử. Không làm gì nếu không còn đang đọc thử, nên không đụng tới phiên nghe sách. */
     fun stopPreview() {
+        // Kể cả khi chưa có tiếng: lần đọc thử còn đang chuẩn bị cũng phải bỏ.
+        previewGeneration++
         val engine = previewEngine ?: return
         engine.stop()
         finishPreview()

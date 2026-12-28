@@ -9,10 +9,14 @@ import com.epubpro.core.storage.worker.LibrarySyncScheduler
 import com.epubpro.domain.model.AuthState
 import com.epubpro.domain.model.ReadingProgress
 import com.epubpro.domain.repository.LibrarySyncCoordinator
+import com.epubpro.domain.repository.LibrarySyncReport
 import com.epubpro.domain.repository.LibrarySyncStatus
 import com.epubpro.domain.repository.ListeningOffer
 import com.epubpro.domain.repository.OpenListeningSession
 import com.epubpro.domain.repository.OtherDeviceBook
+import com.epubpro.domain.repository.RefusedSyncItem
+import com.epubpro.domain.repository.SyncDataType
+import com.epubpro.domain.repository.SyncRefusal
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,19 +59,29 @@ class LibrarySyncManager @Inject constructor(
     private val kinds: SyncKinds,
     device: SyncDevice,
     private val openSession: OpenListeningSession,
-    private val scheduler: LibrarySyncScheduler
+    private val scheduler: LibrarySyncScheduler,
+    private val books: SyncBooks
 ) : LibrarySyncCoordinator, SyncCursorStore {
     private val prefs = context.getSharedPreferences("library_sync", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
+    private val refusedItems = RefusedItemPreferences(prefs)
+
+    /** Các loại không đọc hay ghi được trên máy ở lượt đang chạy. */
+    private val skippedKinds = mutableSetOf<String>()
+
     private val engine = LibrarySyncEngine(
         dao = dao,
         api = api,
         kinds = kinds.all,
         cursors = this,
+        refused = refusedItems,
         deviceId = device.id,
         deviceName = device.name,
-        onKindSkipped = { kind, error -> Log.w(TAG, "Bỏ qua loại $kind: ${error.javaClass.simpleName}") }
+        onKindSkipped = { kind, error ->
+            skippedKinds += kind
+            Log.w(TAG, "Bỏ qua loại $kind: ${error.javaClass.simpleName}")
+        }
     )
 
     @Volatile
@@ -86,6 +100,9 @@ class LibrarySyncManager @Inject constructor(
 
     private val _status = MutableStateFlow(restingStatus())
     override val status: StateFlow<LibrarySyncStatus> = _status.asStateFlow()
+
+    private val _report = MutableStateFlow(LibrarySyncReport())
+    override val report: StateFlow<LibrarySyncReport> = _report.asStateFlow()
 
     override val arrivedPlaces: SharedFlow<String> = kinds.listening.arrivals
 
@@ -144,13 +161,16 @@ class LibrarySyncManager @Inject constructor(
      */
     suspend fun syncNow(): Boolean = syncMutex.withLock {
         val ownerId = ownerToSync() ?: run {
+            _report.value = LibrarySyncReport()
             _status.value = restingStatus()
             return true
         }
         lastAttemptAt = System.currentTimeMillis()
+        skippedKinds.clear()
+        var isAllSent = false
         _status.value = LibrarySyncStatus.Syncing
         val isDone = try {
-            engine.sync(ownerId)
+            isAllSent = engine.sync(ownerId)
             isUnsupported = false
             isLastFailed = false
             prefs.edit { putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis()) }
@@ -167,10 +187,41 @@ class LibrarySyncManager @Inject constructor(
             isLastFailed = true
             false
         }
+        _report.value = makeReport(ownerId, isAllSent)
         _status.value = restingStatus()
         // App có thể bị tắt trước khi có mạng lại: nhờ WorkManager gửi nốt.
         if (!isDone) scheduler.retryWhenOnline()
         isDone
+    }
+
+    /**
+     * Gom những gì chưa sang được máy chủ sau một lượt đồng bộ.
+     *
+     * @param ownerId Tài khoản.
+     * @param isAllSent `true` khi lượt vừa rồi đã gửi hết, khỏi phải so lại toàn bộ dữ liệu.
+     * @return Báo cáo cho người dùng; không đọc được phần nào thì bỏ phần đó.
+     */
+    private suspend fun makeReport(ownerId: String, isAllSent: Boolean): LibrarySyncReport {
+        val skipped = skippedKinds.mapNotNullTo(mutableSetOf(), SyncDataType::of)
+        val refused = refusedItems.refusedOf(ownerId)
+        return try {
+            val waiting = if (isAllSent) emptyMap() else engine.waitingCounts(ownerId)
+            val shelf = if (refused.isEmpty()) null else books.shelf()
+            LibrarySyncReport(
+                waiting = waiting.mapNotNull { (kind, count) -> SyncDataType.of(kind)?.let { it to count } }.toMap(),
+                refused = refused.mapNotNull { item ->
+                    SyncDataType.of(item.kind)?.let {
+                        RefusedSyncItem(it, shelf?.titleOf(item.itemId), refusalOf(item.reason))
+                    }
+                }.sortedWith(compareBy({ it.type }, { it.bookTitle.orEmpty() })),
+                unreadable = skipped
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Không lập được báo cáo đồng bộ: ${error.javaClass.simpleName}")
+            LibrarySyncReport(unreadable = skipped)
+        }
     }
 
     override fun setEnabled(isEnabled: Boolean) {
@@ -286,5 +337,17 @@ class LibrarySyncManager @Inject constructor(
         const val UNSUPPORTED_RETRY_MS = 60 * 60_000L
 
         val UNSUPPORTED_CODES = setOf(404, 405)
+
+        /**
+         * Đổi lý do của máy chủ sang lý do cho người dùng.
+         *
+         * @param reason Lý do máy chủ trả về.
+         * @return Lý do tương ứng.
+         */
+        fun refusalOf(reason: String): SyncRefusal = when (reason) {
+            "too_large" -> SyncRefusal.TOO_LARGE
+            "too_many" -> SyncRefusal.TOO_MANY
+            else -> SyncRefusal.UNKNOWN
+        }
     }
 }

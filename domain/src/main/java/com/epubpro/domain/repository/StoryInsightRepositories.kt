@@ -41,6 +41,14 @@ interface ReadRangeRepository {
      * @param chapters Phần đã đọc mới.
      */
     suspend fun replace(bookId: String, chapters: List<ReadChapter>)
+
+    /**
+     * Gộp thêm phần đã đọc từ nơi khác. Chương ở cùng vị trí mà khác tên thì giữ nguyên phần trong máy.
+     *
+     * @param bookId ID sách.
+     * @param chapters Phần đã đọc cần thêm, thuộc đúng bản sách này.
+     */
+    suspend fun mergeIn(bookId: String, chapters: List<ReadChapter>)
 }
 
 /** Lịch sử hỏi đáp của từng sách, chỉ lưu trên máy. */

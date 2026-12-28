@@ -1,5 +1,8 @@
 package com.epubpro.feature.reader.tts
 
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.core.reader.tts.ReadingTrial
+import com.epubpro.core.reader.tts.ReadingSample
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.core.storage.BookVoiceProfileStore
 import kotlinx.coroutines.flow.flowOf
@@ -221,14 +224,20 @@ fun BookListeningHost(
     val latestService by rememberUpdatedState(ttsService)
     val latestSettings by rememberUpdatedState(ttsSettings)
     DisposableEffect(state) {
-        state.onPreview = { reading ->
-            if (reading.isNullOrBlank()) {
-                latestService?.stopPreview()
-            } else {
-                latestService?.speakPreview(listOf(reading.trim()), latestSettings) {}
+        state.readingTrial = object : ReadingTrial {
+            override fun listen(reading: String) {
+                latestService?.tryReading(reading.trim(), latestSettings)
+            }
+
+            override fun listen(sample: ReadingSample, preferences: ContentFilterPreferences) {
+                latestService?.tryReading(sample, preferences, state.book?.id.orEmpty(), latestSettings)
+            }
+
+            override fun end() {
+                latestService?.endReadingTrial()
             }
         }
-        onDispose { state.onPreview = null }
+        onDispose { state.readingTrial = null }
     }
 
     val book = state.book

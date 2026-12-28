@@ -86,3 +86,10 @@
 - Thư mục dữ liệu mới của app phải được khai báo trong `StorageLayout`, nếu không nó nằm ở nhóm "khác" và người dùng không dọn được.
 - Mở một `WebView` chỉ để xóa cache web lại sinh ra khoảng 4 MB, nên chỉ xóa khi cache web từ 5 MB.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/space/`
+
+### Đồng bộ: mục bị từ chối và ghép sao lưu
+- **Ngày**: 2026-12-28
+- Mục máy chủ từ chối phải giữ mốc cũ và nhớ mã băm trong `RefusedItemStore`. Đánh dấu là đã xong thì máy khác đổi sẽ ghi đè bản trên máy.
+- Khôi phục: chỉ `ShelfMatch.same` (trùng mã hoặc khóa nội dung) mới được áp phần đã đọc; `named` và `unsure` thì không.
+- **Thử trên máy**: `adb input tap` không chọn được file trong trình chọn của Android 11. Nhập sách bằng `am start -a VIEW -d content://media/external/file/<id>`; với khôi phục thì dùng activity debug tạm thay `LocalActivityResultRegistryOwner`.
+- **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/LibrarySyncEngine.kt`, `core/storage/src/main/java/com/epubpro/core/storage/backup/LibraryBackupMerge.kt`

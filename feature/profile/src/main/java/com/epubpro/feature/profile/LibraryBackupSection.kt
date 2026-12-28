@@ -2,11 +2,13 @@ package com.epubpro.feature.profile
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.res.Configuration
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,6 +30,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,12 +45,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.epubpro.core.designsystem.R
+import com.epubpro.core.designsystem.theme.EpubProTheme
 import com.epubpro.core.storage.backup.AutoBackupSettings
 import com.epubpro.core.storage.backup.LibraryAutoBackup
 import com.epubpro.core.storage.backup.LibraryBackupError
@@ -53,6 +62,8 @@ import com.epubpro.core.storage.backup.LibraryBackupState
 import com.epubpro.core.storage.backup.LibraryBackupSummary
 import com.epubpro.core.storage.backup.LibraryBackupTask
 import com.epubpro.core.storage.backup.LibraryRestoreResult
+import com.epubpro.core.storage.backup.ShelfCandidate
+import com.epubpro.core.storage.backup.UnsureBackupBook
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -381,17 +392,20 @@ private fun SaveBackupDialog(
  * Hộp thoại xem trước bản sao lưu và hỏi trước khi khôi phục.
  *
  * @param summary Tóm tắt bản sao lưu.
- * @param onConfirm Bắt đầu khôi phục; tham số là `true` nếu dùng lại cài đặt đọc.
+ * @param onConfirm Bắt đầu khôi phục; nhận `true` nếu dùng lại cài đặt đọc, và sách trên kệ đã chọn cho từng sách
+ *   trùng tên.
  * @param onDismiss Bỏ qua bản sao lưu này.
  */
 @Composable
 private fun RestoreConfirmDialog(
     summary: LibraryBackupSummary,
-    onConfirm: (Boolean) -> Unit,
+    onConfirm: (includeSettings: Boolean, choices: Map<String, String>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     var includeSettings by rememberSaveable { mutableStateOf(summary.hasSettings) }
+    // HashMap lưu được vào Bundle nên lựa chọn còn nguyên khi xoay máy.
+    var choices by rememberSaveable { mutableStateOf(HashMap<String, String>()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(text = stringResource(R.string.library_restore_dialog_title)) },
@@ -418,6 +432,25 @@ private fun RestoreConfirmDialog(
                 if (summary.missingFileCount > 0) {
                     Text(text = stringResource(R.string.library_restore_dialog_missing_format, summary.missingFileCount))
                 }
+                if (summary.unsureBooks.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.library_restore_unsure_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    summary.unsureBooks.forEach { book ->
+                        UnsureBookChoice(
+                            book = book,
+                            chosenId = choices[book.id],
+                            onChoose = { shelfId ->
+                                choices = HashMap(choices).apply {
+                                    if (shelfId == null) remove(book.id) else put(book.id, shelfId)
+                                }
+                            }
+                        )
+                    }
+                }
                 if (summary.hasSettings) {
                     CheckboxRow(
                         title = stringResource(R.string.library_restore_include_settings),
@@ -433,7 +466,7 @@ private fun RestoreConfirmDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(includeSettings) }) {
+            TextButton(onClick = { onConfirm(includeSettings, choices) }) {
                 Text(text = stringResource(R.string.library_restore_action))
             }
         },
@@ -441,6 +474,112 @@ private fun RestoreConfirmDialog(
             TextButton(onClick = onDismiss) { Text(text = stringResource(R.string.action_cancel)) }
         }
     )
+}
+
+/**
+ * Chọn cách xử lý một sách trùng tên. Mặc định không gộp, để ghi chú của bản này không lẫn sang bản kia.
+ *
+ * @param book Sách trong bản sao lưu.
+ * @param chosenId Mã sách trên kệ đang chọn để gộp, `null` khi không gộp.
+ * @param onChoose Đổi lựa chọn.
+ */
+@Composable
+private fun UnsureBookChoice(book: UnsureBackupBook, chosenId: String?, onChoose: (String?) -> Unit) {
+    val context = LocalContext.current
+    Column(modifier = Modifier.selectableGroup()) {
+        Text(
+            text = book.title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = stringResource(R.string.library_restore_unsure_in_backup) + "\n" +
+                bookSample(book.chapterCount, book.firstChapters),
+            style = MaterialTheme.typography.bodySmall
+        )
+        book.candidates.forEach { candidate ->
+            ChoiceRow(
+                title = stringResource(
+                    R.string.library_restore_unsure_merge_format,
+                    formatBackupTime(context, candidate.addedAt)
+                ),
+                hint = bookSample(candidate.chapterCount, candidate.firstChapters),
+                isChosen = chosenId == candidate.id,
+                onClick = { onChoose(candidate.id) }
+            )
+        }
+        ChoiceRow(
+            title = stringResource(
+                if (book.hasFile) R.string.library_restore_unsure_separate else R.string.library_restore_unsure_skip
+            ),
+            hint = null,
+            isChosen = chosenId == null,
+            onClick = { onChoose(null) }
+        )
+    }
+}
+
+/**
+ * Số chương và tên vài chương đầu, mỗi thứ một dòng, để so hai bản sách.
+ *
+ * @param chapterCount Số chương, `0` khi không rõ.
+ * @param firstChapters Tên vài chương đầu.
+ * @return Chữ để hiện.
+ */
+@Composable
+private fun bookSample(chapterCount: Int, firstChapters: List<String>): String = buildList {
+    if (chapterCount > 0) add(stringResource(R.string.library_restore_unsure_chapters_format, chapterCount))
+    addAll(firstChapters)
+}.joinToString("\n")
+
+/**
+ * Một lựa chọn trong nhóm; cả hàng bấm được.
+ *
+ * @param title Tên lựa chọn.
+ * @param hint Thông tin thêm, `null` nếu không có.
+ * @param isChosen `true` khi đang được chọn.
+ * @param onClick Gọi khi chọn.
+ */
+@Composable
+private fun ChoiceRow(title: String, hint: String?, isChosen: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = isChosen, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = isChosen, onClick = null)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (!hint.isNullOrEmpty()) Text(text = hint, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Xem trước việc chọn giữa hai bản trùng tên. */
+@Preview(name = "Trùng tên, sáng", widthDp = 360)
+@Preview(name = "Trùng tên, tối", widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Trùng tên, chữ 1.3x", widthDp = 360, fontScale = 1.3f)
+@Composable
+fun UnsureBookChoicePreview() {
+    EpubProTheme(darkTheme = isSystemInDarkTheme()) {
+        Surface {
+            UnsureBookChoice(
+                book = UnsureBackupBook(
+                    "cu", "Phàm Nhân Tu Tiên", 2446, listOf("Chương 1: Sơn thôn", "Chương 2: Thanh Ngưu trấn"), true,
+                    listOf(
+                        ShelfCandidate("a", 2446, 1_766_900_000_000L, listOf("Chương 1: Làng nhỏ ven núi")),
+                        ShelfCandidate("b", 1200, 1_756_900_000_000L, emptyList())
+                    )
+                ),
+                chosenId = null,
+                onChoose = {}
+            )
+        }
+    }
 }
 
 /**

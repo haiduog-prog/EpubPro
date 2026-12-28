@@ -68,16 +68,25 @@ class TtsVoiceCast(
         if (usableSource !== cast || usableVoiceKey != key) {
             usableSource = cast
             usableVoiceKey = key
-            usable = cast.filter {
-                val voice = settings.playableDialogueVoice(it.voiceId)
-                voice != null && voice in KNOWN_VOICE_IDS
-            }
+            usable = usableOf(cast, settings)
         }
         return usable
     }
 
-    private companion object {
-        val KNOWN_VOICE_IDS: Set<String> by lazy {
+    companion object {
+        /**
+         * Lọc các nhân vật có giọng đọc được với một cài đặt.
+         *
+         * @param cast Bảng nhân vật của sách.
+         * @param settings Cài đặt đọc.
+         * @return Những nhân vật dùng được.
+         */
+        fun usableOf(cast: List<CharacterVoice>, settings: TtsSettings): List<CharacterVoice> = cast.filter {
+            val voice = settings.playableDialogueVoice(it.voiceId)
+            voice != null && voice in KNOWN_VOICE_IDS
+        }
+
+        private val KNOWN_VOICE_IDS: Set<String> by lazy {
             (TtsVoiceCatalog.vieNeuVoices.map { it.id } + TtsVoiceCatalog.vieNeuTurboVoices.map { it.id }).toSet()
         }
     }

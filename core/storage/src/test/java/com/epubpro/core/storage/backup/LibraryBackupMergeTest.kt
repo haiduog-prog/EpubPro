@@ -15,6 +15,8 @@ import com.epubpro.domain.model.ListeningPlace
 import com.epubpro.domain.model.NarratorVoice
 import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
+import com.epubpro.domain.model.ReadChapter
+import com.epubpro.domain.model.ReadRange
 import com.epubpro.domain.model.ReadingProgress
 import java.text.Normalizer
 import org.json.JSONArray
@@ -23,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Kiểm tra định dạng file sao lưu và cách gộp dữ liệu đọc vào kệ sách. */
@@ -42,7 +45,13 @@ class LibraryBackupMergeTest {
             rules = listOf(AiRule("r1", AiRuleScope.BOOK, "a.epub", "x", AiRuleAction.entries.first(), "", true, 9L)),
             convertNames = listOf("张三" to "Trương Tam"),
             isConvertEnabled = true,
-            webSource = WebNovelSource("https://x.vn/1", "https://x.vn/9", null)
+            webSource = WebNovelSource("https://x.vn/1", "https://x.vn/9", null),
+            contentKey = "epub:ab12",
+            firstChapters = listOf("Chương 1", "Chương 2"),
+            readChapters = listOf(
+                ReadChapter(1, "Chương 2", listOf(ReadRange(0.0, 3.5), ReadRange(9.25, ReadRange.CHAPTER_END))),
+                ReadChapter(7, "", listOf(ReadRange.WHOLE_CHAPTER))
+            )
         )
         val backup = LibraryBackup(
             createdAt = 77L,
@@ -203,17 +212,71 @@ class LibraryBackupMergeTest {
         )
         val decomposed = java.text.Normalizer.normalize("đấu phá Thương Khung", java.text.Normalizer.Form.NFD)
 
-        val matches = matchBackupToShelf(
+        val match = matchBackupToShelf(
             listOf(
                 book("cu.epub", title = decomposed, author = "Tàm Đậu"),
                 book("a.epub", title = "Tên cũ"),
                 book("tranh.cbz", title = "Đấu phá thương khung", author = "Tàm Đậu").copy(sourceFormat = BookSourceFormat.CBZ),
                 book("la.epub", title = "Sách lạ")
-            ),
-            shelf
+            ).map { BackedUpBook(it) },
+            shelf,
+            emptyMap()
         )
 
-        assertEquals(mapOf("cu.epub" to "moi.epub", "a.epub" to "a.epub"), matches.mapValues { it.value.id })
+        assertEquals(mapOf("a.epub" to "a.epub"), match.same.mapValues { it.value.id })
+        assertEquals(mapOf("cu.epub" to "moi.epub"), match.named.mapValues { it.value.id })
+        assertTrue(match.unsure.isEmpty())
+    }
+
+    /** Trùng nội dung thì ghép dù khác tên; trùng tên mà khác nội dung, khác số chương hoặc có nhiều cuốn thì phải hỏi. */
+    @Test
+    fun differentEditionsWithOneNameAreAsked() {
+        val shelf = listOf(
+            book("x.epub", title = "Đổi tên"),
+            book("ban-khac.epub", title = "Tiên Nghịch"),
+            book("ngan.epub", title = "Cầu Ma", chapters = 10),
+            book("hai-1.epub", title = "Hai bản"),
+            book("hai-2.epub", title = "Hai bản")
+        )
+        val match = matchBackupToShelf(
+            listOf(
+                BackedUpBook(book("cu-x.epub", title = "Tên cũ"), contentKey = "k1"),
+                BackedUpBook(book("cu-tn.epub", title = "Tiên Nghịch"), contentKey = "k2"),
+                BackedUpBook(book("cu-cm.epub", title = "Cầu Ma", chapters = 50)),
+                BackedUpBook(book("cu-hai.epub", title = "Hai bản"))
+            ),
+            shelf,
+            mapOf("x.epub" to "k1", "ban-khac.epub" to "k9")
+        )
+
+        assertEquals(mapOf("cu-x.epub" to "x.epub"), match.same.mapValues { it.value.id })
+        assertTrue(match.named.isEmpty())
+        assertEquals(
+            mapOf(
+                "cu-tn.epub" to listOf("ban-khac.epub"),
+                "cu-cm.epub" to listOf("ngan.epub"),
+                "cu-hai.epub" to listOf("hai-1.epub", "hai-2.epub")
+            ),
+            match.unsure.mapValues { (_, books) -> books.map { it.id } }
+        )
+    }
+
+    /** Khoảng hỏng không được biến thành đã đọc cả chương. */
+    @Test
+    fun brokenReadRangesAreDropped() {
+        val json = JSONObject(LibraryBackupCodec.encode(LibraryBackup(1L, listOf(BackedUpBook(book("a.epub"))))))
+        json.getJSONArray("books").getJSONObject(0).put(
+            "read",
+            org.json.JSONArray(
+                """[{"chapter":1,"ranges":[["x"],[5,2],[1,4],[3,6]]},{"chapter":2,"ranges":[[]]},{"chapter":-1,"ranges":[[0]]},
+                    {"ranges":[[0]]}]"""
+            )
+        )
+
+        assertEquals(
+            listOf(ReadChapter(1, "", listOf(ReadRange(1.0, 6.0)))),
+            LibraryBackupCodec.decode(json.toString()).books.single().readChapters
+        )
     }
 
     /** Chỗ đọc trong máy mới hơn thì giữ; cũ hơn thì lấy chỗ trong bản sao lưu. */

@@ -106,10 +106,12 @@ fun ProfileScreen(
         appLockSection = { AppLockSettingsSection(manager = viewModel.appLockManager) },
         librarySyncSection = {
             val syncStatus by viewModel.librarySync.status.collectAsStateWithLifecycle()
+            val syncReport by viewModel.librarySync.report.collectAsStateWithLifecycle()
             val otherBooks by viewModel.librarySync.otherDeviceBooks.collectAsStateWithLifecycle(emptyList())
             var isOtherBooksOpen by rememberSaveable { mutableStateOf(false) }
             LibrarySyncSection(
                 status = syncStatus,
+                report = syncReport,
                 onEnabledChange = viewModel.librarySync::setEnabled,
                 onSyncNow = { viewModel.librarySync.requestSync(isUserRequest = true) },
                 onLogin = onNavigateToLogin,

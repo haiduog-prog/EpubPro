@@ -59,6 +59,7 @@ import com.epubpro.core.reader.tts.ListeningPageHold
 import com.epubpro.core.reader.tts.ParagraphTextLocator
 import com.epubpro.core.reader.tts.TtsOpenBookContract
 import com.epubpro.core.reader.tts.TtsService
+import com.epubpro.core.reader.tts.ReadingSample
 import com.epubpro.core.reader.tts.TtsTextParser
 import com.epubpro.core.reader.tts.WebParagraphAnchorMap
 import com.epubpro.core.reader.tts.WebParagraphAnchorMapper
@@ -3903,7 +3904,50 @@ class ReaderViewModel @Inject constructor(
      */
     fun previewPronunciation(text: String, ttsService: TtsService?) {
         if (text.isBlank()) return
-        ttsService?.speakPreview(listOf(text.trim()), voiceProfiles.settingsFor(bookId)) {}
+        ttsService?.tryReading(text.trim(), voiceProfiles.settingsFor(bookId))
+    }
+
+    /**
+     * Tìm câu trong chương đang mở có chứa một từ, gần chỗ đang đọc nhất.
+     *
+     * @param word Từ gốc.
+     * @return Câu tìm được, hoặc `null`.
+     */
+    suspend fun findReadingSample(word: String): ReadingSample? {
+        val state = _uiState.value
+        return withContext(Dispatchers.Default) {
+            ReadingSample.find(
+                chunks = TtsTextParser.parseHtmlToChunks(state.displayedChapterHtml),
+                word = word,
+                preferences = preferencesManager.getFilterPreferences(),
+                from = ReadRange.position(state.firstVisibleParagraphIndex, state.firstVisibleParagraphFraction)
+            )
+        }
+    }
+
+    /**
+     * Đọc thử cả câu bằng giọng của sách, trước hoặc sau khi đổi cách đọc; không lưu gì.
+     *
+     * @param sample Câu cần đọc.
+     * @param word Từ gốc.
+     * @param reading Cách đọc cần thử, `null` để đọc như hiện tại.
+     * @param isBookOnly `true` nếu cách đọc chỉ dùng cho sách đang mở.
+     * @param ttsService Service TTS đang bind.
+     */
+    fun previewReadingSample(
+        sample: ReadingSample,
+        word: String,
+        reading: String?,
+        isBookOnly: Boolean,
+        ttsService: TtsService?
+    ) {
+        val current = preferencesManager.getFilterPreferences()
+        val rules = if (reading == null) {
+            current
+        } else {
+            current.withEnabledReplaceRule(word, reading, isSpeechOnly = true, bookId = bookId.takeIf { isBookOnly })
+        }
+        ttsService?.tryReading(sample, rules, bookId, voiceProfiles.settingsFor(bookId))
     }
 
     /**

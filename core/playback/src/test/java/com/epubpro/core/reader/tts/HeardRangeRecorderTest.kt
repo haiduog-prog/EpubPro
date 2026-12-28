@@ -20,6 +20,7 @@ class HeardRangeRecorderTest {
             override suspend fun markWhole(bookId: String, chapterTitles: Map<Int, String>) = Unit
             override suspend fun get(bookId: String): Map<Int, ReadChapter> = emptyMap()
             override suspend fun replace(bookId: String, chapters: List<ReadChapter>) = Unit
+            override suspend fun mergeIn(bookId: String, chapters: List<ReadChapter>) = Unit
         },
         CoroutineScope(Dispatchers.Unconfined)
     )

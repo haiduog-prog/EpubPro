@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.MutableState
+import com.epubpro.domain.model.ContentFilterPreferences
 import com.epubpro.domain.model.TtsChunk
 
 /**
@@ -44,6 +45,27 @@ class ListeningStart(
     val paragraphFraction: Float
 )
 
+/** Nghe thử cách phát âm từ một màn đọc ở module khác. */
+interface ReadingTrial {
+    /**
+     * Đọc riêng cách phát âm đang nhập.
+     *
+     * @param reading Cách đọc.
+     */
+    fun listen(reading: String)
+
+    /**
+     * Đọc cả câu trong truyện.
+     *
+     * @param sample Câu cần đọc.
+     * @param preferences Quy tắc cần thử, không được lưu.
+     */
+    fun listen(sample: ReadingSample, preferences: ContentFilterPreferences)
+
+    /** Thôi thử và nghe tiếp sách nếu trước đó đang nghe. */
+    fun end()
+}
+
 /**
  * Nối một màn đọc với phần nghe vẽ ở module khác: màn đọc nói muốn nghe từ đâu, phần nghe lo chọn giọng và phát.
  *
@@ -66,8 +88,8 @@ class ListeningPanelState internal constructor(playerOpen: MutableState<Boolean>
     /** Khởi phát chương hiện tại từ màn đọc, dùng khi bấm Phát lại trên màn nghe lúc đã dừng hẳn. */
     var onRequestStartCurrentChapter: (() -> Unit)? = null
 
-    /** Đọc thử một cách phát âm, `null` để dừng đọc thử; phần nghe đặt khi đã gắn vào màn đọc. */
-    var onPreview: ((reading: String?) -> Unit)? = null
+    /** Đọc thử cách phát âm; phần nghe đặt khi đã gắn vào màn đọc. */
+    var readingTrial: ReadingTrial? = null
 
     /**
      * Cập nhật thông tin sách khi màn đọc tải xong hoặc đổi chương.

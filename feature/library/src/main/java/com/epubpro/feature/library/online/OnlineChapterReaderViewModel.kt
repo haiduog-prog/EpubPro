@@ -1,5 +1,10 @@
 package com.epubpro.feature.library.online
 
+import kotlinx.coroutines.withContext
+import com.epubpro.domain.model.ContentFilterPreferences
+import com.epubpro.domain.model.ReadRange
+import com.epubpro.core.reader.tts.TtsTextParser
+import com.epubpro.core.reader.tts.ReadingSample
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
@@ -357,6 +362,41 @@ class OnlineChapterReaderViewModel @Inject constructor(
                 bookId = onlineBookId.takeIf { isBookOnly }
             )
         }
+    }
+
+    /**
+     * Tìm câu trong chương đang mở có chứa một từ, gần chỗ đang đọc nhất.
+     *
+     * @param word Từ gốc.
+     * @param anchor Chỗ đang đọc.
+     * @return Câu tìm được, hoặc `null`.
+     */
+    suspend fun findReadingSample(word: String, anchor: ReadingParagraphAnchor): ReadingSample? {
+        val content = _uiState.value.content
+        return withContext(Dispatchers.Default) {
+            ReadingSample.find(
+                chunks = TtsTextParser.parsePlainTextToChunks(content),
+                word = word,
+                preferences = readerPreferencesManager.getFilterPreferences(),
+                from = ReadRange.position(anchor.index, anchor.offset)
+            )
+        }
+    }
+
+    /**
+     * Lấy bộ quy tắc để nghe thử, không lưu gì.
+     *
+     * @param word Từ gốc.
+     * @param reading Cách đọc cần thử, `null` để giữ như hiện tại.
+     * @param isBookOnly `true` nếu cách đọc chỉ dùng cho truyện này.
+     * @return Bộ quy tắc.
+     */
+    fun rulesWithReading(word: String, reading: String?, isBookOnly: Boolean): ContentFilterPreferences {
+        val current = readerPreferencesManager.getFilterPreferences()
+        reading ?: return current
+        return current.withEnabledReplaceRule(
+            word, reading, isSpeechOnly = true, bookId = onlineBookId.takeIf { isBookOnly }
+        )
     }
 
     /**

@@ -123,14 +123,17 @@ fun OnlineChapterReaderScreen(
         )
     }
     val fallbackChapterTitle = stringResource(R.string.online_chapter_format, uiState.chapterIndex)
+    val currentAnchor: () -> ReadingParagraphAnchor = {
+        paragraphLayout.measuredBounds(contentTopPaddingPx)?.let { bounds ->
+            ReadingParagraphAnchorCalculator.computeAnchor(
+                readingLine = scrollState.value + readingLineOffsetPx,
+                bounds = bounds
+            )
+        } ?: ReadingParagraphAnchor.START
+    }
     val startListeningCurrentChapter: () -> Unit = {
         if (listeningPanel != null && !uiState.isLoading && uiState.content.isNotBlank() && uiState.supportsParagraphAnchor) {
-            val anchor = paragraphLayout.measuredBounds(contentTopPaddingPx)?.let { bounds ->
-                ReadingParagraphAnchorCalculator.computeAnchor(
-                    readingLine = scrollState.value + readingLineOffsetPx,
-                    bounds = bounds
-                )
-            } ?: ReadingParagraphAnchor.START
+            val anchor = currentAnchor()
             val contentSnapshot = uiState.content
             val chapterIdx = uiState.chapterIndex - 1
             val chapterTitle = uiState.chapterTitle?.takeIf { it.isNotBlank() } ?: fallbackChapterTitle
@@ -568,10 +571,14 @@ fun OnlineChapterReaderScreen(
             initialPattern = word,
             isPronunciationOnly = true,
             onDismiss = {
-                listeningPanel?.onPreview?.invoke(null)
+                listeningPanel?.readingTrial?.end()
                 wordToRead = null
             },
-            onListen = { reading -> listeningPanel?.onPreview?.invoke(reading) },
+            onListen = { reading -> listeningPanel?.readingTrial?.listen(reading) },
+            findSample = { pattern -> viewModel.findReadingSample(pattern, currentAnchor()) },
+            onListenSample = { sample, pattern, reading, isBookOnly ->
+                listeningPanel?.readingTrial?.listen(sample, viewModel.rulesWithReading(pattern, reading, isBookOnly))
+            },
             findExisting = { pattern, _, _, isBookOnly -> viewModel.existingReading(pattern, isBookOnly) },
             onSaveRule = { pattern, reading, _, _, isBookOnly ->
                 viewModel.saveReading(pattern, reading, isBookOnly)

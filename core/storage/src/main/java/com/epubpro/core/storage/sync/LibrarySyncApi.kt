@@ -52,10 +52,15 @@ data class SyncPushDto(
     @SerializedName("changes") val changes: List<SyncChangeDto>
 )
 
-/** Kết quả của một thay đổi, cùng thứ tự với lúc gửi. */
+/**
+ * Kết quả của một thay đổi, cùng thứ tự với lúc gửi.
+ *
+ * @property reason Lý do khi bị từ chối, `null` khi được nhận.
+ */
 data class SyncResultDto(
     @SerializedName("status") val status: String,
-    @SerializedName("item") val item: SyncItemDto?
+    @SerializedName("item") val item: SyncItemDto?,
+    @SerializedName("reason") val reason: String? = null
 ) {
     companion object {
         const val SAVED = "saved"

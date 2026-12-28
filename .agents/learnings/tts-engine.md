@@ -616,3 +616,10 @@
 - Độ to tính lại trước mỗi câu và mỗi giây của hẹn giờ. Khi hẹn giờ về OFF lúc đã dừng thì không trả độ to ngay, nếu không nhạc nền đang tắt dần sẽ to lên; câu kế tiếp tự đặt lại.
 - **Đo khi thử**: cột `G db` của track 24000 Hz trong `dumpsys media.audio_flinger` cho biết độ to từng câu.
 - **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/SleepFade.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`
+
+### Nghe thử câu khi sửa cách đọc
+- **Ngày**: 2026-12-28
+- `tryReading` tạm dừng sách và phải đi kèm `endReadingTrial` khi đóng bảng. Người dùng tự bấm dừng giữa chừng thì cờ nghe tiếp bị xóa.
+- `stopPreview` luôn tăng `previewGeneration`, kể cả khi chưa có tiếng, để bỏ lần thử còn đang chuẩn bị.
+- Máy Realme (Android 11) không có giọng hệ thống dùng được; muốn thử nghe thì tải một giọng Sherpa VITS (khoảng 60 MB).
+- **Files liên quan**: `core/playback/src/main/java/com/epubpro/core/reader/tts/ReadingSample.kt`, `core/playback/src/main/java/com/epubpro/core/reader/tts/TtsService.kt`

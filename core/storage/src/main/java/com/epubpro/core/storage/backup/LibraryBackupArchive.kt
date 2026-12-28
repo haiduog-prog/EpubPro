@@ -14,6 +14,7 @@ import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.storage.sync.SyncBooks
 import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
 import com.epubpro.domain.model.BookVoiceProfile
@@ -24,6 +25,7 @@ import com.epubpro.domain.repository.AiRuleRepository
 import com.epubpro.domain.repository.BookRepository
 import com.epubpro.domain.repository.BookmarkRepository
 import com.epubpro.domain.repository.ListeningPlaceRepository
+import com.epubpro.domain.repository.ReadRangeRepository
 import com.epubpro.domain.repository.SearchRepository
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -44,6 +46,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withContext
 
 /** Máy không đủ chỗ trống để lấy lại các file sách trong bản sao lưu. */
@@ -70,7 +74,9 @@ class LibraryBackupArchive @Inject constructor(
     private val editedBooks: EditedBookStore,
     private val voiceCasts: BookVoiceCastStore,
     private val listeningPlaces: ListeningPlaceRepository,
-    private val voiceProfiles: BookVoiceProfileStore
+    private val voiceProfiles: BookVoiceProfileStore,
+    private val readRanges: ReadRangeRepository,
+    private val syncBooks: SyncBooks
 ) {
     /**
      * Tính dung lượng các file sách đang có trong máy, để người dùng biết trước file sao lưu nặng cỡ nào.
@@ -157,10 +163,20 @@ class LibraryBackupArchive @Inject constructor(
      * Tìm những sách của bản sao lưu đã có sẵn trên kệ.
      *
      * @param backup Nội dung bản sao lưu.
-     * @return Sách trên kệ theo mã sách trong bản sao lưu.
+     * @return Kết quả ghép, gồm cả những sách phải hỏi người dùng.
      */
-    internal suspend fun findOnShelf(backup: LibraryBackup): Map<String, Book> =
-        matchBackupToShelf(backup.books.map { it.book }, books.getAllBooks().first())
+    internal suspend fun findOnShelf(backup: LibraryBackup): ShelfMatch =
+        matchBackupToShelf(backup.books, books.getAllBooks().first(), syncBooks.shelf().keyByBookId)
+
+    /**
+     * Đọc tên vài chương đầu của một cuốn sách từ dữ liệu tìm kiếm.
+     *
+     * @param bookId Mã sách trên kệ.
+     * @return Các tên không trống; rỗng khi sách chưa có dữ liệu tìm kiếm hoặc là truyện tranh.
+     */
+    internal suspend fun firstChapters(bookId: String): List<String> =
+        search.readIndexedChapters(bookId, 0 until TITLE_SAMPLE_CHAPTERS).map { it.title.trim() }.toList()
+            .filter { it.isNotEmpty() }
 
     /**
      * Gộp bản sao lưu vào thư viện.
@@ -168,6 +184,8 @@ class LibraryBackupArchive @Inject constructor(
      * @param openInput Mở lại file sao lưu từ đầu.
      * @param backup Nội dung đã đọc bằng [readManifest].
      * @param includeSettings `true` để dùng lại cài đặt đọc và quy tắc lọc.
+     * @param choices Sách trên kệ người dùng đã chọn cho các sách không chắc, theo mã sách trong bản sao lưu; sách
+     *   không được chọn thì lấy lại thành sách riêng, hoặc bỏ qua khi không kèm file.
      * @param onProgress Nhận số file sách đã lấy lại và tổng số file cần lấy.
      * @return Kết quả khôi phục.
      * @throws NotEnoughSpaceException Khi máy không đủ chỗ cho các file sách; lúc này chưa có gì thay đổi.
@@ -177,9 +195,14 @@ class LibraryBackupArchive @Inject constructor(
         openInput: () -> InputStream,
         backup: LibraryBackup,
         includeSettings: Boolean,
+        choices: Map<String, String> = emptyMap(),
         onProgress: (done: Int, total: Int) -> Unit
     ): LibraryRestoreResult {
-        val onShelf = findOnShelf(backup)
+        val match = findOnShelf(backup)
+        val chosen = match.unsure.mapNotNull { (id, candidates) ->
+            candidates.firstOrNull { it.id == choices[id] }?.let { id to it }
+        }
+        val onShelf = match.same + match.named + chosen
         val missing = backup.books.filter { it.book.id !in onShelf }
         val toExtract = missing.filter { it.fileEntry != null }.associateBy { it.fileEntry.orEmpty() }
         val neededBytes = toExtract.values.sumOf { it.fileSize }
@@ -190,7 +213,10 @@ class LibraryBackupArchive @Inject constructor(
         var restoredPlaces = 0
         val settings = backup.contentFilter.takeIf { includeSettings }
         backup.books.forEach { item ->
-            onShelf[item.book.id]?.let { restoredPlaces += mergeReadingData(item, it, false, settings) }
+            onShelf[item.book.id]?.let {
+                restoredPlaces += mergeReadingData(item, it, false, settings)
+                if (item.book.id in match.same) restoreReadChapters(item, it)
+            }
         }
         backup.globalRules.filterNot { rule ->
             aiRules.getRulesForBook("").any { it.scope == AiRuleScope.GLOBAL && it.source == rule.source }
@@ -210,6 +236,7 @@ class LibraryBackupArchive @Inject constructor(
             onProgress(0, toExtract.size)
             extractBooks(openInput, toExtract) { item, book ->
                 restoredPlaces += mergeReadingData(item, book, true, settings)
+                restoreReadChapters(item, book)
                 added += item.book.id
                 onProgress(added.size, toExtract.size)
             }
@@ -250,6 +277,7 @@ class LibraryBackupArchive @Inject constructor(
         val voices = voiceProfiles.profiles.value
         val filter = readerPreferences.getFilterPreferences()
         val pronunciations = filter.rules.filter { it.bookId != null }.groupBy({ it.bookId }, { it.copy(bookId = null) })
+        val keys = syncBooks.shelf().keyByBookId
         val items = books.getAllBooks().first().mapIndexed { index, book ->
             val file = File(book.filePath).takeIf { includeFiles && it.isFile }
             val cover = book.coverPath?.let(::File)?.takeIf { includeFiles && it.isFile && it.length() <= MAX_COVER_BYTES }
@@ -270,7 +298,10 @@ class LibraryBackupArchive @Inject constructor(
                 voiceCast = voiceCasts.read(book.id),
                 listening = places[book.id],
                 voice = voices[book.id],
-                pronunciations = pronunciations[book.id].orEmpty()
+                pronunciations = pronunciations[book.id].orEmpty(),
+                contentKey = keys[book.id],
+                firstChapters = firstChapters(book.id),
+                readChapters = readRanges.get(book.id).values.toList()
             )
         }
         return LibraryBackup(
@@ -425,6 +456,19 @@ class LibraryBackupArchive @Inject constructor(
     }
 
     /**
+     * Thêm phần đã đọc trong bản sao lưu. Chỉ gọi khi chắc là cùng một bản sách: áp nhầm bản thì phần hỏi đáp sẽ lấy cả
+     * chữ người dùng chưa đọc.
+     *
+     * @param item Sách trong bản sao lưu.
+     * @param target Sách trên kệ.
+     */
+    private suspend fun restoreReadChapters(item: BackedUpBook, target: Book) {
+        val chapterCount = target.totalChapters.takeIf { it > 0 } ?: Int.MAX_VALUE
+        val chapters = item.readChapters.filter { it.chapterIndex < chapterCount }
+        if (chapters.isNotEmpty()) readRanges.mergeIn(target.id, chapters)
+    }
+
+    /**
      * Lấy lại giọng riêng của sách nếu máy này chưa chọn giọng riêng cho sách đó.
      *
      * @param bookId Mã sách ở máy này.
@@ -535,6 +579,7 @@ class LibraryBackupArchive @Inject constructor(
 
     internal companion object {
         const val MANIFEST_ENTRY = "library.json"
+        private const val TITLE_SAMPLE_CHAPTERS = 3
         private const val COPY_BUFFER_BYTES = 64 * 1024
         private const val MAX_MANIFEST_BYTES = 64 * 1024 * 1024
         private const val MAX_COVER_BYTES = 10 * 1024 * 1024

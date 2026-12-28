@@ -40,6 +40,16 @@ class SyncShelf(val keyByBookId: Map<String, String>, books: List<Book>) {
         OnlineBookId.novelIdOrNull(bookId)?.let(SyncBooks::novelKey) ?: keyByBookId[bookId]
 
     /**
+     * Tìm tên sách của một mục đồng bộ.
+     *
+     * @param itemId Mã mục: đúng khóa sách, hoặc khóa sách rồi tới `/` và phần riêng của mục.
+     * @return Tên sách, `null` khi mục dùng chung cho mọi sách hoặc sách không có trên kệ.
+     */
+    fun titleOf(itemId: String): String? = booksByKey.entries
+        .firstOrNull { (key, _) -> itemId == key || itemId.startsWith("$key/") }
+        ?.value?.first()?.title
+
+    /**
      * Tìm mọi ID trên máy này của một khóa: sách trên kệ và phiên nghe online của cùng truyện.
      *
      * @param key Khóa chung.

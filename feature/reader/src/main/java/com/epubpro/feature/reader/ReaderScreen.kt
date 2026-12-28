@@ -807,11 +807,15 @@ fun ReaderScreen(
             ReplaceTextBottomSheet(
                 initialPattern = pattern,
                 onDismiss = {
-                    ttsService?.stopPreview()
+                    ttsService?.endReadingTrial()
                     viewModel.dismissReplaceTextBottomSheet()
                 },
                 onListen = { reading -> viewModel.previewPronunciation(reading, ttsService) },
                 findExisting = viewModel::existingReplaceRule,
+                findSample = viewModel::findReadingSample,
+                onListenSample = { sample, word, reading, isBookOnly ->
+                    viewModel.previewReadingSample(sample, word, reading, isBookOnly, ttsService)
+                },
                 onSaveRule = { targetPattern, replacement, isRegex, isSpeechOnly, isBookOnly ->
                     viewModel.saveReplaceRule(targetPattern, replacement, isRegex, isSpeechOnly, isBookOnly)
                     Toast.makeText(

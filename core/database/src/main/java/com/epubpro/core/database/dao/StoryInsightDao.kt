@@ -70,6 +70,18 @@ interface StoryInsightDao {
     }
 
     /**
+     * Sửa phần đã đọc của nhiều chương trong một giao dịch.
+     *
+     * @param bookId ID sách; không còn trên kệ thì không ghi.
+     * @param change Tính các dòng cần ghi từ các dòng đang có.
+     */
+    @Transaction
+    suspend fun updateReadRanges(bookId: String, change: (List<ReadRangeEntity>) -> List<ReadRangeEntity>) {
+        if (!hasBook(bookId)) return
+        change(getReadRanges(bookId)).takeIf { it.isNotEmpty() }?.let { saveReadRanges(it) }
+    }
+
+    /**
      * Thay toàn bộ phần đã đọc của sách trong một giao dịch.
      *
      * @param bookId ID sách; không còn trên kệ thì không ghi.

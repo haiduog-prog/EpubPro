@@ -26,6 +26,35 @@ interface SyncCursorStore {
 }
 
 /**
+ * Một bản trên máy bị máy chủ từ chối.
+ *
+ * @property kind Loại dữ liệu.
+ * @property itemId Mã mục.
+ * @property reason Lý do máy chủ trả về, rỗng khi không rõ.
+ * @property valueHash Mã băm của đúng bản bị từ chối; người dùng sửa thành bản khác thì được gửi lại.
+ */
+internal data class RefusedItem(val kind: String, val itemId: String, val reason: String, val valueHash: String)
+
+/** Nơi nhớ các bản bị từ chối, để không gửi lặp và để báo cho người dùng. */
+internal interface RefusedItemStore {
+    /**
+     * Đọc các bản bị từ chối.
+     *
+     * @param ownerId Tài khoản.
+     * @return Các bản đang nhớ.
+     */
+    fun refusedOf(ownerId: String): Set<RefusedItem>
+
+    /**
+     * Ghi đè các bản bị từ chối.
+     *
+     * @param ownerId Tài khoản.
+     * @param items Các bản cần nhớ.
+     */
+    fun saveRefused(ownerId: String, items: Set<RefusedItem>)
+}
+
+/**
  * So dữ liệu trên máy với sổ đồng bộ để biết bên nào đã đổi, rồi kéo, gộp và gửi.
  *
  * Không có hàng đợi thay đổi: dữ liệu hiện tại khác bản ghi trong sổ nghĩa là có việc phải gửi. Nhờ vậy mọi nơi ghi dữ
@@ -35,6 +64,7 @@ interface SyncCursorStore {
  * @param api API của máy chủ.
  * @param kinds Các loại dữ liệu được đồng bộ.
  * @param cursors Nơi giữ con trỏ.
+ * @param refused Nơi nhớ các bản bị máy chủ từ chối.
  * @param deviceId Mã của máy này.
  * @param deviceName Tên máy hiện cho người dùng ở máy khác.
  * @param onKindSkipped Báo một loại không đọc hay ghi được trên máy; các loại khác vẫn chạy.
@@ -44,6 +74,7 @@ internal class LibrarySyncEngine(
     private val api: LibrarySyncApi,
     private val kinds: List<SyncKind>,
     private val cursors: SyncCursorStore,
+    private val refused: RefusedItemStore,
     private val deviceId: String,
     private val deviceName: String,
     private val onKindSkipped: (kind: String, error: Exception) -> Unit = { _, _ -> }
@@ -52,17 +83,37 @@ internal class LibrarySyncEngine(
      * Đồng bộ hết mọi loại với máy chủ.
      *
      * @param ownerId Tài khoản đang đăng nhập.
+     * @return `false` khi máy khác ghi liên tục nên còn mục phải để lần sau gửi.
      * @throws Exception Khi không tới được máy chủ. Phần đã xong vẫn được giữ, lần sau làm tiếp.
      */
-    suspend fun sync(ownerId: String) {
+    suspend fun sync(ownerId: String): Boolean {
         pull(ownerId)
+        var isAllSent = true
         kinds.forEach { kind ->
             guarded(kind) {
                 // Máy khác có thể vừa ghi trong lúc gửi: gộp rồi gửi lại, quá vài lượt thì để lần sau.
+                var isKindSent = false
                 for (round in 0 until MAX_ROUNDS) {
                     applyIncoming(ownerId, kind)
-                    if (!push(ownerId, kind)) break
+                    isKindSent = !push(ownerId, kind)
+                    if (isKindSent) break
                 }
+                isAllSent = isAllSent && isKindSent
+            }
+        }
+        return isAllSent
+    }
+
+    /**
+     * Đếm các mục đang chờ gửi, không dùng mạng. Bản đã bị từ chối không tính là đang chờ.
+     *
+     * @param ownerId Tài khoản.
+     * @return Số mục theo tên loại, chỉ gồm loại có mục đang chờ.
+     */
+    suspend fun waitingCounts(ownerId: String): Map<String, Int> = buildMap {
+        kinds.forEach { kind ->
+            guarded(kind) {
+                localChanges(ownerId, kind).count { it.needsSending }.takeIf { it > 0 }?.let { put(kind.name, it) }
             }
         }
     }
@@ -196,7 +247,10 @@ internal class LibrarySyncEngine(
      */
     private suspend fun push(ownerId: String, kind: SyncKind): Boolean {
         val changes = localChanges(ownerId, kind)
-        dao.saveItems(changes.filterNot { it.needsSending }.map { it.row })
+        dao.saveItems(changes.filterNot { it.needsSending || it.isRefused }.map { it.row })
+        // Bản từng bị từ chối mà đã được sửa hoặc xóa thì không còn gì để báo.
+        val stillRefused = changes.filter { it.isRefused }.mapTo(HashSet()) { it.row.itemId }
+        updateRefused(ownerId) { known -> known.filterTo(HashSet()) { it.kind != kind.name || it.itemId in stillRefused } }
         var hasConflict = false
         changes.filter { it.needsSending }.chunked(MAX_CHANGES_PER_PUSH).forEach { batch ->
             // Ghi trước khi gửi: mất trả lời thì lần kéo sau vẫn nhận ra đây là bản của mình.
@@ -205,9 +259,25 @@ internal class LibrarySyncEngine(
             val results = overNetwork { api.push(syncPushBody(body)) }.results
             check(results.size == batch.size) { "Máy chủ trả ${results.size} kết quả cho ${batch.size} thay đổi" }
             dao.saveItems(batch.zip(results) { change, result -> change.finished(result) })
+            val refusedNow = batch.zip(results).filter { (_, result) -> result.isRefused }.map { (change, result) ->
+                RefusedItem(kind.name, change.row.itemId, result.reason.orEmpty(), hashOf(change.value))
+            }
+            if (refusedNow.isNotEmpty()) updateRefused(ownerId) { it + refusedNow }
             hasConflict = hasConflict || results.any { it.status == SyncResultDto.CONFLICT }
         }
         return hasConflict
+    }
+
+    /**
+     * Sửa danh sách bản bị từ chối, chỉ ghi khi có đổi.
+     *
+     * @param ownerId Tài khoản.
+     * @param change Tính danh sách mới từ danh sách đang có.
+     */
+    private fun updateRefused(ownerId: String, change: (Set<RefusedItem>) -> Set<RefusedItem>) {
+        val before = refused.refusedOf(ownerId)
+        val after = change(before)
+        if (after != before) refused.saveRefused(ownerId, after)
     }
 
     /**
@@ -220,6 +290,8 @@ internal class LibrarySyncEngine(
     private suspend fun localChanges(ownerId: String, kind: SyncKind): List<LocalChange> {
         val rows = dao.items(ownerId, kind.name).associateBy { it.itemId }
         val local = kind.read()
+        val refusedHashes = refused.refusedOf(ownerId).filter { it.kind == kind.name }
+            .associate { it.itemId to it.valueHash }
         return (local.values.keys + rows.keys).mapNotNull { itemId ->
             val row = rows[itemId]
             val value = local.values[itemId]
@@ -232,6 +304,8 @@ internal class LibrarySyncEngine(
                 // Mất trên máy mà không phải do người dùng xóa: lần sau lấy lại từ máy chủ.
                 value == null && !kind.sendsDeletions ->
                     LocalChange(row.copy(isApplied = false, localValue = null), value = null, needsSending = false)
+                refusedHashes[itemId] == hashOf(value) ->
+                    LocalChange(row, value, needsSending = false, isRefused = true)
                 else -> LocalChange(row, value, needsSending = true)
             }
         }
@@ -259,9 +333,15 @@ internal class LibrarySyncEngine(
      *
      * @property row Dòng trong sổ.
      * @property value Nội dung trên máy, `null` khi đã xóa.
-     * @property needsSending `false` khi chỉ cần ghi lại [row].
+     * @property needsSending `false` khi không phải gửi: chỉ cần ghi lại [row], hoặc máy chủ đã từ chối đúng bản này.
+     * @property isRefused `true` khi máy chủ đã từ chối đúng bản này.
      */
-    private class LocalChange(val row: SyncItemEntity, val value: JsonObject?, val needsSending: Boolean) {
+    private class LocalChange(
+        val row: SyncItemEntity,
+        val value: JsonObject?,
+        val needsSending: Boolean,
+        val isRefused: Boolean = false
+    ) {
         /**
          * Đổi sang dạng gửi đi.
          *
@@ -273,7 +353,8 @@ internal class LibrarySyncEngine(
          * Tính dòng sổ sau khi máy chủ trả lời.
          *
          * @param result Kết quả của thay đổi này.
-         * @return Dòng cần ghi. Bản bị từ chối coi như đã xong để không gửi mãi; sửa tiếp thì mới gửi lại.
+         * @return Dòng cần ghi. Bản bị từ chối giữ mốc của lần đồng bộ trước: máy khác đổi mục này thì hai bản vẫn
+         *   được gộp, thay vì bản trên máy bị coi là chưa đổi rồi bị ghi đè.
          */
         fun finished(result: SyncResultDto): SyncItemEntity {
             val item = result.item
@@ -289,7 +370,7 @@ internal class LibrarySyncEngine(
                     sendingValue = null,
                     isApplied = false
                 )
-                else -> row.settled(value)
+                else -> row.copy(sendingValue = null)
             }
         }
     }
@@ -324,6 +405,18 @@ internal class LibrarySyncEngine(
          * @return Nội dung.
          */
         fun parse(json: String?): JsonObject? = json?.let(JsonParser::parseString) as? JsonObject
+
+        /** `true` khi máy chủ không nhận thay đổi này và gửi lại y nguyên cũng vô ích. */
+        val SyncResultDto.isRefused: Boolean
+            get() = status != SyncResultDto.SAVED && status != SyncResultDto.CONFLICT
+
+        /**
+         * Tính mã băm để nhận ra đúng một bản nội dung.
+         *
+         * @param value Nội dung, `null` là lệnh xóa.
+         * @return Mã băm.
+         */
+        fun hashOf(value: JsonObject?): String = SyncBooks.sha256(value?.toString() ?: JSON_NULL)
 
         /**
          * Đánh dấu một dòng đã khớp giữa máy và máy chủ.

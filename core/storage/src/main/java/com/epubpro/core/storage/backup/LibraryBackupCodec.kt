@@ -16,6 +16,8 @@ import com.epubpro.domain.model.ContentFilterRule
 import com.epubpro.domain.model.Highlight
 import com.epubpro.domain.model.ListeningPlace
 import com.epubpro.domain.model.OnlineBookId
+import com.epubpro.domain.model.ReadChapter
+import com.epubpro.domain.model.ReadRange
 import com.epubpro.domain.model.ReadingProgress
 import org.json.JSONArray
 import org.json.JSONException
@@ -78,6 +80,9 @@ internal data class OnlineListening(
  * @property voice Giọng đọc riêng của sách.
  * @property pronunciations Cách phát âm riêng của sách; `bookId` của từng quy tắc để trống vì mã sách ở máy mới có
  *   thể khác.
+ * @property contentKey Khóa nhận ra cùng một bản sách trên các máy; `null` khi không tính được hoặc bản sao lưu cũ.
+ * @property firstChapters Tên vài chương đầu, để người dùng phân biệt hai bản trùng tên.
+ * @property readChapters Phần đã đọc, đã nghe của từng chương.
  */
 internal data class BackedUpBook(
     val book: Book,
@@ -96,7 +101,10 @@ internal data class BackedUpBook(
     val voiceCast: List<CharacterVoice> = emptyList(),
     val listening: ListeningPlace? = null,
     val voice: BookVoiceProfile? = null,
-    val pronunciations: List<ContentFilterRule> = emptyList()
+    val pronunciations: List<ContentFilterRule> = emptyList(),
+    val contentKey: String? = null,
+    val firstChapters: List<String> = emptyList(),
+    val readChapters: List<ReadChapter> = emptyList()
 )
 
 /** File được chọn không phải bản sao lưu của ứng dụng, hoặc đã hỏng. */
@@ -211,6 +219,9 @@ internal object LibraryBackupCodec {
             .putOpt("voice", item.voice?.let(BookVoiceProfileStore::encode))
             // Để cạnh sách chứ không chung với "filter": bản ứng dụng cũ sẽ bỏ qua thay vì áp cho mọi sách.
             .put("pronunciations", item.pronunciations.toJsonArray(::encodeFilterRule))
+            .putOpt("key", item.contentKey)
+            .put("firstChapters", JSONArray(item.firstChapters))
+            .put("read", item.readChapters.toJsonArray(::encodeReadChapter))
     }
 
     /**
@@ -252,8 +263,43 @@ internal object LibraryBackupCodec {
             listening = json.optJSONObject("listening")?.let { decodeListening(it, id) },
             voice = json.optJSONObject("voice")?.let(BookVoiceProfileStore::decode),
             pronunciations = json.optJSONArray("pronunciations").mapObjects(::decodeFilterRule)
-                .filter { it.isSpeechOnly }
+                .filter { it.isSpeechOnly },
+            contentKey = json.stringOrNull("key"),
+            firstChapters = json.optJSONArray("firstChapters").let { titles ->
+                List(titles?.length() ?: 0) { titles?.optString(it).orEmpty() }.filter { it.isNotBlank() }
+            },
+            readChapters = json.optJSONArray("read").mapObjects(::decodeReadChapter)
         )
+    }
+
+    /** Ghi phần đã đọc của một chương; khoảng chỉ có một số nghĩa là đọc từ đó tới hết chương. */
+    private fun encodeReadChapter(chapter: ReadChapter) = JSONObject()
+        .put("chapter", chapter.chapterIndex)
+        .put("title", chapter.chapterTitle)
+        .put("ranges", JSONArray().apply {
+            chapter.ranges.forEach { range ->
+                put(JSONArray().put(range.start).apply { if (range.end < ReadRange.CHAPTER_END) put(range.end) })
+            }
+        })
+
+    /**
+     * Đọc phần đã đọc của một chương; khoảng hỏng bị bỏ để không coi nhầm phần chưa đọc là đã đọc.
+     *
+     * @param json Object JSON.
+     * @return Phần đã đọc, hoặc `null` khi không còn khoảng nào dùng được.
+     * @throws JSONException Khi thiếu số chương.
+     */
+    private fun decodeReadChapter(json: JSONObject): ReadChapter? {
+        val saved = json.optJSONArray("ranges") ?: return null
+        val ranges = (0 until saved.length()).mapNotNull { index ->
+            val pair = saved.optJSONArray(index) ?: return@mapNotNull null
+            val start = pair.optDouble(0)
+            val end = if (pair.length() == 1) ReadRange.CHAPTER_END else pair.optDouble(1)
+            // So sánh với NaN luôn sai nên số hỏng cũng bị loại ở đây.
+            ReadRange(start, end).takeIf { start >= 0.0 && end > start }
+        }.fold(emptyList(), ReadChapter::merge)
+        return ReadChapter(json.getInt("chapter"), json.optString("title"), ranges)
+            .takeIf { it.chapterIndex >= 0 && ranges.isNotEmpty() }
     }
 
     /**

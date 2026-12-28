@@ -46,16 +46,46 @@ enum class LibraryBackupError {
 }
 
 /**
+ * Một cuốn trên kệ có thể là sách trong bản sao lưu.
+ *
+ * @property id Mã sách trên kệ.
+ * @property chapterCount Số chương, `0` khi không rõ.
+ * @property addedAt Lúc thêm vào kệ (mili-giây).
+ * @property firstChapters Tên vài chương đầu.
+ */
+data class ShelfCandidate(val id: String, val chapterCount: Int, val addedAt: Long, val firstChapters: List<String>)
+
+/**
+ * Sách trong bản sao lưu trùng tên với sách trên kệ nhưng có thể là bản khác.
+ *
+ * @property id Mã sách trong bản sao lưu.
+ * @property title Tên sách.
+ * @property chapterCount Số chương, `0` khi không rõ.
+ * @property firstChapters Tên vài chương đầu; rỗng với bản sao lưu cũ.
+ * @property hasFile `true` khi có thể lấy lại thành sách riêng.
+ * @property candidates Các cuốn trùng tên trên kệ.
+ */
+data class UnsureBackupBook(
+    val id: String,
+    val title: String,
+    val chapterCount: Int,
+    val firstChapters: List<String>,
+    val hasFile: Boolean,
+    val candidates: List<ShelfCandidate>
+)
+
+/**
  * Tóm tắt bản sao lưu để người dùng xem trước khi khôi phục.
  *
  * @property createdAt Thời điểm sao lưu (mili-giây).
  * @property bookCount Số sách trong bản sao lưu.
  * @property bookmarkCount Số dấu trang.
  * @property highlightCount Số đoạn tô màu.
- * @property onShelfCount Số sách đã có sẵn trên kệ.
+ * @property onShelfCount Số sách đã có sẵn trên kệ và ghép được ngay.
  * @property restorableCount Số sách sẽ được lấy lại từ file.
  * @property missingFileCount Số sách không có trên kệ và bản sao lưu cũng không kèm file.
  * @property hasSettings `true` nếu có cài đặt đọc, quy tắc lọc, giọng hoặc cách phát âm riêng của sách.
+ * @property unsureBooks Các sách trùng tên cần người dùng chọn; không tính trong ba số đếm sách ở trên.
  */
 data class LibraryBackupSummary(
     val createdAt: Long,
@@ -65,7 +95,8 @@ data class LibraryBackupSummary(
     val onShelfCount: Int,
     val restorableCount: Int,
     val missingFileCount: Int,
-    val hasSettings: Boolean
+    val hasSettings: Boolean,
+    val unsureBooks: List<UnsureBackupBook> = emptyList()
 )
 
 /** Trạng thái sao lưu và khôi phục thư viện. */
@@ -210,8 +241,9 @@ class LibraryBackupManager internal constructor(
      */
     fun open(uri: Uri) = start(LibraryBackupTask.READ) {
         val backup = archive.readManifest(documents.openInput(uri))
-        val onShelf = archive.findOnShelf(backup)
-        val missing = backup.books.filter { it.book.id !in onShelf }
+        val match = archive.findOnShelf(backup)
+        val onShelf = match.same + match.named
+        val missing = backup.books.filter { it.book.id !in onShelf && it.book.id !in match.unsure }
         pending = uri to backup
         LibraryBackupState.ReadyToRestore(
             LibraryBackupSummary(
@@ -224,7 +256,21 @@ class LibraryBackupManager internal constructor(
                 missingFileCount = missing.count { it.fileEntry == null },
                 hasSettings = backup.readerSettings != null || backup.contentFilter.rules.isNotEmpty() ||
                     backup.books.any { it.voice != null || it.pronunciations.isNotEmpty() } ||
-                    backup.onlineListening.any { it.voice != null || it.pronunciations.isNotEmpty() }
+                    backup.onlineListening.any { it.voice != null || it.pronunciations.isNotEmpty() },
+                unsureBooks = backup.books.mapNotNull { item ->
+                    match.unsure[item.book.id]?.let { candidates ->
+                        UnsureBackupBook(
+                            id = item.book.id,
+                            title = item.book.title,
+                            chapterCount = item.book.totalChapters,
+                            firstChapters = item.firstChapters,
+                            hasFile = item.fileEntry != null,
+                            candidates = candidates.map {
+                                ShelfCandidate(it.id, it.totalChapters, it.addedAt, archive.firstChapters(it.id))
+                            }
+                        )
+                    }
+                }
             )
         )
     }
@@ -233,11 +279,12 @@ class LibraryBackupManager internal constructor(
      * Khôi phục bản sao lưu vừa đọc bằng [open].
      *
      * @param includeSettings `true` để dùng lại cài đặt đọc và quy tắc lọc.
+     * @param choices Sách trên kệ đã chọn cho từng [UnsureBackupBook], theo mã sách trong bản sao lưu.
      */
-    fun restore(includeSettings: Boolean) {
+    fun restore(includeSettings: Boolean, choices: Map<String, String> = emptyMap()) {
         val (uri, backup) = pending ?: return
         start(LibraryBackupTask.RESTORE) {
-            val result = archive.restore({ documents.openInput(uri) }, backup, includeSettings) { done, total ->
+            val result = archive.restore({ documents.openInput(uri) }, backup, includeSettings, choices) { done, total ->
                 _state.value = LibraryBackupState.Working(LibraryBackupTask.RESTORE, done, total)
             }
             LibraryBackupState.Restored(result)
