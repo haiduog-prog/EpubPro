@@ -2,6 +2,7 @@ package com.epubpro.core.storage.sync
 
 import com.epubpro.core.database.dao.LibrarySyncDao
 import com.epubpro.core.database.entity.SyncItemEntity
+import com.epubpro.core.storage.network.SessionOwner
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
@@ -67,6 +68,8 @@ internal interface RefusedItemStore {
  * @param refused Nơi nhớ các bản bị máy chủ từ chối.
  * @param deviceId Mã của máy này.
  * @param deviceName Tên máy hiện cho người dùng ở máy khác.
+ * @param isCurrentOwner Cho biết máy còn được đồng bộ dưới tên tài khoản này không; hỏi lại quanh mỗi lần dùng mạng và
+ *   trước mỗi lần đưa dữ liệu nhận được vào máy.
  * @param onKindSkipped Báo một loại không đọc hay ghi được trên máy; các loại khác vẫn chạy.
  */
 internal class LibrarySyncEngine(
@@ -77,6 +80,7 @@ internal class LibrarySyncEngine(
     private val refused: RefusedItemStore,
     private val deviceId: String,
     private val deviceName: String,
+    private val isCurrentOwner: (ownerId: String) -> Boolean = { true },
     private val onKindSkipped: (kind: String, error: Exception) -> Unit = { _, _ -> }
 ) {
     /**
@@ -84,6 +88,7 @@ internal class LibrarySyncEngine(
      *
      * @param ownerId Tài khoản đang đăng nhập.
      * @return `false` khi máy khác ghi liên tục nên còn mục phải để lần sau gửi.
+     * @throws OwnerChangedException Khi máy sang tài khoản khác giữa chừng.
      * @throws Exception Khi không tới được máy chủ. Phần đã xong vẫn được giữ, lần sau làm tiếp.
      */
     suspend fun sync(ownerId: String): Boolean {
@@ -157,7 +162,7 @@ internal class LibrarySyncEngine(
      */
     private suspend fun pull(ownerId: String) {
         do {
-            val page = overNetwork { api.pull(cursors.cursorOf(ownerId)) }
+            val page = overNetwork(ownerId) { api.pull(cursors.cursorOf(ownerId), it) }
             dao.saveItems(page.items.mapNotNull { received(ownerId, it) })
             cursors.saveCursor(ownerId, page.cursor)
         } while (page.hasMore)
@@ -171,7 +176,7 @@ internal class LibrarySyncEngine(
      * @return Dòng cần ghi, `null` khi sổ đã có đúng bản đó.
      */
     private suspend fun received(ownerId: String, item: SyncItemDto): SyncItemEntity? {
-        val known = dao.item(ownerId, item.kind, item.itemId)
+        val known = dao.item(ownerId, item.kind, item.itemId)?.withTrueBase()
         val value = item.value
         if (known != null && known.version == item.version && parse(known.remoteValue) == value) return null
         // Lần gửi trước của chính máy này đã tới nơi mà không nhận được trả lời.
@@ -195,7 +200,7 @@ internal class LibrarySyncEngine(
      * @param kind Loại dữ liệu.
      */
     private suspend fun applyIncoming(ownerId: String, kind: SyncKind) {
-        val rows = dao.items(ownerId, kind.name)
+        val rows = dao.items(ownerId, kind.name).map { it.withTrueBase() }
         val local = kind.read()
         val gone = rows.filter { it.isApplied && !local.covers(it.itemId) }
         dao.saveItems(gone.map { it.copy(isApplied = false, localValue = null, sendingValue = null) })
@@ -203,6 +208,7 @@ internal class LibrarySyncEngine(
         val taken = mutableListOf<SyncItemEntity>()
         for (row in rows) {
             if (row.isApplied || !local.covers(row.itemId)) continue
+            ensureOwner(ownerId)
             val remote = parse(row.remoteValue)
             val current = local.values[row.itemId]
             val base = parse(row.localValue)
@@ -254,9 +260,10 @@ internal class LibrarySyncEngine(
         var hasConflict = false
         changes.filter { it.needsSending }.chunked(MAX_CHANGES_PER_PUSH).forEach { batch ->
             // Ghi trước khi gửi: mất trả lời thì lần kéo sau vẫn nhận ra đây là bản của mình.
+            ensureOwner(ownerId)
             dao.saveItems(batch.map { it.row.copy(sendingValue = it.value?.toString() ?: JSON_NULL) })
             val body = SyncPushDto(deviceId, deviceName, batch.map { it.toDto() })
-            val results = overNetwork { api.push(syncPushBody(body)) }.results
+            val results = overNetwork(ownerId) { api.push(syncPushBody(body), it) }.results
             check(results.size == batch.size) { "Máy chủ trả ${results.size} kết quả cho ${batch.size} thay đổi" }
             dao.saveItems(batch.zip(results) { change, result -> change.finished(result) })
             val refusedNow = batch.zip(results).filter { (_, result) -> result.isRefused }.map { (change, result) ->
@@ -288,25 +295,27 @@ internal class LibrarySyncEngine(
      * @return Các thay đổi, gồm cả thay đổi chỉ cần sửa sổ mà không phải gửi.
      */
     private suspend fun localChanges(ownerId: String, kind: SyncKind): List<LocalChange> {
-        val rows = dao.items(ownerId, kind.name).associateBy { it.itemId }
+        val rows = dao.items(ownerId, kind.name).associate { it.itemId to it.withTrueBase() }
         val local = kind.read()
         val refusedHashes = refused.refusedOf(ownerId).filter { it.kind == kind.name }
             .associate { it.itemId to it.valueHash }
         return (local.values.keys + rows.keys).mapNotNull { itemId ->
             val row = rows[itemId]
-            val value = local.values[itemId]
+            val current = local.values[itemId]
+            val remote = parse(row?.remoteValue)
+            val value = current?.let { kind.completeForSending(it, remote) }
             when {
                 !local.covers(itemId) || row?.isApplied == false -> null
-                row == null -> LocalChange(newRow(ownerId, kind, itemId), value, needsSending = true)
-                value == parse(row.localValue) -> null
-                value == parse(row.remoteValue) ->
-                    LocalChange(row.settled(localValue = value), value, needsSending = false)
+                row == null -> LocalChange(newRow(ownerId, kind, itemId), current, value, needsSending = true)
+                current == parse(row.localValue) -> null
+                value == remote ->
+                    LocalChange(row.settled(localValue = current), current, value, needsSending = false)
                 // Mất trên máy mà không phải do người dùng xóa: lần sau lấy lại từ máy chủ.
                 value == null && !kind.sendsDeletions ->
-                    LocalChange(row.copy(isApplied = false, localValue = null), value = null, needsSending = false)
+                    LocalChange(row.copy(isApplied = false, localValue = null), null, null, needsSending = false)
                 refusedHashes[itemId] == hashOf(value) ->
-                    LocalChange(row, value, needsSending = false, isRefused = true)
-                else -> LocalChange(row, value, needsSending = true)
+                    LocalChange(row, current, value, needsSending = false, isRefused = true)
+                else -> LocalChange(row, current, value, needsSending = true)
             }
         }
     }
@@ -332,12 +341,15 @@ internal class LibrarySyncEngine(
      * Một mục trên máy khác với sổ.
      *
      * @property row Dòng trong sổ.
-     * @property value Nội dung trên máy, `null` khi đã xóa.
+     * @property current Nội dung trên máy, dùng làm mốc cho lần so sau.
+     * @property value Nội dung để gửi, `null` khi đã xóa. Khác [current] khi [SyncKind.completeForSending] thêm phần chỉ
+     *   có trên máy chủ.
      * @property needsSending `false` khi không phải gửi: chỉ cần ghi lại [row], hoặc máy chủ đã từ chối đúng bản này.
      * @property isRefused `true` khi máy chủ đã từ chối đúng bản này.
      */
     private class LocalChange(
         val row: SyncItemEntity,
+        val current: JsonObject?,
         val value: JsonObject?,
         val needsSending: Boolean,
         val isRefused: Boolean = false
@@ -362,7 +374,7 @@ internal class LibrarySyncEngine(
                 SyncResultDto.SAVED -> row.copy(
                     version = item?.version ?: row.version,
                     remoteValue = value?.toString()
-                ).settled(value)
+                ).settled(current)
                 SyncResultDto.CONFLICT -> row.copy(
                     version = item?.version ?: row.version,
                     remoteValue = item?.value?.toString(),
@@ -378,24 +390,65 @@ internal class LibrarySyncEngine(
     /** Lỗi trên đường tới máy chủ, tách khỏi lỗi dữ liệu của từng loại. */
     internal class SyncTransportException(override val cause: Exception) : Exception(cause)
 
+    /** Máy đã sang tài khoản khác hoặc đăng xuất: lượt này bị hủy, không dùng gì thêm từ nó. */
+    internal class OwnerChangedException : CancellationException("Tài khoản đồng bộ đã đổi")
+
+    /**
+     * Dừng lượt đồng bộ khi máy không còn thuộc tài khoản đã bắt đầu nó.
+     *
+     * @param ownerId Tài khoản của lượt này.
+     * @throws OwnerChangedException Khi tài khoản đã đổi.
+     */
+    private fun ensureOwner(ownerId: String) {
+        if (!isCurrentOwner(ownerId)) throw OwnerChangedException()
+    }
+
+    /**
+     * Gọi máy chủ dưới tên một tài khoản, đánh dấu lỗi là lỗi đường mạng.
+     *
+     * @param ownerId Tài khoản của lượt này.
+     * @param call Lời gọi API, nhận chủ sở hữu để gắn vào request.
+     * @return Kết quả của [call].
+     * @throws OwnerChangedException Khi tài khoản đổi trước hoặc trong lúc gọi; kết quả bị bỏ.
+     * @throws SyncTransportException Khi gọi không được.
+     */
+    private suspend fun <T> overNetwork(ownerId: String, call: suspend (SessionOwner) -> T): T {
+        ensureOwner(ownerId)
+        val result = try {
+            call(SessionOwner(ownerId))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            ensureOwner(ownerId)
+            throw SyncTransportException(error)
+        }
+        ensureOwner(ownerId)
+        return result
+    }
+
     private companion object {
+        /** Giới hạn của máy chủ cho một mục; từ bản đầu tới nay không đổi. */
+        const val MAX_VALUE_BYTES = 64 * 1024
         const val MAX_ROUNDS = 3
         const val MAX_CHANGES_PER_PUSH = 50
         const val JSON_NULL = "null"
 
         /**
-         * Gọi máy chủ, đánh dấu lỗi là lỗi đường mạng.
+         * Sửa mốc của dòng do bản 1.3.1 trở về trước ghi. Các bản đó ghi mốc bằng bản vừa bị máy chủ từ chối, nên bản chỉ
+         * có trên máy bị coi là đã gửi và bị máy khác ghi đè.
          *
-         * @param call Lời gọi API.
-         * @return Kết quả của [call].
-         * @throws SyncTransportException Khi gọi không được.
+         * Máy chủ chỉ từ chối hai trường hợp, cả hai đều nhận ra được từ dòng đã lưu: hết chỗ cho mục mới (chưa từng có
+         * phiên bản nào mà đã có mốc) và quá dài. Dòng có mốc khác bản trên máy chủ vì lý do khác thì để nguyên: đó là
+         * chỗ nghe đang chờ người dùng chọn, hoặc dữ liệu máy này ghi khác đi một chút.
+         *
+         * @return Dòng với mốc là bản hai bên thật sự từng có chung; `null` khi không còn biết bản đó.
          */
-        suspend fun <T> overNetwork(call: suspend () -> T): T = try {
-            call()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            throw SyncTransportException(error)
+        fun SyncItemEntity.withTrueBase(): SyncItemEntity {
+            val base = localValue ?: return this
+            val isUnsentNew = version == 0 && remoteValue == null
+            // Một ký tự dài nhất 3 byte, nên phần lớn dòng không phải đổi ra byte để đo.
+            val isTooLarge = base.length > MAX_VALUE_BYTES / 3 && base.toByteArray().size > MAX_VALUE_BYTES
+            return if (isUnsentNew || isTooLarge) copy(localValue = remoteValue.takeIf { isApplied }) else this
         }
 
         /**

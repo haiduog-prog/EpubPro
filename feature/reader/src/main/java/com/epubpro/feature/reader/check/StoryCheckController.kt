@@ -41,7 +41,7 @@ import javax.inject.Inject
  * @property title Tên sách.
  * @property signature Dấu hiệu của file sách, đổi khi file đổi.
  * @property chapterCount Số chương.
- * @property currentIndex Chương đang đọc; các chương sau đó chưa đọc tới nên phải che đoạn trích.
+ * @property readChapters Các chương đã đọc trọn; đoạn trích ở chương khác có thể lộ chuyện nên phải che.
  * @property serverNovelId ID truyện trên máy chủ; `null` khi sách không từ máy chủ nên không báo lỗi được.
  * @property serverChapterNumber Đổi vị trí chương sang số chương trên máy chủ.
  * @property isWebNovel `true` khi là truyện lưu từ web nên tải lại được từng chương.
@@ -50,7 +50,7 @@ internal class StoryCheckBook(
     val title: String,
     val signature: String,
     val chapterCount: Int,
-    val currentIndex: Int,
+    val readChapters: Set<Int>,
     val serverNovelId: String?,
     val serverChapterNumber: (Int) -> Int,
     val isWebNovel: Boolean
@@ -117,7 +117,7 @@ sealed interface ChapterReload {
  * @property isOutdated `true` khi file sách đã đổi từ lần soát đó.
  * @property progress Tiến độ khi đang soát.
  * @property hasFailed `true` khi lần soát vừa rồi không đọc được sách.
- * @property currentIndex Chương đang đọc.
+ * @property readChapters Các chương đã đọc trọn.
  * @property canReport `true` khi báo lỗi được cho người biên tập.
  * @property canReload `true` khi tải lại được từng chương.
  * @property report Góp ý đang xem trước.
@@ -130,13 +130,22 @@ data class StoryCheckState(
     val isOutdated: Boolean = false,
     val progress: CheckProgress? = null,
     val hasFailed: Boolean = false,
-    val currentIndex: Int = 0,
+    val readChapters: Set<Int> = emptySet(),
     val canReport: Boolean = false,
     val canReload: Boolean = false,
     val report: ReportPreview? = null,
     val reload: ChapterReload? = null,
     @StringRes val messageRes: Int? = null
-)
+) {
+    /**
+     * Cho biết đoạn trích có thể là chữ người đọc chưa thấy. Vị trí chương đang mở không nói lên điều đó: nhảy từ chương 1
+     * tới chương 10 thì chương 2 tới 9 vẫn chưa đọc.
+     *
+     * @param issue Phát hiện.
+     * @return `true` khi phải che đoạn trích.
+     */
+    fun hidesExcerpt(issue: StoryIssue): Boolean = issue.chapterIndex !in readChapters
+}
 
 /** Tạo [StoryCheckController] với các kho dữ liệu của app. */
 class StoryCheckFactory @Inject constructor(
@@ -227,7 +236,7 @@ internal class StoryCheckController(
             val current = book() ?: return@launch
             _state.update {
                 it?.copy(
-                    currentIndex = current.currentIndex,
+                    readChapters = current.readChapters,
                     canReport = current.serverNovelId != null,
                     canReload = current.isWebNovel
                 )

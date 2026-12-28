@@ -499,6 +499,7 @@
     <string name="pronunciation_import">Nhập từ điển phát âm</string>
     <string name="pronunciation_exported">Đã lưu %1$d cách đọc vào file</string>
     <string name="pronunciation_export_failed">Không ghi được file</string>
+    <string name="pronunciation_export_too_large">Từ điển quá lớn để nhập lại được từ một file nên app chưa lưu. Hãy xóa bớt cách đọc không dùng.</string>
     <string name="pronunciation_imported">Thêm %1$d cách đọc, đổi %2$d từ đã có</string>
     <string name="pronunciation_imported_skipped">Thêm %1$d cách đọc, đổi %2$d từ đã có, bỏ qua %3$d mục hỏng hoặc của sách không có trên máy</string>
     <string name="pronunciation_import_failed">Không đọc được file từ điển phát âm này</string>
@@ -1608,7 +1609,7 @@
     <string name="reader_ask_ai_off">Đang tắt: chỉ tìm trong máy, không gửi gì đi.</string>
     <string name="reader_ask_ai_on">Mỗi lần hỏi, câu hỏi và tối đa 12 đoạn bạn đã đọc được gửi tới Google Gemini. Chỉ áp dụng cho sách này.</string>
     <string name="reader_ask_share">Tính cả phần đọc ở máy khác</string>
-    <string name="reader_ask_share_off">Đang tắt: chỉ dùng phần đọc trên máy này.</string>
+    <string name="reader_ask_share_off">Đang tắt: không gửi hay nhận thêm phần đọc của máy khác. Phần đã gộp trước đó vẫn được tính là đã đọc.</string>
     <string name="reader_ask_share_on">Các máy cùng tài khoản gộp phần đã đọc của sách này. Chỉ gửi số chương và vị trí, không gửi chữ trong truyện. Tắt ở đây là tắt ở mọi máy.</string>
     <string name="reader_ask_share_not_ready">Chưa đồng bộ được. Vào Hồ sơ để đăng nhập và bật đồng bộ giữa các máy.</string>
     <string name="reader_ask_share_unmatched">Có %1$d chương đọc ở máy khác chưa tính vào đây, vì nội dung khác với bản trên máy này.</string>
@@ -1660,7 +1661,7 @@
     <string name="reader_check_confidence_high">khá chắc</string>
     <string name="reader_check_confidence_medium">có thể là lỗi</string>
     <string name="reader_check_confidence_low">chưa chắc, nên xem lại</string>
-    <string name="reader_check_reveal">Hiện đoạn trích ở phần chưa đọc</string>
+    <string name="reader_check_reveal">Hiện đoạn trích ở chương chưa đọc hết</string>
     <string name="reader_check_open">Mở chỗ này</string>
     <string name="reader_check_ignore">Bỏ qua</string>
     <string name="reader_check_restore">Báo lại lỗi này</string>

@@ -1,5 +1,6 @@
 package com.epubpro.core.storage.sync
 
+import com.epubpro.core.storage.network.SessionOwner
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
@@ -12,6 +13,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
+import retrofit2.http.Tag
 
 /**
  * Một mục trên máy chủ.
@@ -77,19 +79,21 @@ interface LibrarySyncApi {
      * Lấy các mục đã đổi.
      *
      * @param after Con trỏ của lần trước, `0` để lấy tất cả.
+     * @param owner Tài khoản của lượt đồng bộ; request không được gửi khi máy đã sang tài khoản khác.
      * @return Một trang thay đổi, cũ trước mới sau.
      */
     @GET("reader/me/sync")
-    suspend fun pull(@Query("after") after: Long): SyncPageDto
+    suspend fun pull(@Query("after") after: Long, @Tag owner: SessionOwner): SyncPageDto
 
     /**
      * Gửi các thay đổi của máy này.
      *
      * @param body JSON của [SyncPushDto], tạo bằng [syncPushBody].
+     * @param owner Tài khoản của lượt đồng bộ; request không được gửi khi máy đã sang tài khoản khác.
      * @return Kết quả từng thay đổi.
      */
     @POST("reader/me/sync")
-    suspend fun push(@Body body: RequestBody): SyncPushResultDto
+    suspend fun push(@Body body: RequestBody, @Tag owner: SessionOwner): SyncPushResultDto
 }
 
 private val syncGson: Gson = GsonBuilder().serializeNulls().create()

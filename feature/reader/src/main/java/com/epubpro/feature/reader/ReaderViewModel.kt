@@ -79,6 +79,7 @@ import com.epubpro.feature.reader.ask.AskSelection
 import com.epubpro.feature.reader.ask.PageReadTracker
 import com.epubpro.feature.reader.ask.ShownPage
 import com.epubpro.feature.reader.ask.StoryAskFactory
+import com.epubpro.feature.reader.ask.alignWithChapters
 import com.epubpro.feature.reader.ask.StoryAskSource
 import com.epubpro.feature.reader.ask.StoryAskState
 import com.epubpro.domain.model.StoryIssue
@@ -2645,7 +2646,8 @@ class ReaderViewModel @Inject constructor(
             title = state.book?.title.orEmpty(),
             signature = "$STORY_CHECK_VERSION:${file.name}:$size:${descriptors.size}",
             chapterCount = descriptors.size,
-            currentIndex = state.currentChapterIndex,
+            readChapters = alignWithChapters(readRanges.get(bookId), state.chapters.map { it.title })
+                .filterValues { it.isWhole }.keys,
             serverNovelId = novelId,
             serverChapterNumber = { ChapterNumberNormalizer.toCanonicalChapterNumber(descriptors, it, novelId) },
             isWebNovel = state.isWebNovel

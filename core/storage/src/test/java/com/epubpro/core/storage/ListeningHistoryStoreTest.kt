@@ -4,6 +4,7 @@ import android.content.Context
 import com.epubpro.domain.model.ListeningMark
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,6 +52,19 @@ class ListeningHistoryStoreTest {
         List(125) { store.record("a", mark(it)) }.forEach { it.join() }
 
         assertEquals((5 until 125).map(::mark), store.read("a"))
+    }
+
+    @Test
+    fun saysWhetherTheMarkWasReallySaved() = runBlocking {
+        val store = store()
+        assertTrue(store.record("a", mark(1)).await())
+        val changes = store.changes.value
+
+        // Chỗ của thư mục bị một file chiếm nên không ghi được.
+        File(folder.root, "listening_history").deleteRecursively()
+        File(folder.root, "listening_history").writeText("")
+        assertFalse(store.record("a", mark(2)).await())
+        assertEquals(changes, store.changes.value)
     }
 
     @Test

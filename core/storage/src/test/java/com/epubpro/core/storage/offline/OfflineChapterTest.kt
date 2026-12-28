@@ -10,7 +10,10 @@ import com.epubpro.domain.repository.OfflineAmount
 import com.epubpro.domain.repository.OfflineChapters
 import com.epubpro.domain.repository.OfflineListening
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -42,6 +45,7 @@ class OfflineChapterTest {
     private val untranslated = mutableSetOf<Int>()
     private val requested = mutableListOf<Int>()
     private var detailRequests = 0
+    private var onChapter: (Int) -> Unit = {}
 
     private val store by lazy { OfflineChapterStore(folder.root, Gson()) { owner } }
     private val api = mock<OnlineNovelApiService>()
@@ -58,6 +62,7 @@ class OfflineChapterTest {
         whenever(api.getChapterContent(any(), any(), any())).doSuspendableAnswer {
             val chapter = it.getArgument<Int>(1)
             requested += chapter
+            onChapter(chapter)
             answerOrFail()
             if (chapter in untranslated) throw httpError(404)
             Gson().fromJson(
@@ -158,6 +163,81 @@ class OfflineChapterTest {
         keep(1, reading = 1, refreshAt = System.currentTimeMillis() + 1_000L)
         downloader.fill("n")
         assertEquals("v2-2", store.chapter("n", 2)?.content)
+    }
+
+    @Test
+    fun askingAgainFetchesEditsThatKeepTheWordCount() = runBlocking {
+        keep(1, reading = 1)
+        downloader.fill("n")
+        val future = System.currentTimeMillis() + 60_000L
+
+        // Bản dịch được sửa mà vẫn đúng số chữ cũ.
+        text = "v2"
+        requested.clear()
+        downloader.fill("n")
+        assertTrue("Chưa ai yêu cầu thì không tải lại", requested.isEmpty())
+        failure = null
+        keep(1, reading = 1, refreshAt = future)
+        assertEquals(OfflineFillResult.DONE, downloader.fill("n"))
+        assertEquals(listOf("v2-1", "v2-2"), listOf(1, 2).map { store.chapter("n", it)?.content })
+
+        // Máy chủ tạm không còn bản đọc thì không làm mất bản đang có.
+        untranslated += 2
+        assertEquals(OfflineFillResult.DONE, downloader.fill("n"))
+        assertEquals("v2-2", store.chapter("n", 2)?.content)
+    }
+
+    @Test
+    fun aReplacedRunDeletesNothing() = runBlocking {
+        keep(3, reading = 1)
+        downloader.fill("n")
+        val old = store.kept("n")!!
+
+        // Người đọc nhảy xa; lượt tải cũ kết thúc sau khi lượt mới đã có chương.
+        keep(3, reading = 20)
+        (20..23).forEach { store.saveChapter("n", it, SavedChapter(wordCount, "x")) }
+        store.dropPassedChapters(old, "a", listOf(1..4))
+        assertEquals((1..4) + (20..23), store.savedChapters("n"))
+
+        // Đổi tài khoản thì mốc cũ cũng không dùng cho kho của người khác.
+        val current = store.kept("n")!!
+        store.dropPassedChapters(current, "b", listOf(1..4))
+        assertEquals((1..4) + (20..23), store.savedChapters("n"))
+        store.dropPassedChapters(current, "a", listOf(20..23))
+        assertEquals((20..23).toList(), store.savedChapters("n"))
+    }
+
+    @Test
+    fun aCancelledRunStopsEvenWhenEverythingIsAlreadySaved() = runBlocking {
+        keep(3, reading = 1)
+        downloader.fill("n")
+        keep(3, reading = 1, refreshAt = 0L)
+        (20..23).forEach { chapter ->
+            store.updateKept("n") { it?.copy(listeningChapter = 20) }
+            store.saveChapter("n", chapter, SavedChapter(wordCount, "x"))
+        }
+        keep(3, reading = 1)
+        var error: Throwable? = null
+        val job = launch {
+            coroutineContext[Job]!!.cancel()
+            error = runCatching { downloader.fill("n") }.exceptionOrNull()
+        }
+        job.join()
+        assertTrue("$error", error is CancellationException)
+        assertEquals((1..4) + (20..23), store.savedChapters("n"))
+    }
+
+    @Test
+    fun chaptersFetchedForOneAccountNeverReachAnother() = runBlocking {
+        owner = "b"
+        keep(2, reading = 1)
+        owner = "a"
+        keep(2, reading = 1)
+        onChapter = { if (it == 2) owner = "b" }
+        assertEquals(OfflineFillResult.DONE, downloader.fill("n"))
+        assertTrue("Kho của người mới không nhận gì", store.savedChapters("n").isEmpty())
+        owner = "a"
+        assertEquals(listOf(1), store.savedChapters("n"))
     }
 
     @Test

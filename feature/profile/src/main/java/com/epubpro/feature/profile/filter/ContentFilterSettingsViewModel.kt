@@ -326,10 +326,15 @@ class ContentFilterSettingsViewModel @Inject constructor(
     fun exportPronunciations(uri: Uri) {
         val rules = preferencesManager.getFilterPreferences().rules.filter { it.isSpeechOnly }
         viewModelScope.launch {
+            val content = withContext(Dispatchers.Default) { PronunciationFile.encode(rules) }
+            if (content == null) {
+                showNotice(FilterNotice(R.string.pronunciation_export_too_large))
+                return@launch
+            }
             val isSaved = withContext(Dispatchers.IO) {
                 try {
                     val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
-                    output.use { it.write(PronunciationFile.encode(rules).toByteArray()) }
+                    output.use { it.write(content) }
                     true
                 } catch (_: IOException) {
                     false

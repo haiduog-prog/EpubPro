@@ -191,10 +191,15 @@ class ReadRangeSyncKind @Inject constructor(
     ): MergeResult {
         if (remote == null) return MergeResult.KeepLocal
         if (local == null) return MergeResult.TakeRemote
-        val all = JsonObject()
-        listOf(remote, local).forEach { side -> forEachChapter(side) { index, code, read -> addTo(all, index, code, read) } }
-        return MergeResult.Merged(all)
+        return MergeResult.Merged(union(remote, local))
     }
+
+    /**
+     * Máy chủ thay cả nhóm chương, nên nhóm gửi đi phải còn đủ phần đã có trên đó: xóa một trong hai bản của cùng cuốn
+     * sách làm nhóm thiếu các chương chỉ bản đó có.
+     */
+    override fun completeForSending(local: JsonObject, remote: JsonObject?): JsonObject =
+        if (remote == null) local else union(remote, local)
 
     /**
      * Đếm chương đọc ở máy khác chưa ghép được mà máy này cũng chưa đọc hết.
@@ -247,6 +252,19 @@ class ReadRangeSyncKind @Inject constructor(
                     val read = decode(editions.text(code).orEmpty())
                     if (read.isNotEmpty()) action(index, code, read)
                 }
+            }
+        }
+
+        /**
+         * Lấy đủ phần đã đọc của cả hai bên, theo vị trí và mã nội dung chương.
+         *
+         * @param remote Bản trên máy chủ.
+         * @param local Bản trên máy này.
+         * @return Nội dung mục đã gộp.
+         */
+        private fun union(remote: JsonObject, local: JsonObject) = JsonObject().also { all ->
+            listOf(remote, local).forEach { side ->
+                forEachChapter(side) { index, code, read -> addTo(all, index, code, read) }
             }
         }
 

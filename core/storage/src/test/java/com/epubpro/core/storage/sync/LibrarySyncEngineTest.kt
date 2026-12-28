@@ -4,17 +4,24 @@ import com.epubpro.core.database.dao.LibrarySyncDao
 import com.epubpro.core.database.entity.ListeningOfferEntity
 import com.epubpro.core.database.entity.SyncBookKeyEntity
 import com.epubpro.core.database.entity.SyncItemEntity
+import com.epubpro.core.storage.network.SessionOwner
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.RequestBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -213,6 +220,109 @@ class LibrarySyncEngineTest {
     }
 
     @Test
+    fun `names refused before 1_4_0 are merged instead of overwritten after the update`() = runTest {
+        val shared = json("""{"names":{"a":"A"}}""")
+        s25.kind.values["sach"] = shared
+        s25.sync(); ultra.sync()
+        // Bản 1.3.1 gửi bảng quá dài, bị từ chối nhưng vẫn ghi vào sổ là đã khớp.
+        val long = "x".repeat(70_000)
+        val local = json("""{"names":{"a":"A","b":"$long"}}""")
+        s25.kind.values["sach"] = local
+        s25.dao.saveItems(s25.dao.items(OWNER, "thu").map { it.copy(localValue = local.toString()) })
+
+        ultra.kind.values["sach"] = json("""{"names":{"a":"A","c":"C"}}""")
+        ultra.sync(); s25.sync()
+
+        assertEquals(json("""{"names":{"a":"A","c":"C","b":"$long"}}"""), s25.kind.values["sach"])
+    }
+
+    @Test
+    fun `a new item refused before 1_4_0 is sent again after the update`() = runTest {
+        s25.kind.values["sach"] = json("""{"toc":1}""")
+        s25.dao.saveItems(
+            listOf(
+                SyncItemEntity(OWNER, "thu", "sach", 0, null, localValue = """{"toc":1}""", isApplied = true)
+            )
+        )
+        assertTrue(s25.hasLocalChanges())
+        s25.sync(); ultra.sync()
+        assertEquals(json("""{"toc":1}"""), ultra.kind.values["sach"])
+    }
+
+    @Test
+    fun `a new item refused before 1_4_0 is merged with the one another phone made`() = runTest {
+        s25.kind.values["sach"] = json("""{"names":{"a":"A"}}""")
+        s25.dao.saveItems(
+            listOf(
+                SyncItemEntity(OWNER, "thu", "sach", 0, null, localValue = """{"names":{"a":"A"}}""", isApplied = true)
+            )
+        )
+        ultra.kind.values["sach"] = json("""{"names":{"b":"B"}}""")
+        ultra.sync(); s25.sync(); ultra.sync()
+
+        val both = json("""{"names":{"a":"A","b":"B"}}""")
+        assertEquals(both, s25.kind.values["sach"])
+        assertEquals(both, ultra.kind.values["sach"])
+    }
+
+    @Test
+    fun `nothing is sent once the phone moves to another account after the pull`() = runTest {
+        s25.kind.values["sach"] = json("""{"toc":1}""")
+        s25.api.afterPull = { s25.currentOwner = "nguoi-khac" }
+
+        assertThrows(LibrarySyncEngine.OwnerChangedException::class.java) { runBlocking { s25.sync() } }
+        assertEquals(0, server.pushCount)
+    }
+
+    @Test
+    fun `values received for the old account are not applied after the switch`() = runTest {
+        ultra.kind.values["sach"] = json("""{"toc":9}""")
+        ultra.sync()
+        s25.api.afterPull = { s25.currentOwner = null }
+
+        assertThrows(LibrarySyncEngine.OwnerChangedException::class.java) { runBlocking { s25.sync() } }
+        assertNull(s25.kind.values["sach"])
+        assertTrue(s25.dao.items(OWNER, "thu").isEmpty())
+
+        s25.currentOwner = OWNER
+        s25.sync()
+        assertEquals("Về lại tài khoản cũ thì nhận đủ", json("""{"toc":9}"""), s25.kind.values["sach"])
+    }
+
+    @Test
+    fun `a push answered after the switch is not a conflict with itself later`() = runTest {
+        s25.kind.values["sach"] = json("""{"toc":1}""")
+        s25.api.beforePush = { s25.currentOwner = null }
+        assertThrows(LibrarySyncEngine.OwnerChangedException::class.java) { runBlocking { s25.sync() } }
+
+        s25.currentOwner = OWNER
+        s25.sync()
+        assertEquals(0, s25.kind.mergeCount)
+        assertFalse(s25.hasLocalChanges())
+        assertEquals(setOf(OWNER), s25.api.owners)
+    }
+
+    @Test
+    fun `a running request is cancelled as soon as the account changes`() = runTest {
+        val owner = MutableStateFlow<String?>(OWNER)
+        val started = CompletableDeferred<Unit>()
+        var error: Throwable? = null
+        val job = launch {
+            error = runCatching {
+                whileOwner(OWNER, owner) {
+                    started.complete(Unit)
+                    awaitCancellation()
+                }
+            }.exceptionOrNull()
+        }
+        started.await()
+        owner.value = "nguoi-khac"
+        job.join()
+        assertTrue("$error", error is LibrarySyncEngine.OwnerChangedException)
+        assertEquals("Không đổi tài khoản thì chạy trọn", 7, whileOwner("nguoi-khac", owner) { 7 })
+    }
+
+    @Test
     fun `an unreadable kind sends nothing and does not stop the sync`() = runTest {
         s25.kind.values["sach"] = json("""{"toc":1}""")
         s25.sync()
@@ -249,8 +359,10 @@ class LibrarySyncEngineTest {
         val api = FakeApi(name, server)
         val skipped = mutableListOf<String>()
         var refused = emptySet<RefusedItem>()
+        var currentOwner: String? = OWNER
+        val dao = FakeDao()
         val engine = LibrarySyncEngine(
-            dao = FakeDao(),
+            dao = dao,
             api = api,
             kinds = listOf(kind),
             cursors = object : SyncCursorStore {
@@ -270,6 +382,7 @@ class LibrarySyncEngineTest {
             },
             deviceId = name,
             deviceName = name,
+            isCurrentOwner = { it == currentOwner },
             onKindSkipped = { kind, _ -> skipped += kind }
         )
 
@@ -368,11 +481,18 @@ class LibrarySyncEngineTest {
     /** Đường mạng của một máy tới máy chủ giả. */
     internal class FakeApi(private val device: String, private val server: FakeServer) : LibrarySyncApi {
         var beforePush: (suspend () -> Unit)? = null
+        var afterPull: (() -> Unit)? = null
         var losesReply = false
+        val owners = mutableSetOf<String>()
 
-        override suspend fun pull(after: Long): SyncPageDto = server.page(after)
+        override suspend fun pull(after: Long, owner: SessionOwner): SyncPageDto = server.page(after).also {
+            owners += owner.userId
+            afterPull?.invoke()
+            afterPull = null
+        }
 
-        override suspend fun push(body: RequestBody): SyncPushResultDto {
+        override suspend fun push(body: RequestBody, owner: SessionOwner): SyncPushResultDto {
+            owners += owner.userId
             beforePush?.let {
                 beforePush = null
                 it()

@@ -24,6 +24,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -198,6 +199,37 @@ class TokenRefreshManagerTest {
         assertEquals("Chỉ được gọi /api/auth/refresh đúng 1 lần", 1, refreshCalls.get())
         assertEquals(List(threadCount) { "Bearer fresh_access_1" }, retriedHeaders)
         assertEquals("rotated_refresh_1", authPreferencesManager.getRefreshToken())
+    }
+
+    /**
+     * Request đã gắn chủ sở hữu không được đi dưới token của tài khoản vừa đăng nhập: interceptor hủy, còn khi đang chạy
+     * mà bị 401 thì authenticator không thử lại bằng token đó.
+     */
+    @Test
+    fun testOwnedRequestNeverUsesAnotherAccountsToken() {
+        val manager = TokenRefreshManager(authPreferencesManager, serverPreferencesManager, gson, OkHttpClient())
+        val interceptor = NetworkModule.createBackendAuthInterceptor(
+            serverPreferencesManager, authPreferencesManager, manager, includeBookBibleHeaders = false
+        )
+        val authenticator =
+            NetworkModule.createTokenAuthenticator(serverPreferencesManager, authPreferencesManager, manager)
+        val sent = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor(interceptor).addInterceptor { chain ->
+            sent += chain.request()
+            jsonResponse(chain.request(), 200, "{}")
+        }.build()
+        val request = Request.Builder().url("https://truyenrpg.duckdns.org/api/v1/reader/me/sync")
+            .tag(SessionOwner::class.java, SessionOwner("a")).build()
+
+        authPreferencesManager.saveSession(User(id = "a", email = "a@example.com", displayName = "A"), "token_a", "ra", 1999999999L)
+        client.newCall(request).execute().close()
+        assertEquals("Bearer token_a", sent.single().header("Authorization"))
+
+        authPreferencesManager.saveSession(User(id = "b", email = "b@example.com", displayName = "B"), "token_b", "rb", 1999999999L)
+        assertThrows(SessionOwnerChangedException::class.java) { client.newCall(request).execute() }
+        assertEquals(1, sent.size)
+        assertNull(authenticator.authenticate(null, jsonResponse(sent.single(), 401, "{}")))
+        assertEquals("Phiên của B không bị ảnh hưởng", "token_b", authPreferencesManager.getAuthToken())
     }
 
     /**

@@ -19,8 +19,8 @@ data class PronunciationImport(val rules: List<ContentFilterRule>, val skipped: 
  * để tự soạn bằng tay được.
  */
 object PronunciationFile {
-    /** File lớn hơn mức này không phải từ điển phát âm. */
-    const val MAX_BYTES = 2 * 1024 * 1024
+    /** Giới hạn chung cho cả lúc xuất và lúc nhập, để file đã xuất được thì chắc chắn nhập lại được. */
+    const val MAX_BYTES = 8 * 1024 * 1024
 
     private const val MARK = "epubpro-pronunciation"
     private const val MAX_RULES = 5_000
@@ -31,9 +31,9 @@ object PronunciationFile {
      * Ghi các cách phát âm.
      *
      * @param rules Quy tắc; quy tắc không phải phát âm bị bỏ qua.
-     * @return Nội dung file.
+     * @return Nội dung file, `null` khi vượt [MAX_BYTES] nên không nhập lại được.
      */
-    fun encode(rules: List<ContentFilterRule>): String {
+    fun encode(rules: List<ContentFilterRule>): ByteArray? {
         val items = JSONArray()
         rules.filter { it.isSpeechOnly }.forEach { rule ->
             items.put(
@@ -50,10 +50,12 @@ object PronunciationFile {
             )
         }
         return JSONObject().put("format", MARK).put("version", 1).put("rules", items).toString(2)
+            .toByteArray().takeIf { it.size <= MAX_BYTES }
     }
 
     /**
-     * Đọc một file từ điển phát âm.
+     * Đọc một file từ điển phát âm. File do app xuất được nhận đủ mọi quy tắc vì chúng vốn đang dùng trong app; chỉ file chữ
+     * tự soạn mới giới hạn số dòng và độ dài, phòng khi chọn nhầm file.
      *
      * @param text Nội dung file.
      * @param isKnownBook Kiểm tra sách của quy tắc riêng có trên máy này không.
@@ -61,13 +63,15 @@ object PronunciationFile {
      */
     fun decode(text: String, isKnownBook: (bookId: String) -> Boolean): PronunciationImport? {
         val content = text.removePrefix("\uFEFF").trim()
-        val candidates = if (content.startsWith("{")) readJson(content) else readLines(content)
+        val isOwnFile = content.startsWith("{")
+        val candidates = if (isOwnFile) readJson(content) else readLines(content)
         if (candidates == null || candidates.isEmpty()) return null
         val rules = candidates.asSequence().filterNotNull().filter { rule ->
-            rule.pattern.isNotEmpty() && rule.pattern.length <= MAX_TEXT && rule.replacement.length <= MAX_TEXT &&
+            rule.pattern.isNotBlank() &&
+                (isOwnFile || rule.pattern.length <= MAX_TEXT && rule.replacement.length <= MAX_TEXT) &&
                 (!rule.isRegex || isJavaScriptCompatibleRegex(rule.pattern)) &&
                 (rule.bookId?.let(isKnownBook) ?: true)
-        }.take(MAX_RULES).toList()
+        }.take(if (isOwnFile) Int.MAX_VALUE else MAX_RULES).toList()
         return PronunciationImport(rules, candidates.size - rules.size)
     }
 
@@ -88,7 +92,7 @@ object PronunciationFile {
         return List(items.length()) { index ->
             items.optJSONObject(index)?.let { item ->
                 ContentFilterRule(
-                    pattern = item.optString("word").trim(),
+                    pattern = item.optString("word"),
                     replacement = item.optString("reading"),
                     isRegex = item.optBoolean("regex"),
                     isEnabled = item.optBoolean("on", true),

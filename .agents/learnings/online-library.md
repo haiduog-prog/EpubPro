@@ -270,3 +270,5 @@
 ## Giữ sẵn theo thời gian nghe (1.7.0)
 - `KeptNovel.minutes > 0` là giữ theo thời gian; `wantedChapters` khi đó chỉ là mức tối đa, khoảng thật do `OfflineChapterDownloader.fill` tính rồi truyền cho `dropPassedChapters`.
 - `filledPace` nhớ tốc độ của lượt tải gần nhất; tốc độ đổi thì `observe` và `onChapterOpened` tự hẹn tải lại.
+- Danh sách chương của máy chủ chỉ có `word_count`, không có mã hay ngày sửa. Bản sửa giữ nguyên số chữ chỉ được tải lại khi người dùng yêu cầu (`refreshRequestedAt` mới hơn ngày lưu file).
+- Lượt `fill` bị thay vẫn có thể chạy tới bước xóa vì đọc đĩa không phải điểm hủy; `dropPassedChapters` phải so lại lựa chọn và chủ sở hữu.

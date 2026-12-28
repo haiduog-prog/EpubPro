@@ -32,7 +32,9 @@ import javax.inject.Singleton
 class MissedSentenceStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Một hàng đợi duy nhất: ghi sót rồi bỏ ngay câu đó thì phải chạy đúng thứ tự gọi, riêng [mutex] không bảo đảm. */
+    private val queue = Dispatchers.IO.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + queue)
     private val mutex = Mutex()
     private val changes = MutableStateFlow(0)
 
@@ -75,13 +77,13 @@ class MissedSentenceStore @Inject constructor(
      *
      * @param bookId ID sách.
      */
-    suspend fun clear(bookId: String) = withContext(Dispatchers.IO) {
+    suspend fun clear(bookId: String) = withContext(queue) {
         mutex.withLock { fileOf(bookId).delete() }
         changes.update { it + 1 }
     }
 
     /**
-     * Sửa danh sách của một sách ở nền. Danh sách này chỉ là phần phụ trợ nên ghi hỏng thì không làm dừng giọng đọc.
+     * Sửa danh sách của một sách ở nền, theo đúng thứ tự gọi. Danh sách này chỉ là phần phụ trợ nên ghi hỏng thì không làm dừng giọng đọc.
      *
      * @param bookId ID sách.
      * @param change Tính danh sách mới.

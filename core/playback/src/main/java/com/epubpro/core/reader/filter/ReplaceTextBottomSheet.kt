@@ -103,10 +103,12 @@ fun ReplaceTextBottomSheet(
     }
 
     val hasSentence = isSpeechOnly && !isRegex
-    val sample by produceState<ReadingSample?>(initialValue = null, pattern, hasSentence) {
+    val found by produceState<FoundSample<ReadingSample>?>(initialValue = null, pattern, hasSentence) {
         if (value != null) delay(SAMPLE_SEARCH_DELAY_MS)
-        value = if (hasSentence) findSample(pattern) else null
+        value = if (hasSentence) FoundSample(pattern, findSample(pattern)) else null
     }
+    // Trong lúc đợi tìm câu mới, câu cũ không được nghe thử với từ vừa sửa.
+    val sample = found?.sampleFor(pattern).takeIf { hasSentence }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -326,6 +328,22 @@ private fun SampleListening(sample: ReadingSample, onListenCurrent: () -> Unit, 
 }
 
 /** Đợi người dùng gõ xong rồi mới tìm câu mới. */
+/**
+ * Kết quả tìm câu mẫu, gắn với từ đã dùng để tìm.
+ *
+ * @property pattern Từ đã tìm.
+ * @property sample Câu tìm được, `null` khi truyện không có từ đó.
+ */
+internal class FoundSample<T : Any>(private val pattern: String, private val sample: T?) {
+    /**
+     * Lấy câu mẫu nếu nó thuộc về từ đang nhập.
+     *
+     * @param current Từ đang nhập.
+     * @return Câu mẫu, `null` khi từ đã đổi hoặc không tìm thấy câu nào.
+     */
+    fun sampleFor(current: String): T? = sample.takeIf { current == pattern }
+}
+
 private const val SAMPLE_SEARCH_DELAY_MS = 300L
 
 private const val SAMPLE_MAX_LINES = 4

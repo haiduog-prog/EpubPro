@@ -634,3 +634,34 @@ Bản này gồm cả mục 83 của 1.6.0.
 **Chưa thử**: gỡ các câu lỗi khỏi danh sách khi cả phiên dừng vì lỗi (sửa sau lần thử trên Realme, mới kiểm bằng đọc code), giữ sẵn theo giờ rồi nghe hết khi mất mạng, tai nghe thật và xe thật, nghe tiếng báo bằng tai, nút trên màn hình khóa khi bật công tắc 86, truyện thật trên máy chủ, nền tối, S25+ và S25 Ultra. Danh sách câu lỗi và câu đánh dấu của truyện online chỉ nằm trên máy đó, chưa đồng bộ và chưa vào bản sao lưu.
 
 **Cần chủ máy thử trước khi phát hành**: (1) mục 83 trên hai máy; (2) chọn 1 giờ 30 phút cho một truyện online, tắt mạng rồi nghe; (3) bật công tắc 86, tắt màn hình, bấm nút sau trên tai nghe đang dùng, nghe tiếng báo rồi mở lại dấu trang; (4) nếu gặp "Nghe bù", mở ra nghe thử.
+
+### 87. Sửa 13 lỗi của đợt review chéo 1.3.0 → 1.7.0
+Cả 13 nhận định đều đúng khi đối chiếu với code.
+
+**Đồng bộ và tài khoản**
+- Phần đã đọc luôn được gộp với bản trên máy chủ trước khi gửi, nên máy có ít chương hơn không xóa mất phần của máy kia.
+- Mỗi lần gửi và nhận gắn với tài khoản đã bắt đầu lượt đồng bộ. Đổi tài khoản giữa chừng thì lượt cũ bị hủy, kết quả không được đưa vào máy và request không đi bằng token của tài khoản mới.
+- Mục bị máy chủ từ chối từ 1.3.1 trở về trước được nhận ra và gộp lại, không còn bị bản của máy khác ghi đè. Máy chủ chỉ từ chối vì hết chỗ hoặc quá dài, nên app dò đúng hai trường hợp này. Chỗ nghe đang chờ người dùng chọn thì giữ nguyên.
+- Công tắc "Tính cả phần đọc ở máy khác" khi tắt nói rõ: phần đã gộp trước đó vẫn được tính. Cách hoạt động không đổi.
+
+**Sao lưu và khôi phục**
+- Dấu trang, ghi chú và quy tắc còn trên máy thì giữ bản trên máy, kể cả khi đã dời chỗ hoặc sửa. Lỗi này có cả ở quy tắc lọc và quy tắc AI, đã sửa luôn.
+- File sao lưu ghi mã nội dung của từng chương đã đọc. Sách đã có trên kệ chỉ nhận chương trùng mã. Bản sao lưu cũ không có mã nên phần đã đọc của các sách này bị bỏ qua; sách được thêm từ chính file sao lưu thì vẫn nhận.
+
+**Giữ sẵn chương**
+- Lượt tải bị thay, đổi chỗ đọc hoặc đổi tài khoản thì dừng và không xóa chương của lượt mới.
+- Bấm tải lại thì tải lại cả chương đã có, vì máy chủ chỉ cho biết số chữ và bản sửa có thể giữ nguyên số chữ. Khi app tự tải thì vẫn chỉ so số chữ.
+
+**Nghe và phát âm**
+- Nghe bù hay nghe thử xong thì đọc tiếp đúng câu đang dở, không lùi vài câu.
+- Danh sách câu lỗi ghi theo đúng thứ tự, câu đã nghe bù không hiện lại.
+- Nút tai nghe chỉ báo thành công khi đã lưu xong. Bấm nhanh nhiều lần chỉ ra một dấu.
+- File phát âm xuất được thì nhập lại được, đủ quy tắc. Quá 8 MB thì app báo thay vì xuất ra file không dùng được.
+- Đổi từ trong bảng Thay thế thì câu mẫu của từ cũ biến mất ngay.
+
+**Soát truyện**
+- Trích đoạn bị che ở mọi chương chưa đọc hết, kể cả chương bị nhảy qua và chương đang đọc dở.
+
+**Kiểm tra**: toàn bộ unit test (gồm test hồi quy mới) và build release đạt.
+
+**Chưa thử**: chưa chạy bản này trên máy thật. Cần thử đổi tài khoản lúc đang đồng bộ, nâng cấp từ 1.3.1 có dữ liệu thật, và nút tai nghe. Các câu chữ mới chưa xem trên màn hình.

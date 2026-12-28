@@ -103,6 +103,9 @@ private fun foldName(text: String): String = Normalizer.normalize(text, Normaliz
 /**
  * Tính phần dữ liệu đọc cần thêm. Không bao giờ thay dữ liệu đang có trong máy, trừ chỗ đọc cũ hơn.
  *
+ * Mục còn đó nhưng đã dời chỗ (chương web được tải lại) vẫn giữ mã, nên trùng mã cũng là đã có: thêm lại sẽ thay mất
+ * ghi chú vừa sửa.
+ *
  * Bản trên kệ có thể ít chương hơn bản đã sao lưu; chỗ nằm ngoài sách bị bỏ để không mở nhầm chương.
  *
  * @param item Sách trong bản sao lưu.
@@ -123,16 +126,18 @@ internal fun planPlaceMerge(
     val isSameBook = target.id == item.book.id
     val knownBookmarks = currentBookmarks.mapTo(mutableSetOf()) { it.chapterIndex to it.cfi }
     val knownHighlights = currentHighlights.mapTo(mutableSetOf(), ::highlightKey)
+    val bookmarkIds = currentBookmarks.mapTo(HashSet()) { it.id }
+    val highlightIds = currentHighlights.mapTo(HashSet()) { it.id }
     return PlaceMerge(
         progress = item.progress
             ?.takeIf { it.chapterIndex < chapterCount }
             ?.takeIf { currentProgress == null || it.updatedAt > currentProgress.updatedAt }
             ?.copy(bookId = target.id),
         bookmarks = item.bookmarks
-            .filter { it.chapterIndex < chapterCount && knownBookmarks.add(it.chapterIndex to it.cfi) }
+            .filter { it.chapterIndex < chapterCount && it.id !in bookmarkIds && knownBookmarks.add(it.chapterIndex to it.cfi) }
             .map { it.copy(id = restoredId(it.id, isSameBook), bookId = target.id) },
         highlights = item.highlights
-            .filter { it.chapterIndex < chapterCount && knownHighlights.add(highlightKey(it)) }
+            .filter { it.chapterIndex < chapterCount && it.id !in highlightIds && knownHighlights.add(highlightKey(it)) }
             .map { it.copy(id = restoredId(it.id, isSameBook), bookId = target.id) }
     )
 }
@@ -161,7 +166,7 @@ internal fun filterKey(rule: ContentFilterRule) = listOf(
 )
 
 /**
- * Thêm các quy tắc lọc chưa có, giữ nguyên quy tắc đang dùng. Công tắc lọc chữ và công tắc phát âm chỉ theo bản sao
+ * Thêm các quy tắc lọc chưa có, giữ nguyên quy tắc đang dùng kể cả khi đã sửa mẫu sau lần sao lưu. Công tắc lọc chữ và công tắc phát âm chỉ theo bản sao
  * lưu khi máy chưa có quy tắc nào của phần đó.
  *
  * @param current Quy tắc trong máy.
@@ -170,8 +175,13 @@ internal fun filterKey(rule: ContentFilterRule) = listOf(
  */
 internal fun mergeFilters(current: ContentFilterPreferences, backedUp: ContentFilterPreferences): ContentFilterPreferences {
     val known = current.rules.mapTo(mutableSetOf(), ::filterKey)
-    val added = backedUp.rules.filter { rule ->
-        rule.pattern.isNotBlank() &&
+    val bookById = current.rules.associate { it.id to it.bookId }
+    val added = backedUp.rules.map { rule ->
+        // Cùng mã mà gắn với sách khác là hai quy tắc: đổi mã để danh sách không có hai mục trùng mã.
+        if (rule.id in bookById && bookById[rule.id] != rule.bookId) rule.copy(id = UUID.randomUUID().toString()) else rule
+    }.filter { rule ->
+        rule.id !in bookById &&
+            rule.pattern.isNotBlank() &&
             (!rule.isRegex || isJavaScriptCompatibleRegex(rule.pattern)) &&
             known.add(filterKey(rule))
     }

@@ -196,7 +196,7 @@ private fun CheckHeader(state: StoryCheckState, openCount: Int, onRescan: () -> 
 @Composable
 private fun IssueRow(issue: StoryIssue, state: StoryCheckState, actions: StoryCheckActions) {
     var revealsUnread by rememberSaveable(issue.key) { mutableStateOf(false) }
-    val isUnread = issue.chapterIndex > state.currentIndex
+    val isUnread = state.hidesExcerpt(issue)
     val (reasonRes, args) = issue.reason()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
         HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
@@ -395,7 +395,7 @@ private val previewIssues = listOf(
 fun StoryCheckIssuesPreview() {
     StoryCheckPreviewFrame(
         StoryCheckState(
-            check = StoryCheck("a", "x", 320, previewIssues, 0), currentIndex = 10, canReport = true, canReload = true
+            check = StoryCheck("a", "x", 320, previewIssues, 0), readChapters = (0..10).toSet(), canReport = true, canReload = true
         )
     )
 }

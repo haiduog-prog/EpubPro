@@ -4,20 +4,21 @@ import android.content.Context
 import com.epubpro.domain.model.ListeningMark
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,7 +28,9 @@ import javax.inject.Singleton
 class ListeningHistoryStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Một hàng đợi duy nhất để các lần ghi và xóa chạy đúng thứ tự gọi. */
+    private val queue = Dispatchers.IO.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + queue)
     private val mutex = Mutex()
     private val _changes = MutableStateFlow(0)
 
@@ -39,16 +42,21 @@ class ListeningHistoryStore @Inject constructor(
      *
      * @param bookId ID sách đang nghe.
      * @param mark Chỗ vừa nghe tới.
-     * @return Việc ghi, để chờ khi cần.
+     * @return Việc ghi, cho `true` khi mốc đã nằm trong file. Ghi hỏng không ném lỗi vì không được làm dừng giọng đọc.
      */
-    fun record(bookId: String, mark: ListeningMark): Job = scope.launch {
-        mutex.withLock {
+    fun record(bookId: String, mark: ListeningMark): Deferred<Boolean> = scope.async {
+        val isSaved = mutex.withLock {
             // Hai mốc ghi sát nhau có thể tới lượt ngược thứ tự.
             val marks = (readFile(bookId) + mark).sortedBy { it.recordedAt }.takeLast(MAX_MARKS)
-            // Lịch sử nghe chỉ là phần phụ trợ, ghi hỏng thì bỏ qua chứ không làm dừng giọng đọc.
-            runCatching { writeFile(bookId, marks) }
+            try {
+                writeFile(bookId, marks)
+                true
+            } catch (_: IOException) {
+                false
+            }
         }
-        _changes.update { it + 1 }
+        if (isSaved) _changes.update { it + 1 }
+        isSaved
     }
 
     /**
@@ -81,7 +89,7 @@ class ListeningHistoryStore @Inject constructor(
      *
      * @param bookId ID sách.
      */
-    suspend fun clear(bookId: String) = withContext(Dispatchers.IO) {
+    suspend fun clear(bookId: String) = withContext(queue) {
         mutex.withLock { fileOf(bookId).delete() }
         Unit
     }

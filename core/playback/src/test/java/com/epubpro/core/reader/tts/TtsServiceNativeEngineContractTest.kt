@@ -39,6 +39,15 @@ class TtsServiceNativeEngineContractTest {
     }
 
     @Test
+    fun `ending a trial continues at the same sentence`() {
+        val endTrial = source.substringAfter("fun endReadingTrial()").substringBefore("fun missedSentencesOf")
+        assertTrue(endTrial.contains("resume(rewindsAfterBreak = false)"))
+        val resumeBody = source.substringAfter("private fun resume(rewindsAfterBreak: Boolean)")
+            .substringBefore("private fun startIndexAfterBreak")
+        assertTrue(resumeBody.contains("if (rewindsAfterBreak) currentIndex = startIndexAfterBreak(chunks, currentIndex)"))
+    }
+
+    @Test
     fun `reading widget foreground promotion provides fallback service type`() {
         val moveBody = source
             .substringAfter("private fun handleReadingWidgetMove")

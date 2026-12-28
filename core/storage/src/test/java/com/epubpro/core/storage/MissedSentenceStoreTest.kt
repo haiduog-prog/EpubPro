@@ -48,6 +48,20 @@ class MissedSentenceStoreTest {
         assertTrue("Không để lại file rỗng", folder.root.walkTopDown().none { it.isFile })
     }
 
+    /** Dừng vì ba lỗi liền: câu vừa ghi bị bỏ ngay sau đó, không được ghi lại sau khi đã bỏ. */
+    @Test
+    fun quickEditsRunInTheOrderTheyWereCalled() = runBlocking {
+        repeat(200) { round ->
+            store.add("a", sentence(1, round))
+            store.remove("a", 1, round, 0f)
+        }
+        store.add("a", sentence(9, 9)).join()
+        assertEquals(listOf(9), store.observe("a").first().map { it.chapterIndex })
+        store.add("a", sentence(9, 10))
+        store.clear("a")
+        assertTrue("Xóa sách thì việc ghi gọi trước đó cũng bị xóa theo", store.observe("a").first().isEmpty())
+    }
+
     @Test
     fun clearsAndSurvivesBrokenFile() = runBlocking {
         store.add("a", sentence(1, 3)).join()

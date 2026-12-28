@@ -51,7 +51,8 @@ class LibraryBackupMergeTest {
             readChapters = listOf(
                 ReadChapter(1, "Chương 2", listOf(ReadRange(0.0, 3.5), ReadRange(9.25, ReadRange.CHAPTER_END))),
                 ReadChapter(7, "", listOf(ReadRange.WHOLE_CHAPTER))
-            )
+            ),
+            chapterCodes = mapOf(1 to "0a1b-2c")
         )
         val backup = LibraryBackup(
             createdAt = 77L,
@@ -290,6 +291,35 @@ class LibraryBackupMergeTest {
         assertNull(merged(progress("b.epub", chapter = 1, updatedAt = 101L)))
         assertEquals(5, merged(progress("b.epub", chapter = 9, updatedAt = 99L))?.chapterIndex)
         assertEquals("b.epub", merged(null)?.bookId)
+    }
+
+    /** Chương web tải lại làm dời vị trí nhưng giữ mã: bản trong máy (ghi chú mới, chỗ mới) thắng bản sao lưu. */
+    @Test
+    fun movedPlacesKeepTheirNewNotes() {
+        val item = BackedUpBook(
+            book("a.epub"),
+            bookmarks = listOf(bookmark("m", "a.epub", 1)),
+            highlights = listOf(highlight("h", "a.epub", 2, note = "cũ"), highlight("da-xoa", "a.epub", 3, note = "x"))
+        )
+        val movedMark = item.bookmarks.single().copy(cfi = "cho-moi")
+        val movedNote = item.highlights.first().copy(startCfi = "moi", endCfi = "moi2", note = "vừa sửa")
+
+        val merge = planPlaceMerge(item, book("a.epub"), null, listOf(movedMark), listOf(movedNote))
+
+        assertTrue(merge.bookmarks.isEmpty())
+        assertEquals("Mục đã xóa khỏi máy vẫn lấy lại được", listOf("da-xoa"), merge.highlights.map { it.id })
+    }
+
+    /** Quy tắc đã sửa mẫu sau lần sao lưu không bị thêm lại thành hai quy tắc trùng mã. */
+    @Test
+    fun editedFilterRulesAreNotDuplicated() {
+        val old = ContentFilterRule(id = "q", pattern = "cũ")
+        val current = ContentFilterPreferences(true, listOf(old.copy(pattern = "mới")))
+
+        assertEquals(current.rules, mergeFilters(current, ContentFilterPreferences(true, listOf(old))).rules)
+        val other = mergeFilters(current, ContentFilterPreferences(true, listOf(old.copy(bookId = "b.epub")))).rules
+        assertEquals(listOf("mới", "cũ"), other.map { it.pattern })
+        assertEquals(2, other.map { it.id }.toSet().size)
     }
 
     /** Khôi phục lần hai không nhân đôi; chỗ nằm ngoài sách bị bỏ; gắn sang bản khác thì đổi mã. */

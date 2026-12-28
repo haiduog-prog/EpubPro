@@ -629,3 +629,5 @@
 - `MediaSession` đổi phím thành `onSkipToNext` ngay trong `super.onMediaButtonEvent` (kể cả bấm đúp nút giữa). Nhờ đó phân biệt được phím tai nghe với nút trên màn hình khóa.
 - `ESTIMATED_CHARACTERS_PER_SECOND = 15` chỉ hợp để vẽ thanh thời gian. Giọng Ngọc Huyền đọc khoảng 20 ký tự/giây trên máy thật, nên cái gì hứa thời lượng phải dùng `BookVoiceProfileStore.paceFor`.
 - Tạo câu lỗi thật để thử: chọn "Giọng hệ thống" trên Realme, máy này không có bộ đọc dùng được.
+- `Dispatchers.IO` kèm `Mutex` không giữ đúng thứ tự gọi; kho ghi nền cần thứ tự thì dùng `limitedParallelism(1)`.
+- `android.util.Log` không chạy trong unit test của module này: lớp cần test thì trả kết quả, để `TtsService` ghi log.

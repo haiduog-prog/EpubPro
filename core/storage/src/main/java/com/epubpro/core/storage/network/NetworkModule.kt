@@ -272,7 +272,8 @@ object NetworkModule {
      * @param authPreferencesManager Quản lý cấu hình auth đã lưu.
      * @param tokenRefreshManager Trình lấy token hợp lệ có chủ động làm mới trước hạn.
      * @param includeBookBibleHeaders `true` nếu cần gắn thêm header cho nhóm API Book Bible.
-     * @return OkHttp [Interceptor].
+     * @return OkHttp [Interceptor]; request có [SessionOwner] bị hủy bằng [SessionOwnerChangedException] khi máy đã sang
+     *   tài khoản khác.
      */
     internal fun createBackendAuthInterceptor(
         serverPreferencesManager: ServerPreferencesManager,
@@ -290,7 +291,9 @@ object NetworkModule {
             isProtectedBackendRequest(original, serverPreferencesManager, authPreferencesManager)
 
         if (shouldAttachBackendAuth) {
-            val token = tokenRefreshManager.getValidAuthToken()
+            val owner = original.tag(SessionOwner::class.java)
+            val token = if (owner == null) tokenRefreshManager.getValidAuthToken()
+            else tokenRefreshManager.getValidAuthTokenOf(owner) ?: throw SessionOwnerChangedException()
             if (!token.isNullOrBlank() && original.header("Authorization") == null) {
                 builder.header("Authorization", "Bearer $token")
                 logDebug("🔑 [AUTH] Đã đính kèm Authorization Bearer vào request: ${original.method} ${original.url.encodedPath}")
@@ -352,6 +355,11 @@ object NetworkModule {
 
         when (val refreshResult = tokenRefreshManager.refreshOn401(failedToken)) {
             is TokenRefreshResult.Success -> {
+                val owner = originalRequest.tag(SessionOwner::class.java)
+                // Token mới có thể là của tài khoản vừa đăng nhập trong lúc request này đang chạy.
+                if (owner != null && authPreferencesManager.getAuthTokenOf(owner.userId) != refreshResult.accessToken) {
+                    return@Authenticator null
+                }
                 logDebug("🔄 [AUTH] Thử lại request với Token mới: ${originalRequest.method} ${originalRequest.url.encodedPath}")
                 originalRequest.newBuilder()
                     .header("Authorization", "Bearer ${refreshResult.accessToken}")

@@ -2,14 +2,24 @@ package com.epubpro.core.reader.tts
 
 import com.epubpro.domain.model.ListeningMark
 import com.epubpro.domain.model.TtsChunk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Kiểm thử nhịp ghi lịch sử nghe. */
 class TtsListeningHistoryRecorderTest {
     private var time = 1_000_000L
+    private var result = CompletableDeferred(true)
     private val saved = mutableListOf<Pair<String, ListeningMark>>()
-    private val recorder = TtsListeningHistoryRecorder({ book, mark -> saved += book to mark }, { time })
+    private val recorder = TtsListeningHistoryRecorder({ book, mark ->
+        saved += book to mark
+        result
+    }, { time })
 
     /**
      * Tạo một câu thử.
@@ -37,6 +47,22 @@ class TtsListeningHistoryRecorderTest {
         recorder.onSentenceStarted("b", 0, sentence(3))
 
         assertEquals(listOf("a" to 1, "b" to 2, "b" to 3), saved.map { it.first to it.second.paragraphIndex })
+    }
+
+    @Test
+    fun headsetMarkWaitsForTheFileAndRetriesAfterAFailure() = runBlocking {
+        result = CompletableDeferred()
+        val first = async { recorder.recordAndWait("a", 3, sentence(1)) }
+        val second = async { recorder.recordAndWait("a", 3, sentence(1)) }
+        yield()
+        assertFalse("Chưa ghi xong thì chưa báo gì", first.isCompleted || second.isCompleted)
+        assertEquals("Bấm hai lần chỉ ghi một lần", 1, saved.size)
+        result.complete(false)
+        assertFalse(first.await() || second.await())
+
+        result = CompletableDeferred(true)
+        assertTrue(recorder.recordAndWait("a", 3, sentence(1)))
+        assertEquals("Lần trước hỏng nên phải ghi lại", 2, saved.size)
     }
 
     @Test

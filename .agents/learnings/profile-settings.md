@@ -100,3 +100,10 @@
 - `apply` trả `false` nghĩa là "giữ bản trên máy", lần gửi sau sẽ đè lên máy chủ. Chưa ghép được vì lý do tạm thời thì ném lỗi, hoặc để `covers` là `false`.
 - `readshare` phải đứng trước `readrange` trong `SyncKinds.all`.
 - **Files liên quan**: `core/storage/src/main/java/com/epubpro/core/storage/sync/ReadRangeSyncKinds.kt`, `SharedReadStore.kt`, `ReadHistorySharingImpl.kt`
+
+### Đồng bộ: gắn chủ sở hữu và mốc cũ
+- **Ngày**: 2026-12-28
+- API đồng bộ nào cũng phải nhận `@Tag SessionOwner` và gọi qua `overNetwork(ownerId)`; thiếu thì request có thể đi bằng token của tài khoản vừa đăng nhập.
+- `remoteValue` khác `localValue` không có nghĩa là bị từ chối: chỗ nghe chờ chọn và dữ liệu được chuẩn hóa cũng vậy. Dòng cũ của 1.3.1 nhận ra bằng `withTrueBase()`.
+- Loại nào máy này có thể thiếu phần của máy khác thì ghi đè `SyncKind.completeForSending`.
+- Khôi phục sao lưu: DAO ghi bằng REPLACE theo ID, nên phải lọc trùng ID chứ không chỉ trùng vị trí.

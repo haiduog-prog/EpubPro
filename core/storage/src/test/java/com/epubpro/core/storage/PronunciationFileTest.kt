@@ -17,11 +17,31 @@ class PronunciationFileTest {
             ContentFilterRule(pattern = "quảng cáo")
         )
 
-        val read = PronunciationFile.decode(PronunciationFile.encode(rules)) { it == "a" }!!
+        val read = PronunciationFile.decode(text(rules)) { it == "a" }!!
 
         assertEquals(1, read.skipped)
         assertEquals(rules.take(3), read.rules.mapIndexed { index, rule -> rule.copy(id = rules[index].id) })
     }
+
+    @Test
+    fun `whatever can be exported can be imported in full`() {
+        val rules = List(6_000) { ContentFilterRule(pattern = "từ $it", replacement = "đọc $it", isSpeechOnly = true) } +
+            ContentFilterRule(pattern = "dài ".repeat(400), replacement = "x".repeat(900), isSpeechOnly = true) +
+            ContentFilterRule(pattern = " AI ", replacement = " ây ai ", isSpeechOnly = true)
+
+        val read = PronunciationFile.decode(text(rules)) { true }!!
+
+        assertEquals(0, read.skipped)
+        assertEquals(rules.map { it.pattern to it.replacement }, read.rules.map { it.pattern to it.replacement })
+    }
+
+    @Test
+    fun `a dictionary too large to import back is not exported`() {
+        val rule = ContentFilterRule(pattern = "a", replacement = "x".repeat(PronunciationFile.MAX_BYTES), isSpeechOnly = true)
+        assertNull(PronunciationFile.encode(listOf(rule)))
+    }
+
+    private fun text(rules: List<ContentFilterRule>) = PronunciationFile.encode(rules)!!.toString(Charsets.UTF_8)
 
     @Test
     fun `a hand written list accepts equals or tab and skips broken lines`() {

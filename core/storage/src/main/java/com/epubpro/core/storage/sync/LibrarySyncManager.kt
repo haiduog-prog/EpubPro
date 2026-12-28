@@ -24,6 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -78,6 +83,7 @@ class LibrarySyncManager @Inject constructor(
         refused = refusedItems,
         deviceId = device.id,
         deviceName = device.name,
+        isCurrentOwner = { it == userId(auth.authStateFlow.value) && canSync() },
         onKindSkipped = { kind, error ->
             skippedKinds += kind
             Log.w(TAG, "Bỏ qua loại $kind: ${error.javaClass.simpleName}")
@@ -170,14 +176,17 @@ class LibrarySyncManager @Inject constructor(
         var isAllSent = false
         _status.value = LibrarySyncStatus.Syncing
         val isDone = try {
-            isAllSent = engine.sync(ownerId)
+            isAllSent = whileOwner(ownerId, auth.authStateFlow.map(::userId)) { engine.sync(ownerId) }
             isUnsupported = false
             isLastFailed = false
             prefs.edit { putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis()) }
             true
         } catch (error: CancellationException) {
             _status.value = restingStatus()
-            throw error
+            currentCoroutineContext().ensureActive()
+            // Chỉ lượt của tài khoản cũ bị hủy; lượt của tài khoản mới do nơi theo dõi đăng nhập gọi.
+            _report.value = LibrarySyncReport()
+            return true
         } catch (error: LibrarySyncEngine.SyncTransportException) {
             isUnsupported = (error.cause as? HttpException)?.code() in UNSUPPORTED_CODES
             isLastFailed = !isUnsupported
@@ -350,4 +359,21 @@ class LibrarySyncManager @Inject constructor(
             else -> SyncRefusal.UNKNOWN
         }
     }
+}
+
+/**
+ * Làm một việc dưới tên một tài khoản và hủy ngay, kể cả request đang chạy, khi máy sang tài khoản khác.
+ *
+ * @param ownerId Tài khoản của việc này.
+ * @param currentOwner ID tài khoản đang đăng nhập.
+ * @param work Việc cần làm.
+ * @return Kết quả của [work].
+ * @throws LibrarySyncEngine.OwnerChangedException Khi tài khoản đổi trước khi xong.
+ */
+internal suspend fun <T> whileOwner(ownerId: String, currentOwner: Flow<String?>, work: suspend () -> T): T = coroutineScope {
+    val watcher = launch {
+        currentOwner.first { it != ownerId }
+        this@coroutineScope.cancel(LibrarySyncEngine.OwnerChangedException())
+    }
+    work().also { watcher.cancel() }
 }

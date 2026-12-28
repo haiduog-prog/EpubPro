@@ -14,6 +14,7 @@ import com.epubpro.core.storage.EpubStorageManager
 import com.epubpro.core.storage.ReaderPreferencesManager
 import com.epubpro.core.storage.WebNovelLibrary
 import com.epubpro.core.storage.WebNovelSourceStore
+import com.epubpro.core.storage.sync.ChapterMarkReader
 import com.epubpro.core.storage.sync.SyncBooks
 import com.epubpro.domain.model.AiRuleScope
 import com.epubpro.domain.model.Book
@@ -76,7 +77,8 @@ class LibraryBackupArchive @Inject constructor(
     private val listeningPlaces: ListeningPlaceRepository,
     private val voiceProfiles: BookVoiceProfileStore,
     private val readRanges: ReadRangeRepository,
-    private val syncBooks: SyncBooks
+    private val syncBooks: SyncBooks,
+    private val chapterMarks: ChapterMarkReader
 ) {
     /**
      * Tính dung lượng các file sách đang có trong máy, để người dùng biết trước file sao lưu nặng cỡ nào.
@@ -215,12 +217,14 @@ class LibraryBackupArchive @Inject constructor(
         backup.books.forEach { item ->
             onShelf[item.book.id]?.let {
                 restoredPlaces += mergeReadingData(item, it, false, settings)
-                if (item.book.id in match.same) restoreReadChapters(item, it)
+                if (item.book.id in match.same) restoreReadChapters(item, it, isFileFromBackup = false)
             }
         }
+        // Quy tắc còn đó nhưng đã sửa chữ gốc: giữ bản đã sửa thay vì để bản sao lưu đè theo mã.
+        val ruleIds = aiRules.getRulesForBook("").mapTo(HashSet()) { it.id }
         backup.globalRules.filterNot { rule ->
             aiRules.getRulesForBook("").any { it.scope == AiRuleScope.GLOBAL && it.source == rule.source }
-        }.forEach { aiRules.upsertRule(it) }
+        }.filterNot { it.id in ruleIds }.forEach { aiRules.upsertRule(it) }
         if (includeSettings) mergeSettings(backup)
         backup.onlineListening.forEach { item ->
             newerListeningPlace(item.place, listeningPlaces.get(item.bookId), item.bookId, totalChapters = 0)
@@ -236,7 +240,7 @@ class LibraryBackupArchive @Inject constructor(
             onProgress(0, toExtract.size)
             extractBooks(openInput, toExtract) { item, book ->
                 restoredPlaces += mergeReadingData(item, book, true, settings)
-                restoreReadChapters(item, book)
+                restoreReadChapters(item, book, isFileFromBackup = true)
                 added += item.book.id
                 onProgress(added.size, toExtract.size)
             }
@@ -280,6 +284,8 @@ class LibraryBackupArchive @Inject constructor(
         val keys = syncBooks.shelf().keyByBookId
         val items = books.getAllBooks().first().mapIndexed { index, book ->
             val file = File(book.filePath).takeIf { includeFiles && it.isFile }
+            val read = readRanges.get(book.id).values.toList()
+            val marks = if (read.isEmpty()) null else chapterMarks.read(book)
             val cover = book.coverPath?.let(::File)?.takeIf { includeFiles && it.isFile && it.length() <= MAX_COVER_BYTES }
             BackedUpBook(
                 book = book.copy(filePath = "", coverPath = book.coverPath?.takeIf(LibraryBackupCodec::isWebCover)),
@@ -301,7 +307,10 @@ class LibraryBackupArchive @Inject constructor(
                 pronunciations = pronunciations[book.id].orEmpty(),
                 contentKey = keys[book.id],
                 firstChapters = firstChapters(book.id),
-                readChapters = readRanges.get(book.id).values.toList()
+                readChapters = read,
+                chapterCodes = read.mapNotNull { chapter ->
+                    marks?.getOrNull(chapter.chapterIndex)?.let { chapter.chapterIndex to it.code }
+                }.toMap()
             )
         }
         return LibraryBackup(
@@ -428,9 +437,10 @@ class LibraryBackupArchive @Inject constructor(
             if (item.isConvertEnabled) convertDictionaries.setConvertEnabled(target.id, true)
         }
         if (item.convertNames.isNotEmpty()) convertDictionaries.addMissingBookNames(target.id, item.convertNames)
-        val knownRules = aiRules.getRulesForBook(target.id)
-            .filter { it.scope == AiRuleScope.BOOK }.mapTo(mutableSetOf()) { it.source }
-        item.rules.filter { knownRules.add(it.source) }.forEach { rule ->
+        val currentRules = aiRules.getRulesForBook(target.id).filter { it.scope == AiRuleScope.BOOK }
+        val knownRules = currentRules.mapTo(mutableSetOf()) { it.source }
+        val ruleIds = currentRules.mapTo(HashSet()) { it.id }
+        item.rules.filter { it.id !in ruleIds && knownRules.add(it.source) }.forEach { rule ->
             aiRules.upsertRule(
                 rule.copy(id = if (target.id == item.book.id) rule.id else UUID.randomUUID().toString(), bookId = target.id)
             )
@@ -456,15 +466,25 @@ class LibraryBackupArchive @Inject constructor(
     }
 
     /**
-     * Thêm phần đã đọc trong bản sao lưu. Chỉ gọi khi chắc là cùng một bản sách: áp nhầm bản thì phần hỏi đáp sẽ lấy cả
-     * chữ người dùng chưa đọc.
+     * Thêm phần đã đọc trong bản sao lưu, chỉ cho những chương chắc chắn cùng nội dung: áp nhầm bản thì phần hỏi đáp sẽ
+     * lấy cả chữ người dùng chưa đọc. Trùng mã sách hay trùng truyện chưa đủ, vì chương có thể đã được sửa hoặc tải lại
+     * mà giữ nguyên tên và số thứ tự.
      *
      * @param item Sách trong bản sao lưu.
      * @param target Sách trên kệ.
+     * @param isFileFromBackup `true` khi file sách vừa được lấy ra từ chính bản sao lưu này. Khi đó chương chưa ghi mã
+     *   nội dung (bản sao lưu cũ) vẫn được nhận; với sách có sẵn trên kệ thì bị bỏ vì không kiểm tra được.
      */
-    private suspend fun restoreReadChapters(item: BackedUpBook, target: Book) {
+    private suspend fun restoreReadChapters(item: BackedUpBook, target: Book, isFileFromBackup: Boolean) {
+        if (item.readChapters.isEmpty()) return
         val chapterCount = target.totalChapters.takeIf { it > 0 } ?: Int.MAX_VALUE
-        val chapters = item.readChapters.filter { it.chapterIndex < chapterCount }
+        val marks = chapterMarks.read(target)
+        val chapters = item.readChapters.filter { chapter ->
+            val saved = item.chapterCodes[chapter.chapterIndex]
+            val current = marks?.getOrNull(chapter.chapterIndex)?.code
+            chapter.chapterIndex < chapterCount &&
+                if (saved != null && current != null) saved == current else isFileFromBackup
+        }
         if (chapters.isNotEmpty()) readRanges.mergeIn(target.id, chapters)
     }
 

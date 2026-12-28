@@ -95,6 +95,15 @@ class TokenRefreshManager internal constructor(
     }
 
     /**
+     * Lấy token hợp lệ của đúng một tài khoản, làm mới trước nếu cần.
+     *
+     * @param owner Tài khoản của request.
+     * @return Access Token, hoặc `null` khi phiên đang mở không phải của tài khoản đó.
+     */
+    fun getValidAuthTokenOf(owner: SessionOwner): String? =
+        getValidAuthToken()?.takeIf { it == authPreferencesManager.getAuthTokenOf(owner.userId) }
+
+    /**
      * Thực hiện làm mới token khi nhận phản hồi HTTP 401 Unauthorized từ backend.
      * Đồng bộ hóa để nhiều request bị 401 cùng lúc chỉ gửi đúng một lần refresh tới backend.
      *

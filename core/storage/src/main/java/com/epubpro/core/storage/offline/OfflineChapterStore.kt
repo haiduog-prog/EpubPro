@@ -239,15 +239,32 @@ class OfflineChapterStore internal constructor(
     }
 
     /**
+     * Cho biết đang giữ chương cho ai, để lượt tải chạy lâu nhận ra người dùng đã đổi tài khoản hay máy chủ.
+     *
+     * @return Khóa của tài khoản và máy chủ.
+     */
+    internal fun currentOwner(): String = owner()
+
+    /**
+     * Cho biết một chương được lưu lúc nào.
+     *
+     * @param novelId Mã truyện.
+     * @param chapter Số chương.
+     * @return Mili-giây, `0` khi chưa có.
+     */
+    internal fun chapterSavedAt(novelId: String, chapter: Int): Long = chapterFile(novelId, chapter).lastModified()
+
+    /**
      * Lưu một chương nếu truyện vẫn đang cần chương đó.
      *
      * @param novelId Mã truyện.
      * @param chapter Số chương.
      * @param saved Nội dung.
+     * @param forOwner Chủ của nội dung theo [currentOwner]; đã đổi chủ thì không lưu.
      */
     @Synchronized
-    internal fun saveChapter(novelId: String, chapter: Int, saved: SavedChapter) {
-        if (kept(novelId)?.keeps(chapter) == true) write(chapterFile(novelId, chapter), saved)
+    internal fun saveChapter(novelId: String, chapter: Int, saved: SavedChapter, forOwner: String = owner()) {
+        if (forOwner == owner() && kept(novelId)?.keeps(chapter) == true) write(chapterFile(novelId, chapter), saved)
     }
 
     /**
@@ -260,13 +277,17 @@ class OfflineChapterStore internal constructor(
         .filter { it.extension == CHAPTER_EXTENSION }.mapNotNull { it.nameWithoutExtension.toIntOrNull() }.sorted()
 
     /**
-     * Xóa các chương đã ra khỏi khoảng cần giữ.
+     * Xóa các chương đã ra khỏi khoảng cần giữ. Lựa chọn hoặc chủ đã đổi so với lúc bắt đầu lượt tải thì không xóa gì:
+     * các khoảng đó tính cho chỗ đọc cũ, lượt tải mới sẽ tự dọn.
      *
-     * @param novelId Mã truyện.
+     * @param kept Lựa chọn mà lượt tải đã dùng.
+     * @param forOwner Chủ lúc bắt đầu lượt tải, theo [currentOwner].
      * @param filled Các khoảng của lượt tải vừa xong.
      */
     @Synchronized
-    internal fun dropPassedChapters(novelId: String, filled: List<IntRange>) {
+    internal fun dropPassedChapters(kept: KeptNovel, forOwner: String, filled: List<IntRange>) {
+        val novelId = kept.novelId
+        if (forOwner != owner() || kept(novelId) != kept) return
         val dropped = savedChapters(novelId).filterNot { KeptNovel.isNear(it, filled) }.count { chapterFile(novelId, it).delete() }
         if (dropped > 0) _changes.update { it + 1 }
     }

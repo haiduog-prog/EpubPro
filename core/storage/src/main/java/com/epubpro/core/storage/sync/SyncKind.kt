@@ -60,6 +60,16 @@ interface SyncKind {
     suspend fun apply(itemId: String, value: JsonObject?, deviceName: String): Boolean
 
     /**
+     * Bổ sung bản sắp gửi trước khi nó thay trọn bản trên máy chủ. Chỉ cần khi bản trên máy có thể thiếu phần của máy
+     * khác mà không phải do người dùng xóa.
+     *
+     * @param local Nội dung trên máy.
+     * @param remote Bản mới nhất đã biết trên máy chủ, `null` khi chưa có.
+     * @return Nội dung để gửi.
+     */
+    fun completeForSending(local: JsonObject, remote: JsonObject?): JsonObject = local
+
+    /**
      * Gộp hai thay đổi đồng thời.
      *
      * @param itemId Mã mục.

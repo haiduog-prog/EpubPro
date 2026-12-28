@@ -2,19 +2,21 @@ package com.epubpro.core.reader.tts
 
 import com.epubpro.domain.model.ListeningMark
 import com.epubpro.domain.model.TtsChunk
+import kotlinx.coroutines.Deferred
 
 /**
  * Chọn lúc nào cần ghi lại chỗ đang nghe: đều đặn khi đang phát, và ngay trước khi người nghe nhảy đi chỗ khác.
  *
- * @param save Ghi một mốc của sách.
+ * @param save Ghi một mốc của sách, báo `true` khi đã ghi xong thật.
  * @param now Giờ hiện tại, tính bằng mili giây epoch.
  */
 internal class TtsListeningHistoryRecorder(
-    private val save: (bookId: String, mark: ListeningMark) -> Unit,
+    private val save: (bookId: String, mark: ListeningMark) -> Deferred<Boolean>,
     private val now: () -> Long = System::currentTimeMillis
 ) {
     private var lastBookId: String? = null
     private var lastMark: ListeningMark? = null
+    private var lastSave: Deferred<Boolean>? = null
 
     /**
      * Gọi khi bắt đầu đọc một câu; chỉ ghi nếu mốc trước của sách này đã đủ lâu.
@@ -44,6 +46,23 @@ internal class TtsListeningHistoryRecorder(
     }
 
     /**
+     * Ghi ngay chỗ đang nghe và đợi tới khi biết chắc kết quả. Gọi hai lần sát nhau cho cùng một câu thì cả hai cùng đợi
+     * một lần ghi.
+     *
+     * @param bookId ID sách đang nghe.
+     * @param chapterIndex Chương đang nghe.
+     * @param sentence Câu đang đọc.
+     * @return `true` khi chỗ này đã được lưu; `false` thì lần gọi sau sẽ ghi lại.
+     */
+    suspend fun recordAndWait(bookId: String, chapterIndex: Int, sentence: TtsChunk): Boolean {
+        recordNow(bookId, chapterIndex, sentence)
+        val save = lastSave ?: return false
+        val isSaved = save.await()
+        if (!isSaved && lastSave === save) lastMark = null
+        return isSaved
+    }
+
+    /**
      * Ghi một mốc và nhớ lại để tính nhịp cho lần sau.
      *
      * @param bookId ID sách.
@@ -60,7 +79,7 @@ internal class TtsListeningHistoryRecorder(
         )
         lastBookId = bookId
         lastMark = mark
-        save(bookId, mark)
+        lastSave = save(bookId, mark)
     }
 
     private companion object {

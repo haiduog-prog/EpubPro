@@ -75,7 +75,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import android.database.SQLException
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
@@ -260,6 +259,7 @@ class TtsService : Service() {
     private var lastListeningSaveAtElapsedMs: Long = 0L
 
     private val markTone = MarkTone()
+    private val headsetBookmarker by lazy { HeadsetBookmarker(bookmarkRepository) }
     private val paceMeter = ReadingPaceMeter(SystemClock::elapsedRealtime)
     private val chunkFailurePolicy = TtsChunkFailurePolicy()
     private var chunkWatchdogJob: Job? = null
@@ -1085,14 +1085,22 @@ class TtsService : Service() {
     }
 
     /** Tiếp tục phiên phát đang dừng, quá trình tải chương hoặc snapshot phát gần nhất đã lưu. */
-    fun resume() {
+    fun resume() = resume(rewindsAfterBreak = true)
+
+    /**
+     * Tiếp tục phiên phát đang dừng.
+     *
+     * @param rewindsAfterBreak `true` để lùi vài câu khi đã nghỉ lâu; `false` khi người nghe không hề nghỉ, chỉ vừa nghe
+     *   bù hay nghe thử xong.
+     */
+    private fun resume(rewindsAfterBreak: Boolean) {
         pausedBySystem = false
         when (_playerState.value) {
             TtsPlayerState.Loading -> resumeChapterTransition()
             is TtsPlayerState.Paused,
             is TtsPlayerState.Error -> {
                 if (chunks.isNotEmpty()) {
-                    currentIndex = startIndexAfterBreak(chunks, currentIndex)
+                    if (rewindsAfterBreak) currentIndex = startIndexAfterBreak(chunks, currentIndex)
                     playCurrentChunk()
                 } else {
                     restoreSnapshotAndPlay(0)
@@ -1246,8 +1254,9 @@ class TtsService : Service() {
             return true
         }
         if (isOnlineSession) {
-            historyRecorder.recordNow(bookId, currentChapterIndex, sentence)
-            onPlaceMarked(isSaved = true)
+            val chapterIndex = currentChapterIndex
+            val novel = bookId
+            serviceScope.launch { onPlaceMarked(historyRecorder.recordAndWait(novel, chapterIndex, sentence)) }
             return true
         }
         val bookmark = Bookmark(
@@ -1258,18 +1267,7 @@ class TtsService : Service() {
             cfi = point.toLocator(),
             createdAt = System.currentTimeMillis()
         )
-        serviceScope.launch {
-            val isSaved = try {
-                val isMarked = bookmarkRepository.getBookmarksForBook(bookmark.bookId).first()
-                    .any { it.chapterIndex == bookmark.chapterIndex && it.cfi == bookmark.cfi }
-                if (!isMarked) bookmarkRepository.addBookmark(bookmark)
-                true
-            } catch (error: SQLException) {
-                Log.e(TAG, "Không lưu được dấu trang từ tai nghe", error)
-                false
-            }
-            onPlaceMarked(isSaved)
-        }
+        serviceScope.launch { onPlaceMarked(headsetBookmarker.save(bookmark)) }
         return true
     }
 
@@ -1279,6 +1277,7 @@ class TtsService : Service() {
      * @param isSaved `true` khi đã lưu.
      */
     private fun onPlaceMarked(isSaved: Boolean) {
+        if (!isSaved) Log.e(TAG, "Không lưu được chỗ đánh dấu từ tai nghe")
         markTone.play(isSaved)
         Toast.makeText(
             applicationContext,
@@ -1859,13 +1858,15 @@ class TtsService : Service() {
         resumesAfterReadingTrial = true
     }
 
-    /** Thôi thử cách đọc: dừng câu đang đọc thử và nghe tiếp sách nếu lúc bắt đầu thử sách đang phát. */
+    /** Thôi thử cách đọc: dừng câu đang đọc thử và nghe tiếp sách từ đúng câu đang dở nếu lúc bắt đầu thử sách đang phát. */
     fun endReadingTrial() {
         stopPreview()
         val resumes = resumesAfterReadingTrial
         resumesAfterReadingTrial = false
         val state = _playerState.value
-        if (resumes && (state is TtsPlayerState.Paused || state == TtsPlayerState.Loading)) resume()
+        if (resumes && (state is TtsPlayerState.Paused || state == TtsPlayerState.Loading)) {
+            resume(rewindsAfterBreak = false)
+        }
     }
 
     private val _missedSentencePlaying = MutableStateFlow<MissedSentence?>(null)

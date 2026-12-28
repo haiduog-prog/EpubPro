@@ -83,6 +83,8 @@ internal data class OnlineListening(
  * @property contentKey Khóa nhận ra cùng một bản sách trên các máy; `null` khi không tính được hoặc bản sao lưu cũ.
  * @property firstChapters Tên vài chương đầu, để người dùng phân biệt hai bản trùng tên.
  * @property readChapters Phần đã đọc, đã nghe của từng chương.
+ * @property chapterCodes Mã nội dung của các chương trong [readChapters], theo số chương; thiếu ở bản sao lưu cũ hoặc khi
+ *   không đọc được file sách.
  */
 internal data class BackedUpBook(
     val book: Book,
@@ -104,7 +106,8 @@ internal data class BackedUpBook(
     val pronunciations: List<ContentFilterRule> = emptyList(),
     val contentKey: String? = null,
     val firstChapters: List<String> = emptyList(),
-    val readChapters: List<ReadChapter> = emptyList()
+    val readChapters: List<ReadChapter> = emptyList(),
+    val chapterCodes: Map<Int, String> = emptyMap()
 )
 
 /** File được chọn không phải bản sao lưu của ứng dụng, hoặc đã hỏng. */
@@ -221,7 +224,9 @@ internal object LibraryBackupCodec {
             .put("pronunciations", item.pronunciations.toJsonArray(::encodeFilterRule))
             .putOpt("key", item.contentKey)
             .put("firstChapters", JSONArray(item.firstChapters))
-            .put("read", item.readChapters.toJsonArray(::encodeReadChapter))
+            .put("read", item.readChapters.toJsonArray { chapter ->
+                encodeReadChapter(chapter).putOpt("code", item.chapterCodes[chapter.chapterIndex])
+            })
     }
 
     /**
@@ -268,7 +273,10 @@ internal object LibraryBackupCodec {
             firstChapters = json.optJSONArray("firstChapters").let { titles ->
                 List(titles?.length() ?: 0) { titles?.optString(it).orEmpty() }.filter { it.isNotBlank() }
             },
-            readChapters = json.optJSONArray("read").mapObjects(::decodeReadChapter)
+            readChapters = json.optJSONArray("read").mapObjects(::decodeReadChapter),
+            chapterCodes = json.optJSONArray("read").mapObjects { chapter ->
+                chapter.stringOrNull("code")?.let { chapter.getInt("chapter") to it }
+            }.toMap()
         )
     }
 

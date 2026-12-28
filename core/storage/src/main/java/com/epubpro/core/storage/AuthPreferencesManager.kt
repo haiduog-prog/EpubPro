@@ -320,6 +320,17 @@ class AuthPreferencesManager internal constructor(
     }
 
     /**
+     * Lấy Access Token chỉ khi phiên đang mở là của đúng tài khoản này; đọc tài khoản và token trong cùng một khóa.
+     *
+     * @param userId ID tài khoản.
+     * @return Chuỗi token, `null` khi đã đăng xuất hoặc sang tài khoản khác.
+     */
+    fun getAuthTokenOf(userId: String): String? = synchronized(sessionLock) {
+        val current = (_authState.value as? AuthState.Authenticated)?.user?.id
+        if (current == userId) readAccessTokenLocked() else null
+    }
+
+    /**
      * Lấy mã Refresh Token đã được giải mã nếu có.
      *
      * @return Chuỗi refresh token hoặc `null`.

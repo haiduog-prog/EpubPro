@@ -86,6 +86,32 @@ class ReadRangeSyncTest {
     }
 
     @Test
+    fun `removing one of two copies keeps what only that copy had on the server`() = runTest {
+        s25.addSecondCopy("a2") { ChapterMark("Chương $it", "khac$it") }
+        s25.read(1, ReadRange.WHOLE_CHAPTER)
+        s25.read(2, ReadRange(0.0, 7.0), "a2")
+        s25.store.choose(KEY, true)
+        s25.sync()
+        assertTrue("khac2" in server.valueOf("$KEY/0").toString())
+
+        s25.removeSecondCopy()
+        // Đọc thêm nên nhóm phải gửi lại dù không có xung đột.
+        s25.read(3, ReadRange.WHOLE_CHAPTER)
+        settle()
+
+        val sent = server.valueOf("$KEY/0").toString()
+        assertTrue(sent, "khac2" in sent && "c1" in sent && "c3" in sent)
+        val count = server.pushCount
+        settle()
+        assertEquals("Phần chỉ có trên máy chủ không làm máy gửi mãi", count, server.pushCount)
+
+        // Máy mới có đúng bản đã xóa vẫn lấy lại được phần từng đọc.
+        ultra.marks[2] = ChapterMark("Chương 2", "khac2")
+        settle()
+        assertEquals(listOf(ReadRange(0.0, 7.0)), ultra.chapter(2)!!.ranges)
+    }
+
+    @Test
     fun `chapters this phone does not have yet wait for the book to grow`() = runTest {
         val all = ultra.marks.toList()
         ultra.marks.subList(60, ultra.marks.size).clear()
@@ -177,11 +203,19 @@ class ReadRangeSyncTest {
         val store = SharedReadStore(root)
         private val ranges = FakeRanges()
         private val book = Book(bookId, "Sách", "", null, "/$bookId.epub", 1, 0, 120, onlineNovelId = "n1")
-        private val repository = mock<BookRepository> { on { getAllBooks() } doReturn MutableStateFlow(listOf(book)) }
+        private val onShelf = MutableStateFlow(listOf(book))
+        private var secondMarks: List<ChapterMark> = emptyList()
+        private val repository = mock<BookRepository> { on { getAllBooks() } doReturn onShelf }
         private val keys = mock<LibrarySyncDao> { onBlocking { bookKeys() } doReturn emptyList() }
         private val books = SyncBooks(repository, mock<WebNovelSourceStore>(), mock<EpubStorageManager>(), keys)
         private val reader = mock<ChapterMarkReader> {
-            onBlocking { read(any()) } doAnswer { if (isUnreadable) null else marks.toList() }
+            onBlocking { read(any()) } doAnswer {
+                when {
+                    isUnreadable -> null
+                    it.getArgument<Book>(0).id == bookId -> marks.toList()
+                    else -> secondMarks
+                }
+            }
         }
         val kind = ReadRangeSyncKind(books, ranges, reader, store)
         private val engine = LibrarySyncEngine(
@@ -206,7 +240,19 @@ class ReadRangeSyncTest {
 
         suspend fun sync() = engine.sync("toi")
         suspend fun chapter(index: Int): ReadChapter? = ranges.get(bookId)[index]
-        suspend fun read(index: Int, range: ReadRange) = ranges.add(bookId, index, "Chương $index", range)
+        suspend fun read(index: Int, range: ReadRange, copyId: String = bookId) =
+            ranges.add(copyId, index, "Chương $index", range)
+
+        /** Thêm bản thứ hai của cùng cuốn sách, nội dung chương theo [mark]. */
+        fun addSecondCopy(id: String, mark: (Int) -> ChapterMark) {
+            secondMarks = List(120, mark)
+            onShelf.value = listOf(book, book.copy(id = id, filePath = "/$id.epub"))
+        }
+
+        /** Xóa bản thứ hai khỏi kệ. */
+        fun removeSecondCopy() {
+            onShelf.value = listOf(book)
+        }
     }
 
     /** Phần đã đọc trong bộ nhớ, gộp như bản Room. */
